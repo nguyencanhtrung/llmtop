@@ -1,3 +1,4 @@
+import type { ActivityVM } from "./vm/activity.ts";
 // Pieces the views share: charts, ranked bars, the hour heatmap, mixes, cost cells and the notes on cost.
 import { useId, type CSSProperties, type ReactNode } from "react";
 import { usePopover } from "./controls/popover.tsx";
@@ -174,26 +175,11 @@ export function Rank({ rows, metric, color, fmt }: { rows: RankRow[]; metric: Me
 }
 
 // Activity per weekday and hour, by requests (each step the agent took, whatever its context or output) or by output.
-export function Heat({ F, by }: { F: Fact[]; by: "req" | "out" }) {
+export function Heat({ data, by }: { data: ActivityVM["heat"]; by: "req" | "out" }) {
   const { t, f, L } = useDash();
   const label = by === "req" ? t("requests") : t("out"), show = by === "req" ? f.int : f.cmp;
-  const g = Array.from({ length: 7 }, () => new Array<number>(24).fill(0));
-  let max = 0, peak = [0, 0];
-  // Beside the grid: the weekend's and the night's share, and how many sessions had requests in the same hour.
-  let all = 0, weekend = 0, night = 0;
-  const slots = new Map<string, Set<number>>();
-  for (const x of F) {
-    const wd = (new Date(x.d + "T00:00:00Z").getUTCDay() + 6) % 7, v = by === "req" ? x.q : x.o;
-    g[wd][x.h] += v; all += v;
-    if (wd >= 5) weekend += v;
-    if (x.h >= 22 || x.h < 6) night += v;
-    if (g[wd][x.h] > max) { max = g[wd][x.h]; peak = [wd, x.h]; }
-    const k = x.d + " " + x.h;
-    if (!slots.has(k)) slots.set(k, new Set());
-    slots.get(k)!.add(x.s);
-  }
+  const { g, max, peak, all, weekend, night, mid, most } = data;
   if (!max) return <Empty />;
-  const same = [...slots.values()].map((s) => s.size).sort((a, b) => a - b), mid = same[Math.floor(same.length / 2)], most = same[same.length - 1];
   return (
     <>
       <div className="heat">
