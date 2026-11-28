@@ -1,8 +1,9 @@
 import { createRoot } from "react-dom/client";
 import { App } from "./App.tsx";
-import "@fontsource-variable/montserrat";
-import "@fontsource-variable/roboto-mono";
+import "./styles/tokens.css";
+import "./styles/fonts.css";
 import "./styles.css";
+import "./styles/shell.css";
 import { installTip } from "./tip.ts";
 
 installTip(document.getElementById("tip")!);

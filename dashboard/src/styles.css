@@ -41,11 +41,6 @@ code { font: 12.5px/1 "Roboto Mono Variable", "Roboto Mono", ui-monospace, "SF M
 .nav button[aria-current="page"] { background: var(--wash); color: var(--ink); font-weight: 600; }
 .nav svg { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .nav.quiet button { font-size: 13px; padding: 6px 10px; }
-.side .foot { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin-top: auto; padding: 12px 0 0; border-top: 1px solid var(--hair); color: var(--ink2); font-size: 12.5px; }
-.foot .scan { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-left: 10px; } .foot .si { min-width: 0; color: var(--ink2); font-size: 12.5px; line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .foot .si span { display: block; overflow: hidden; text-overflow: ellipsis; }
-.foot .scan .icon { background: none; } .foot .scan .icon:hover:not(:disabled) { background: var(--wash); }
-.foot .prefs { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.foot .icon { width: 30px; height: 30px; border-radius: 8px; color: var(--ink2); } .foot .icon:hover:not(:disabled) { color: var(--ink); }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .mock { display: inline-block; margin-top: 8px; padding: 2px 8px; border: 1px solid var(--base); border-radius: 999px; font-size: 11.5px; font-weight: 500; }
 
@@ -306,8 +301,7 @@ button.field:focus-visible, .disc:focus-visible, .clear:focus-visible, .cal-step
   .app { display: block; }
   .side { position: static; height: auto; flex-direction: row; align-items: center; gap: 4px 6px; padding: 10px 16px; border-right: 0; border-bottom: 1px solid var(--hair); overflow-x: auto; scrollbar-width: none; }
   .side::-webkit-scrollbar { display: none; } .nav { flex: none; }
-  .brand { padding: 6px 10px 6px 2px; flex: none; } .brand .brand-lockup { width: 120px; } .navlabel, .foot .si { display: none; } .foot .scan { padding: 0; } .foot .scan .icon { background: var(--wash); }
-  .side .foot { position: sticky; right: -16px; display: flex; align-self: stretch; align-items: center; gap: 6px; margin: 0 -16px 0 auto; padding: 0 16px 0 10px; border-top: 0; background: var(--surface); }
+  .brand { padding: 6px 10px 6px 2px; flex: none; } .brand .brand-lockup { width: 120px; } .navlabel { display: none; }
   .nav { flex-direction: row; } .nav button { white-space: nowrap; } .nav svg { display: none; } .nav.quiet button { font-size: 14px; padding: 8px 10px; }
   main { padding: 20px 20px 48px; } .title { max-width: 200px; } .filters { gap: 8px; } .filters .seg button { padding: 5px 6px; font-size: 12.5px; } .field { padding: 0 8px; }
 }
