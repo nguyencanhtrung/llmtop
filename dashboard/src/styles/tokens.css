@@ -1,0 +1,131 @@
+/* llmtop design tokens — Console & Donut styles, light & dark themes.
+   Apply on <html data-style="console|donut|classic" data-theme="light|dark">.
+   Rule: components read only these variables; no hex values in component CSS.
+
+   Three layers:
+   1. type + shape      (per style)
+   2. surfaces + ink    (per style × theme)
+   3. data colours      (per theme only — the same meaning in Console and Donut)
+
+   Data colour meanings (keep them on every tab):
+   --prov-*      a provider; --model-<prov>-1..5 the models of that provider (1 = most used)
+   --proj-1..6   projects by rank (output tokens, model.ts projectRank); --proj-other the rest
+   --work-*      agent work and time (heatmap, working time, context window)
+   --cost        money;  --req / --req-weak  request counts
+   --effort-1..4 effort low → max
+   --good / --bad  better / worse (deltas, failed calls, avoidable cost)
+*/
+
+/* ---------- 1. type + shape ---------- */
+:root {
+  --font-sans: "Be Vietnam Pro", system-ui, sans-serif;   /* full Vietnamese coverage */
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;  /* all numbers, Console labels */
+  --font-logo: "Roboto Mono", monospace;                   /* wordmark only (brand) */
+
+  --fs-xs: 11px; --fs-sm: 12.5px; --fs-md: 14px; --fs-lg: 16px; --fs-xl: 18px;
+  --fs-kpi: 30px; --fs-kpi-lead: 56px; --fs-ring: 40px;
+  --lh-tight: 1.15; --lh-body: 1.45;          /* ≥1.4 for Vietnamese: stacked diacritics */
+  --fw-regular: 400; --fw-medium: 500; --fw-semibold: 600; --fw-bold: 700; --fw-heavy: 800;
+
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 20px; --space-6: 24px; --space-8: 32px; --space-10: 40px;
+  --tap-min: 44px;                             /* every touch target on mobile */
+  --content-max: 1376px;
+  --bp-mobile: 640px;                          /* below: mobile layout (tabs swipe, filter sheet) */
+  --focus-ring: 0 0 0 2px var(--bg), 0 0 0 4px var(--focus);
+}
+
+[data-style="console"] {
+  --radius-sm: 4px; --radius-md: 6px; --radius-lg: 10px; --radius-pill: 4px;
+  --font-heading: var(--font-mono);
+  --bar-fill: pipe;                            /* bars drawn as repeating 3px/2px stripes */
+  --bar-height: 12px; --bar-radius: 0;
+  --heat-radius: 0;
+}
+[data-style="donut"] {
+  --radius-sm: 8px; --radius-md: 14px; --radius-lg: 20px; --radius-pill: 999px;
+  --font-heading: var(--font-sans);
+  --bar-fill: solid;
+  --bar-height: 14px; --bar-radius: 7px;
+  --heat-radius: 4px;
+}
+
+/* ---------- 2. surfaces + ink (style × theme) ---------- */
+[data-style="console"][data-theme="dark"] {
+  --bg: #0E0E0E; --panel: #121212; --sunken: #141414; --popover: #181818;
+  --line: #262626; --line-strong: #333333; --line-dashed: #555555; --grid: #232323; --axis: #444444;
+  --ink: #F2F2F2; --ink-2: #C4C4C4; --muted: #8F8F8F; --track: #1F1F1F;
+  --inverse-bg: #F2F2F2; --inverse-ink: #0E0E0E; --row-active: #2A2A2A;
+  --backdrop: rgba(0, 0, 0, .72); --shadow: 0 12px 32px rgba(0, 0, 0, .6);
+  --focus: #6BD48A; --prompt: #6BD48A;
+}
+[data-style="console"][data-theme="light"] {
+  --bg: #F6F6F4; --panel: #FFFFFF; --sunken: #EFEFEC; --popover: #FFFFFF;
+  --line: #DADAD6; --line-strong: #CCCCC8; --line-dashed: #9A9A96; --grid: #E4E4E1; --axis: #B5B5B1;
+  --ink: #141414; --ink-2: #3D3D3D; --muted: #666662; --track: #EAEAE7;
+  --inverse-bg: #141414; --inverse-ink: #F6F6F4; --row-active: #ECECE8;
+  --backdrop: rgba(20, 20, 20, .35); --shadow: 0 12px 32px rgba(20, 20, 20, .18);
+  --focus: #0B7A3B; --prompt: #0B7A3B;
+}
+[data-style="donut"][data-theme="light"] {
+  --bg: #F2F2F2; --panel: #FFFFFF; --sunken: #FAFAFA; --popover: #FFFFFF;
+  --line: #E0E0E0; --line-strong: #CFCFCF; --line-dashed: #9A9A9A; --grid: #EDEDED; --axis: #1A1A1A;
+  --ink: #1A1A1A; --ink-2: #3F3F3F; --muted: #666666; --track: #EDEDED;
+  --inverse-bg: #1A1A1A; --inverse-ink: #FFFFFF; --row-active: #F5F5F5;
+  --backdrop: rgba(26, 26, 26, .45); --shadow: 0 16px 40px rgba(0, 0, 0, .14);
+  --focus: #2F6FD6; --prompt: #1A1A1A;
+}
+[data-style="donut"][data-theme="dark"] {
+  --bg: #121317; --panel: #1B1C21; --sunken: #202127; --popover: #1B1C21;
+  --line: #2C2E35; --line-strong: #3A3C44; --line-dashed: #6E707A; --grid: #26272E; --axis: #F1F1F3;
+  --ink: #F1F1F3; --ink-2: #C9CAD0; --muted: #9A9CA6; --track: #26272E;
+  --inverse-bg: #F1F1F3; --inverse-ink: #1B1C21; --row-active: #24252C;
+  --backdrop: rgba(0, 0, 0, .6); --shadow: 0 16px 40px rgba(0, 0, 0, .5);
+  --focus: #5B9BF0; --prompt: #F1F1F3;
+}
+
+/* ---------- 3. data colours (per theme) ---------- */
+[data-theme="light"] {
+  /* providers: one hue family each; model 1 = base, 2 = dark, 3 = light, 4 = mid-dark, 5 = pale */
+  --prov-claude: #D9622B;      --model-claude-1: #D9622B; --model-claude-2: #8A3A0F; --model-claude-3: #F7C3A2; --model-claude-4: #B04A18; --model-claude-5: #FBE3D4;
+  --prov-codex: #2F6FD6;       --model-codex-1: #2F6FD6;  --model-codex-2: #163E80;  --model-codex-3: #A9C6F5;  --model-codex-4: #2556A8;  --model-codex-5: #DCE8FB;
+  --prov-antigravity: #7A55E0; --model-antigravity-1: #7A55E0; --model-antigravity-2: #4A2BA8; --model-antigravity-3: #CDBDF8; --model-antigravity-4: #6340C4; --model-antigravity-5: #ECE5FD;
+  --prov-4: #0E7FA8;           --model-4-1: #0E7FA8; --model-4-2: #075673; --model-4-3: #9CD3E8;   /* a 4th provider (e.g. local) */
+  --prov-5: #7D8B1A;           --model-5-1: #7D8B1A; --model-5-2: #525C0E; --model-5-3: #D3DB94;
+  --prov-unknown: #9A9A9A;
+
+  --proj-1: #0E9384; --proj-2: #C2417F; --proj-3: #D99A00; --proj-4: #4E9A2D; --proj-5: #5B6B8C; --proj-6: #9A6B3F; --proj-other: #B8B8B8;
+  --proj-ink-1: #FFFFFF; --proj-ink-2: #FFFFFF; --proj-ink-3: #1A1A1A; --proj-ink-4: #FFFFFF; --proj-ink-5: #FFFFFF; --proj-ink-6: #FFFFFF; --proj-ink-other: #1A1A1A;
+
+  --work: #0E9384; --work-weak: #8FD3C9; --work-strong: #05514A;
+  --heat-0: #EEF2F1; --heat-1: #B8E0DA; --heat-2: #5FBDB0; --heat-3: #0E9384; --heat-4: #05514A;
+  --cost: #D99A00; --cost-ink: #1A1A1A;
+  --req: #5B6B8C; --req-weak: #B8C1D3;
+  --effort-1: #F5CDE0; --effort-2: #E58AB8; --effort-3: #C2417F; --effort-4: #7A1F4E;
+  --good: #0B7A3B; --bad: #B3261E;
+}
+[data-theme="dark"] {
+  --prov-claude: #F08A4B;      --model-claude-1: #F08A4B; --model-claude-2: #A3470F; --model-claude-3: #FFD3B5; --model-claude-4: #C96A30; --model-claude-5: #FFE9DA;
+  --prov-codex: #5B9BF0;       --model-codex-1: #5B9BF0;  --model-codex-2: #2557A6;  --model-codex-3: #C4DCFC;  --model-codex-4: #3F7BD0;  --model-codex-5: #E2EDFD;
+  --prov-antigravity: #A98BF5; --model-antigravity-1: #A98BF5; --model-antigravity-2: #6A4BC9; --model-antigravity-3: #E4DAFE; --model-antigravity-4: #8C6CE6; --model-antigravity-5: #F2EDFF;
+  --prov-4: #3FB6DE;           --model-4-1: #3FB6DE; --model-4-2: #1C7FA3; --model-4-3: #B5E6F6;
+  --prov-5: #B4C440;           --model-5-1: #B4C440; --model-5-2: #7A8622; --model-5-3: #E3EBA8;
+  --prov-unknown: #6E6E6E;
+
+  --proj-1: #2BB5A3; --proj-2: #E0679E; --proj-3: #F2B630; --proj-4: #7CC456; --proj-5: #8FA0C0; --proj-6: #C99561; --proj-other: #6E6E6E;
+  --proj-ink-1: #0E0E0E; --proj-ink-2: #0E0E0E; --proj-ink-3: #0E0E0E; --proj-ink-4: #0E0E0E; --proj-ink-5: #0E0E0E; --proj-ink-6: #0E0E0E; --proj-ink-other: #F2F2F2;
+
+  --work: #2BB5A3; --work-weak: #13786C; --work-strong: #9BE6DA;
+  --heat-0: #1E2423; --heat-1: #0F4A43; --heat-2: #13786C; --heat-3: #2BB5A3; --heat-4: #9BE6DA;
+  --cost: #F2B630; --cost-ink: #0E0E0E;
+  --req: #8FA0C0; --req-weak: #4F5B73;
+  --effort-1: #6B2F4C; --effort-2: #A8436F; --effort-3: #E0679E; --effort-4: #F7B7D3;
+  --good: #6BD48A; --bad: #F07A6B;
+}
+
+/* ---------- helpers ---------- */
+/* Console bars are striped; Donut bars are solid and rounded. Use one class and let the style decide. */
+[data-style="console"] .bar-fill { background: repeating-linear-gradient(90deg, var(--c) 0 3px, transparent 3px 5px); }
+[data-style="donut"]   .bar-fill { background: var(--c); border-radius: var(--bar-radius); }
+.num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.swipe { overflow-x: auto; scrollbar-width: none; scroll-snap-type: x proximity; }
+.swipe::-webkit-scrollbar { display: none; }

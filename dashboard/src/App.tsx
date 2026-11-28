@@ -7,8 +7,12 @@ import { DashContext, type Dash } from "./dash.ts";
 import { labelOf, type Extra } from "./extra.ts";
 import { makeFmt } from "./format.ts";
 import { T, type Key, type Lang } from "./i18n.tsx";
-import { buildModel, dayAdd, days, providerOptions, slice, type Filter, type Payload } from "./model.ts";
+import { buildModel, dayAdd, days, slice, type Filter, type Payload } from "./model.ts";
 import { parseUrl, toUrl, VIEWS, type UrlState, type View } from "./state.ts";
+import { Header } from "./shell/Header.tsx";
+import { Settings } from "./shell/Settings.tsx";
+import { readHiddenProviders, readStyle, visibleModel, visibleOptions, type Style, type Theme } from "./shell/preferences.ts";
+import { buildColorVM } from "./vm/colors.ts";
 import { Activity } from "./views/classic/Activity.tsx";
 import { Context } from "./views/classic/Context.tsx";
 import { Models } from "./views/classic/Models.tsx";
@@ -31,8 +35,6 @@ const ICON: Record<string, string> = {
   subagents: '<circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="12" r="2.5"/><circle cx="6" cy="18" r="2.5"/><path d="M8.5 6H12v12H8.5M12 12h3.5"/>',
   activity: '<path d="M3 12h4l3-8 4 16 3-8h4"/>',
   context: '<path d="M4 17a8 8 0 1 1 16 0"/><path d="M12 17l4-6"/>',
-  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
-  moon: '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>',
   refresh: '<path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/>',
 };
 const Icon = ({ name, markup }: { name?: string; markup?: string }) => <svg viewBox="0 0 24 24" aria-hidden="true" dangerouslySetInnerHTML={{ __html: markup ?? ICON[name!] }} />;
@@ -56,7 +58,13 @@ export function App({ extra }: { extra?: Extra }) {
     const saved = store.get("llmtop.lang");
     return saved === "en" || saved === "vi" ? saved : navigator.language.toLowerCase().startsWith("vi") ? "vi" : "en";
   });
-  const [theme, setTheme] = useState(() => store.get("llmtop.theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
+  const [theme, setTheme] = useState<Theme>(() => {
+    const saved = store.get("llmtop.theme");
+    return saved === "dark" || saved === "light" ? saved : matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  });
+  const [style, setStyle] = useState(() => readStyle(store.get("llmtop.style")));
+  const [hidden, setHidden] = useState(() => readHiddenProviders(store.get("llmtop.hiddenProviders")));
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [payload, setPayload] = useState<Payload | null>(null);
   const [loadError, setLoadError] = useState("");
   const [scan, setScan] = useState<ScanState>({ busy: false });
@@ -64,7 +72,12 @@ export function App({ extra }: { extra?: Extra }) {
   const L = T[lang];
   const t = useCallback((k: Key) => L[k] as string, [L]);
 
-  useEffect(() => { document.documentElement.lang = lang; document.documentElement.dataset.theme = theme; }, [lang, theme]);
+  useEffect(() => {
+    const { documentElement } = document;
+    documentElement.lang = lang;
+    documentElement.dataset.theme = theme;
+    documentElement.dataset.style = style;
+  }, [lang, theme, style]);
   useEffect(() => {
     const back = () => { setUrl(parseUrl(location.pathname, location.search, extraIds)); setLimit(25); };
     addEventListener("popstate", back);
@@ -91,7 +104,18 @@ export function App({ extra }: { extra?: Extra }) {
     getJson<Payload>("/api/data").then(setPayload, (err: Error) => setLoadError(err.message)).finally(refresh);
   }, [refresh]);
 
-  const M = useMemo(() => (payload ? buildModel(payload) : null), [payload]);
+  const full = useMemo(() => payload ? buildModel(payload) : null, [payload]);
+  const M = useMemo(() => full && visibleModel(full, hidden), [full, hidden]);
+  const providers = useMemo(() => {
+    if (!full) return [];
+    const counts = full.providers.map(() => 0);
+    const colors = buildColorVM(full);
+    for (const session of full.sessions) {
+      if (session.pr !== undefined && session.pr >= 0 && session.pr < counts.length) counts[session.pr]++;
+    }
+    return full.providers.map((name, index) => ({ name, sessions: counts[index], color: colors.providers[index] }))
+      .filter(({ sessions }) => sessions > 0);
+  }, [full]);
   const f = useMemo(() => makeFmt(lang), [lang]);
 
   // While a scan runs with nothing to show yet, follow its progress over the transcripts.
@@ -112,6 +136,23 @@ export function App({ extra }: { extra?: Extra }) {
       return next;
     });
   }, []);
+
+  useEffect(() => {
+    if (url.provider && hidden.includes(url.provider)) set({ provider: "" }, { replace: true });
+  }, [hidden, url.provider, set]);
+
+  const chooseLanguage = (value: Lang) => { setLang(value); store.set("llmtop.lang", value); };
+  const chooseStyle = (value: Style) => { setStyle(value); store.set("llmtop.style", value); };
+  const toggleTheme = () => {
+    const value = theme === "dark" ? "light" : "dark";
+    setTheme(value);
+    store.set("llmtop.theme", value);
+  };
+  const toggleProvider = (name: string) => {
+    const next = hidden.includes(name) ? hidden.filter((provider) => provider !== name) : [...hidden, name];
+    setHidden(next);
+    store.set("llmtop.hiddenProviders", JSON.stringify(next));
+  };
 
   const refreshButton = (
     <button className={`icon refresh${scan.busy ? " busy" : ""}`} onClick={refresh} disabled={scan.busy} aria-label={scan.busy ? t("scanning") : t("refresh")}>
@@ -144,7 +185,7 @@ export function App({ extra }: { extra?: Extra }) {
 
   const view: View = url.view;
   const provider = url.provider ? M.providers.indexOf(url.provider) : -1;
-  const opts = providerOptions(M, provider);
+  const opts = visibleOptions(M, provider, M !== full);
   const projectIdx = url.project ? M.projects.indexOf(url.project) : -1;
   const modelIdx = url.model ? M.models.indexOf(url.model) : -1;
   const effortIdx = url.effort ? M.efforts.indexOf(url.effort) : -1;
@@ -158,7 +199,7 @@ export function App({ extra }: { extra?: Extra }) {
   };
   const onProviderChange = (v: string) => {
     const nextPr = v ? M.providers.indexOf(v) : -1;
-    const nextOpts = providerOptions(M, nextPr);
+    const nextOpts = visibleOptions(M, nextPr, M !== full);
     const patch: Partial<UrlState> = { provider: v };
     if (url.model && !nextOpts.models.includes(M.models.indexOf(url.model))) patch.model = "";
     if (url.project && !nextOpts.projects.includes(M.projects.indexOf(url.project))) patch.project = "";
@@ -174,24 +215,17 @@ export function App({ extra }: { extra?: Extra }) {
   return (
     <DashContext.Provider value={dash}>
       <div className="app">
+          <Header brand={brand} status={scan.busy ? t("scanning") : <>{t("scanned")} {f.scanTime(M.scanned)}{scan.added?.sessions ? <span>{L.scanNew(scan.added.sessions)}</span> : null}</>}
+            refresh={refreshButton} lang={lang} theme={theme} themeLabel={t("theme")} settingsLabel={t("settings")}
+            onLanguage={chooseLanguage} onTheme={toggleTheme} onSettings={() => setSettingsOpen(true)} />
         <aside className="side">
           {brand}
           <div className="navlabel">{t("usage")}</div>
           <nav className="nav">{VIEWS.map(nav)}</nav>
           {extra ? <><div className="navlabel">{labelOf(extra.label, lang)}</div><nav className="nav quiet">{extra.views.map((v) => <button key={v.id} onClick={() => set({ view: v.id })} aria-current={view === v.id ? "page" : undefined}><Icon markup={v.icon} />{labelOf(v.label, lang)}</button>)}</nav></> : null}
-          {/* The scan and the app's settings: below the nav on wide screens, at the end of the nav bar on narrow ones. */}
-          <div className="foot">
-            <div className="scan">
-              <div className="si">{scan.busy ? t("scanning") : <>{t("scanned")} {f.scanTime(M.scanned)}{scan.added?.sessions ? <span>{L.scanNew(scan.added.sessions)}</span> : null}</>}</div>
-              {refreshButton}
-            </div>
-            <div className="prefs">
-              <div className="seg" role="group">{(["vi", "en"] as const).map((k) => <button key={k} aria-pressed={lang === k} onClick={() => { setLang(k); store.set("llmtop.lang", k); }}>{k.toUpperCase()}</button>)}</div>
-              <button className="icon" aria-label={t("theme")} onClick={() => { const v = theme === "dark" ? "light" : "dark"; setTheme(v); store.set("llmtop.theme", v); }}><Icon name={theme === "dark" ? "sun" : "moon"} /></button>
-            </div>
-          </div>
         </aside>
-        <main><div className="wrap">
+        <main>
+          <div className="wrap">
           <h1 className="sr">{ev ? labelOf(ev.label, lang) : t(view as Key)}</h1>
           {ev?.filters === false ? null : (
           <div className="filters">
@@ -206,7 +240,10 @@ export function App({ extra }: { extra?: Extra }) {
           </div>)}
           {scan.error ? <p className="alert" style={{ margin: "-8px 0 14px" }}>{t("scanFail")}: {scan.error}</p> : null}
           {ev ? ev.render() : body}
-        </div></main>
+          </div>
+          {settingsOpen ? <Settings style={style} providers={providers} hidden={hidden} onStyle={chooseStyle}
+            onToggle={toggleProvider} onClose={() => setSettingsOpen(false)} /> : null}
+        </main>
       </div>
     </DashContext.Provider>
   );
