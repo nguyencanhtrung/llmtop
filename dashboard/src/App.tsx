@@ -9,13 +9,13 @@ import { makeFmt } from "./format.ts";
 import { T, type Key, type Lang } from "./i18n.tsx";
 import { buildModel, dayAdd, days, providerOptions, slice, type Filter, type Payload } from "./model.ts";
 import { parseUrl, toUrl, VIEWS, type UrlState, type View } from "./state.ts";
-import { Activity } from "./views/Activity.tsx";
-import { Context } from "./views/Context.tsx";
-import { Models } from "./views/Models.tsx";
-import { Overview } from "./views/Overview.tsx";
-import { Projects } from "./views/Projects.tsx";
-import { Sessions } from "./views/Sessions.tsx";
-import { Subagents } from "./views/Subagents.tsx";
+import { Activity } from "./views/classic/Activity.tsx";
+import { Context } from "./views/classic/Context.tsx";
+import { Models } from "./views/classic/Models.tsx";
+import { Overview } from "./views/classic/Overview.tsx";
+import { Projects } from "./views/classic/Projects.tsx";
+import { Sessions } from "./views/classic/Sessions.tsx";
+import { Subagents } from "./views/classic/Subagents.tsx";
 
 // Language and theme belong to this browser, not to a link; storage may be refused, and the page works without it.
 const store = {

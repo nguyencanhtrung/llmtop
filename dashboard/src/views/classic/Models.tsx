@@ -1,7 +1,8 @@
-import { useDash } from "../dash.ts";
-import { behavior, costParts, mainLevel, totals, vsHigh, type Behavior, type Fact } from "../model.ts";
-import { Disclosure } from "../controls/Disclosure.tsx";
-import { Empty, Info, Legend, Rank, Swatch, tip, useCostKinds, type TipRow } from "../ui.tsx";
+import { useDash } from "../../dash.ts";
+import { type Behavior, type Fact } from "../../model.ts";
+import { buildModelsVM, type ModelsVM } from "../../vm/models.ts";
+import { Disclosure } from "../../controls/Disclosure.tsx";
+import { Empty, Info, Legend, Rank, Swatch, tip, useCostKinds, type TipRow } from "../../ui.tsx";
 
 // The model and effort story, top to bottom: which model the money goes to against the work it does, how each
 // model works, what share each effort level takes, and what one request writes at each level.
@@ -9,11 +10,10 @@ import { Empty, Info, Legend, Rank, Swatch, tip, useCostKinds, type TipRow } fro
 export function Models({ F }: { F: Fact[] }) {
   const { M, t, f, set } = useDash();
   const open = (n: string) => set({ view: "overview", model: n });
-  const all = totals(M, F);
-  const per = M.models.map((n, m) => ({ n, m, c: M.mColor(m), tt: totals(M, F.filter((y) => y.m === m)) })).filter((r) => r.tt.q);
-  // Each model's cost split by what it paid for; web search and the part the table cannot split are named only when some model has them.
-  const kinds = useCostKinds(), parts = (r: (typeof per)[number]) => costParts(r.tt.c, r.tt.k);
-  const shown = kinds.filter((_, j) => j < 3 || per.some((r) => parts(r)[j]));
+  const { all, per: rows, behaviors, efforts } = buildModelsVM(M, F);
+  const per = rows.map((r) => ({ ...r, c: M.mColor(r.m) }));
+  const kinds = useCostKinds();
+  const shown = kinds.filter((_, j) => j < 3 || per.some((r) => r.parts[j]));
 
   if (!per.length) return <section className="card"><Empty /></section>;
   // The model's whole cost as one bar, its parts labelled with their share when there is room; amounts in the tooltip.
@@ -43,7 +43,7 @@ export function Models({ F }: { F: Fact[] }) {
               <td className="num o2">{tokens ? f.usd((r.tt.c / tokens) * 1e6) : "—"}</td>
               <td className="num o2">{r.tt.q ? f.pct(r.tt.hit) : "—"}</td>
               <td className="num o1">{r.tt.q ? f.cmp(r.tt.ctx) : "—"}</td>
-              <td className="wide" onClick={(e) => e.stopPropagation()}>{kindBar(r.n, r.tt.c, parts(r))}</td>
+              <td className="wide" onClick={(e) => e.stopPropagation()}>{kindBar(r.n, r.tt.c, r.parts)}</td>
             </tr>
           );
           })}</tbody>
@@ -61,8 +61,8 @@ export function Models({ F }: { F: Fact[] }) {
           </table></div>
         </Disclosure>
       </section>
-      <Behaviors B={behavior(M, F)} />
-      <Efforts F={F} />
+      <Behaviors B={behaviors} />
+      <Efforts data={efforts} />
     </div>
   );
 }
@@ -100,32 +100,15 @@ function Behaviors({ B }: { B: Behavior[] }) {
 
 // Each effort level's share of sessions, requests, output, thinking and cost, with the level whose cost departs most from its requests named
 // above; beside it, what one request writes at each level, model by model.
-function Efforts({ F }: { F: Fact[] }) {
+function Efforts({ data }: { data: ModelsVM["efforts"] }) {
   const { M, t, L, f } = useDash();
-  const lv = M.levels.filter((e) => F.some((x) => x.e === e));
+  const { lv, q, o, th, c, sq, so, sth, sc, k, ss, sw, n, sn, price, allC } = data;
   if (!lv.length) return null;
-  const total = (pick: (x: Fact) => number) => lv.map((e) => F.reduce((n, x) => n + (x.e === e ? pick(x) : 0), 0));
-  const share = (arr: number[]) => { const sum = arr.reduce((a, b) => a + b, 0) || 1; return arr.map((v) => v / sum); };
-  const q = total((x) => x.q), o = total((x) => x.o), th = total((x) => x.th), c = total((x) => x.c), sq = share(q), so = share(o), sth = share(th), sc = share(c);
-  let k = 0;
-  lv.forEach((_, i) => { if (Math.abs(sc[i] - sq[i]) > Math.abs(sc[k] - sq[k])) k = i; });
   const lead = lv.length > 1 ? <p className="lead accent" style={{ borderColor: `var(--v${lv[k]}, var(--s0))` }}>{(sc[k] >= sq[k] ? L.leadMore : L.leadLess)(M.efforts[lv[k]], f.pct(sq[k]), f.pct(sc[k]))}</p> : null;
   const bar = (label: string, sh: number[], raw: number[], fm: (n: number) => string) => [
     <span key={`l${label}`}>{label}</span>,
     <div key={`b${label}`} className="split">{lv.map((e, i) => (sh[i] ? <i key={e} className={`v${e}`} style={{ width: `${sh[i] * 100}%` }} data-tip={tip(M.efforts[e], [["v" + e, label, fm(raw[i]) + " · " + f.pct(sh[i])]])}>{sh[i] >= 0.14 ? f.pct(sh[i]) : ""}</i> : null))}</div>,
   ];
-  // Sessions whose main thread changed level; the Sessions table draws their levels.
-  const ss = [...new Set(F.filter((x) => !x.sub).map((x) => x.s))].map((s) => M.sessions[s]), sw = ss.filter((x) => x.runs.length > 1);
-  // Each session once, under the level its main thread ran most.
-  const n = lv.map((e) => ss.filter((x) => x.runs.length && mainLevel(x.runs) === e).length), sn = share(n);
-  // What effort controls: how much a request writes (thinking included) at each level, model by model, and against
-  // the same model's high within the sessions that ran both, since most sessions keep one level and the levels would
-  // otherwise compare different work. Cost per request follows the context more than the effort, so it stays in the tooltip.
-  const price = M.models.map((n, m) => {
-    const cells = lv.map((e) => { const x = F.filter((y) => y.m === m && y.e === e); return { e, q: x.reduce((a, y) => a + y.q, 0), o: x.reduce((a, y) => a + y.o, 0), th: x.reduce((a, y) => a + y.th, 0), c: x.reduce((a, y) => a + y.c, 0) }; });
-    return { n, m, cells: cells.map((r) => ({ ...r, vs: r.e !== 2 && r.q ? vsHigh(F, m, r.e, 2) : null })) };
-  }).filter((r) => r.cells.some((x) => x.q));
-  const allC = c.reduce((a, b) => a + b, 0) || 1;
   return (
     <div className="grid half">
       <section className="card">
