@@ -1,3 +1,4 @@
+import { effortColor } from "../../vm/colors.ts";
 import type { CSSProperties } from "react";
 import { Search } from "../../controls/Search.tsx";
 import { NoMatch } from "../../shell/SpecialStates.tsx";
@@ -101,7 +102,6 @@ function ModelEffort({ row }: { row: SessionRow }) {
     { name: `${M.models[index]} · ${t("mainThread")}`, value: value - row.subMix[index] },
     { name: `${M.models[index]} · ${t("subs")}`, value: row.subMix[index] },
   ]).filter(({ value }) => value > 0).sort((a, b) => b.value - a.value);
-  const efforts = ["--effort-1", "--effort-2", "--effort-3", "--effort-4"];
   const meter = (token: string, width: number) => ({ "--c": `var(${token})`, width: `${width}%` }) as CSSProperties;
   return (
     <span className="record-model-effort">
@@ -115,7 +115,7 @@ function ModelEffort({ row }: { row: SessionRow }) {
       {runs.length > 1 && requests > 0 && (
         <span className="record-session-strip" tabIndex={0} data-tip={tip(t("effort"), runs.map(([effort, q]): TipRow =>
           ["", M.efforts[effort], `${f.int(q)} ${t("requests").toLowerCase()}`]))}>
-          {runs.map(([effort, q], index) => <i className="bar-fill" key={index} style={meter(efforts[effort] ?? "--req", q / requests * 100)} />)}
+          {runs.map(([effort, q], index) => <i className="bar-fill" key={index} style={meter(effortColor(effort), q / requests * 100)} />)}
         </span>
       )}
     </span>

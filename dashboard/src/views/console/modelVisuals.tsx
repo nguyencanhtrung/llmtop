@@ -23,6 +23,4 @@ export function ModelBands({ label, bands }: { label: string; bands: Band[] }) {
   );
 }
 
-export function effortColor(effort: number) {
-  return effort >= 0 && effort < 4 ? `--effort-${effort + 1}` : "--req-weak";
-}
+export { effortColor } from "../../vm/colors.ts";

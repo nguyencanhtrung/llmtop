@@ -1,3 +1,4 @@
+import { effortColor } from "../../vm/colors.ts";
 import type { CSSProperties, ReactNode } from "react";
 import { useDash } from "../../dash.ts";
 import { type Fact } from "../../model.ts";
@@ -22,7 +23,7 @@ export function Overview({ F, list, hero }: { F: Fact[]; list: string[]; hero?: 
       case "model": return { n: M.models[id], c: "token-swatch", token: colors.models[id] };
       case "provider": return { n: M.providers[id], c: "token-swatch", token: colors.providers[colors.providerNames.indexOf(M.providers[id])] };
       case "project": return id < 0 ? { n: t("other"), c: "token-swatch", token: "--proj-other" } : { n: M.projects[id], c: "token-swatch", token: colors.projects[id] };
-      case "effort": return { n: M.efforts[id], c: "token-swatch", token: id < 4 ? `--effort-${id + 1}` : "--req" };
+      case "effort": return { n: M.efforts[id], c: "token-swatch", token: effortColor(id) };
     }
   });
   const activeCols = active.map((k) => ({ g: groups[k], k }));

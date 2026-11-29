@@ -51,3 +51,7 @@ export function buildColorVM(M: Model) {
     projectInk: projectSlots.map((slot): `--proj-ink-${ProjectSlot}` => `--proj-ink-${slot}`),
   };
 }
+
+export function effortColor(effort: number) {
+  return effort >= 0 && effort < 5 ? `--effort-${effort + 1}` : "--req-weak";
+}

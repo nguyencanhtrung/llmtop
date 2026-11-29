@@ -12,7 +12,7 @@
    --proj-1..6   projects by rank (output tokens, model.ts projectRank); --proj-other the rest
    --work-*      agent work and time (heatmap, working time, context window)
    --cost        money;  --req / --req-weak  request counts
-   --effort-1..4 effort low → max
+   --effort-1..5 effort low → max
    --good / --bad  better / worse (deltas, failed calls, avoidable cost)
 */
 
@@ -123,7 +123,7 @@
   --heat-0: #EEF2F1; --heat-1: #B8E0DA; --heat-2: #5FBDB0; --heat-3: #0E9384; --heat-4: #05514A;
   --cost: #D99A00; --cost-ink: #1A1A1A;
   --req: #5B6B8C; --req-weak: #B8C1D3;
-  --effort-1: #F5CDE0; --effort-2: #E58AB8; --effort-3: #C2417F; --effort-4: #7A1F4E;
+  --effort-1: #647B22; --effort-2: #097D6D; --effort-3: #8B6907; --effort-4: #B33643; --effort-5: #8C246E;
   --good: #0B7A3B; --bad: #B3261E;
 }
 [data-theme="dark"] {
@@ -141,7 +141,7 @@
   --heat-0: #1E2423; --heat-1: #0F4A43; --heat-2: #13786C; --heat-3: #2BB5A3; --heat-4: #9BE6DA;
   --cost: #F2B630; --cost-ink: #0E0E0E;
   --req: #8FA0C0; --req-weak: #4F5B73;
-  --effort-1: #6B2F4C; --effort-2: #A8436F; --effort-3: #E0679E; --effort-4: #F7B7D3;
+  --effort-1: #ABC768; --effort-2: #4BC9A5; --effort-3: #E0BC55; --effort-4: #F57978; --effort-5: #F3A9D5;
   --good: #6BD48A; --bad: #F07A6B;
 }
 

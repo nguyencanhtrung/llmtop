@@ -87,7 +87,7 @@ export function Subagents({ F }: { F: Fact[] }) {
               {subEff.map(({ n, m, c }) => {
                 const sum = c.reduce((a, b) => a + b, 0);
                 return <div className="donut-model-meter-row" key={m}>
-                  <span title={n}>{n}</span>
+                  <span title={n}><ModelDot color={colors[m]} />{n}</span>
                   <ModelBands label={n} bands={c.map((value, i) => ({
                     label: M.efforts[subLv[i]], share: share(value, sum), color: effortColor(subLv[i]),
                     value: `${f.int(value)} · ${f.pct(share(value, sum))}`,

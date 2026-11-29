@@ -21,7 +21,7 @@
   --v1: var(--effort-2);
   --v2: var(--effort-3);
   --v3: var(--effort-4);
-  --v4: var(--effort-4);
+  --v4: var(--effort-5);
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto 1fr;

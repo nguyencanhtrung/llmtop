@@ -1,3 +1,4 @@
+import { effortColor } from "../vm/colors.ts";
 import { useEffect, useId, useRef, useState } from "react";
 import { DateRange } from "../controls/DateRange.tsx";
 import { Search } from "../controls/Search.tsx";
@@ -47,7 +48,7 @@ function ChoiceList({ field, draft, pick }: { field: FilterKey; draft: UrlState;
     const providerIndex = field === "model" ? colors.modelProviders[id] : -1;
     const family = M.providers.includes(colors.providerNames[providerIndex]) ? colors.providerNames[providerIndex] : "";
     const token = field === "provider" ? colors.providers[colors.providerNames.indexOf(name)] : field === "project" ? colors.projects[id] :
-      field === "model" ? colors.models[id] : (id < 4 ? `--effort-${id + 1}` : "--req");
+      field === "model" ? colors.models[id] : effortColor(id);
     return [{ name, family, token, output: output.get(id)! }];
   }).sort((a, b) => a.family.localeCompare(b.family) || b.output - a.output);
   const namesToPick = ["", ...rows.map(({ name }) => name)];
