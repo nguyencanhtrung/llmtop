@@ -5,7 +5,7 @@ import { Empty } from "../../ui.tsx";
 import { buildModelsVM } from "../../vm/models.ts";
 import { Behaviors, Efforts, ModelFigures } from "../console/Models.tsx";
 import { ModelDot } from "../console/modelVisuals.tsx";
-import { Ring } from "./Ring.tsx";
+import { Ring, RingValue } from "./Ring.tsx";
 import "./models-subagents.css";
 
 export function Models({ F }: { F: Fact[] }) {
@@ -29,7 +29,7 @@ export function Models({ F }: { F: Fact[] }) {
         <header><h2>{t("whereMoney")}</h2></header>
         <div className="donut-model-summary">
           <div className="donut-model-ring">
-            <Ring segments={segments}><strong className="num">{f.usd(all.c)}</strong><small>{t("cost")}</small></Ring>
+            <Ring segments={segments}><RingValue value={f.usd(all.c)} /><small>{t("cost")}</small></Ring>
           </div>
           <div className="donut-model-providers">
             {providers.map(({ provider, label, color, value, models }) => (

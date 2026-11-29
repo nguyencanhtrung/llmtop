@@ -22,3 +22,9 @@ export function Ring({ segments, children }: { segments: RingSegment[]; children
     </div>
   );
 }
+
+
+export function RingValue({ value }: { value: string }) {
+  // The mono glyphs take about 0.6 em each. Leave space for the curved sides of the ring.
+  return <strong className="num" style={{ fontSize: `min(var(--ring-value-max, var(--fs-kpi-lead)), ${150 / value.length}cqi)` }}>{value}</strong>;
+}

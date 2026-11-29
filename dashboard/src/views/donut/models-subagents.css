@@ -8,11 +8,7 @@
   width: min(100%, calc(var(--space-10) * 5));
   min-width: 0;
   margin-inline: auto;
-}
-.donut-model-ring strong {
-  display: block;
-  font-size: var(--fs-xl);
-  color: var(--ink);
+  --ring-value-max: var(--fs-kpi);
 }
 .donut-model-ring small { color: var(--muted); }
 .donut-model-providers {
