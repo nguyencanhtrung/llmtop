@@ -73,6 +73,11 @@ test("context distinguishes reading costs, compaction costs and simulated replay
 
 test("models keeps cost parts and counts sessions by their main thread's effort", () => {
   const vm = buildModelsVM(model, facts);
+  assert.deepEqual(vm.providerCosts, [
+    { provider: 0, models: [{ model: 0, cost: 3 }, { model: 1, cost: 1 }], cost: 4 },
+    { provider: 2, models: [{ model: 1, cost: 5 }], cost: 5 },
+  ]);
+  assert.equal(vm.providerCosts.reduce((sum, provider) => sum + provider.cost, 0), vm.all.c);
   assert.deepEqual(vm.per.map((r) => r.parts), [[1.5, 0, 1.5, 0, 0], [3, 0, 3, 0, 0]]);
   assert.deepEqual(vm.efforts.lv, [1, 2]);
   assert.deepEqual(vm.efforts.n, [0, 2]);
@@ -97,6 +102,8 @@ test("session search includes project and provider names and paginates after sor
 test("subagents retain routes, type output and request-weighted effort comparisons", () => {
   const vm = buildSubagentsVM(model, facts, -1);
   assert.equal(vm.subOut, 10);
+  assert.equal(vm.subRequests, 4);
+  assert.equal(vm.same, 0);
   assert.deepEqual(vm.routes.map((r) => r.row), [[0, 1, 0]]);
   assert.equal(vm.types[0].o, 10);
   assert.equal(vm.lo, 4);

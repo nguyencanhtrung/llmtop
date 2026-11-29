@@ -1,0 +1,164 @@
+import { useEffect, useId, useState } from "react";
+import { DateRange } from "../controls/DateRange.tsx";
+import { Search } from "../controls/Search.tsx";
+import { Chevron, usePopover } from "../controls/popover.tsx";
+import { useDash } from "../dash.ts";
+import { dayAdd, slice, type Filter } from "../model.ts";
+import type { UrlState } from "../state.ts";
+import { choices, FILTER_KEYS, providerForModel, windowFor, type FilterKey } from "../vm/filterChoices.ts";
+import { MobileSheet } from "./MobileSheet.tsx";
+import { useStyleColors } from "./styleColors.ts";
+
+const empty = { provider: "", project: "", model: "", effort: "" };
+const labels = { provider: "allProviders", project: "allProjects", model: "allModels", effort: "allEfforts" } as const;
+const quickRanges = [["1", "today"], ["7", "d7"], ["14", "d14"], ["30", "d30"], ["all", "all"]] as const;
+
+function resolveFilter(M: ReturnType<typeof useDash>["M"], state: UrlState): Filter {
+  return { ...windowFor(M, state), provider: M.providers.indexOf(state.provider), project: M.projects.indexOf(state.project),
+    model: M.models.indexOf(state.model), effort: M.efforts.indexOf(state.effort) };
+}
+
+function DateChoices({ draft, set }: { draft: UrlState; set: (patch: Partial<UrlState>) => void }) {
+  const { M, f, t, L } = useDash();
+  const { from, to } = windowFor(M, draft);
+  const count = Math.round((Date.parse(to) - Date.parse(from)) / 864e5) + 1;
+  const start = dayAdd(from, -count), end = dayAdd(from, -1);
+
+  return (
+    <div className="console-date-choices">
+      <div className="seg">{quickRanges.map(([value, label]) => <button type="button" key={value} aria-pressed={draft.range === value}
+        onClick={() => set({ range: value, from: "", to: "" })}>{t(label)}</button>)}</div>
+      <DateRange from={from} to={to} min={M.first} max={M.today} onChange={(from, to) => set({ range: "", from, to })}
+        locale={f.locale} weekdays={L.wdShort} label={t("dates")} prevLabel={t("prevMonth")} nextLabel={t("nextMonth")} containFocus />
+      <p className="console-hint">{start >= M.first ? L.comparedWith(`${f.dshort(start)} – ${f.dshort(end)}`) : t("noPrev")}</p>
+    </div>
+  );
+}
+
+function ChoiceList({ field, draft, pick }: { field: FilterKey; draft: UrlState; pick: (value: string) => void }) {
+  const { M, f, t } = useDash();
+  const colors = useStyleColors();
+  const [query, setQuery] = useState("");
+  const [active, setActive] = useState(0);
+  const names = field === "provider" ? M.providers : field === "project" ? M.projects : field === "model" ? M.models : M.efforts;
+  const output = choices(M, resolveFilter(M, draft), field);
+  const rows = names.flatMap((name, id) => {
+    if (!name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()) || !output.has(id)) return [];
+    const providerIndex = field === "model" ? colors.modelProviders[id] : -1;
+    const family = M.providers.includes(colors.providerNames[providerIndex]) ? colors.providerNames[providerIndex] : "";
+    const token = field === "provider" ? colors.providers[colors.providerNames.indexOf(name)] : field === "project" ? colors.projects[id] :
+      field === "model" ? colors.models[id] : (id < 4 ? `--effort-${id + 1}` : "--req");
+    return [{ name, family, token, output: output.get(id)! }];
+  }).sort((a, b) => a.family.localeCompare(b.family) || b.output - a.output);
+  const namesToPick = ["", ...rows.map(({ name }) => name)];
+  return (
+    <div className="console-choices" onKeyDown={(event) => {
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        setActive((index) => Math.max(0, Math.min(namesToPick.length - 1, index + (event.key === "ArrowDown" ? 1 : -1))));
+      }
+      if (event.key === "Enter" && event.target instanceof HTMLInputElement) { event.preventDefault(); pick(namesToPick[active]); }
+    }}>
+      <Search value={query} placeholder={t(field === "model" ? "filterModels" : "search")} clearLabel={t("clear")}
+        onChange={(value) => { setActive(0); setQuery(value); }} />
+      <button type="button" className="console-choice" aria-pressed={!draft[field]} data-active={active === 0}
+        onClick={() => pick("")}>{t(labels[field])}</button>
+      {rows.map(({ name, family, token, output: value }, i) => (
+        <div key={name}>
+          {family && family !== rows[i - 1]?.family ? <p className="console-choice-group">{family}</p> : null}
+          <button type="button" className="console-choice" aria-pressed={draft[field] === name} data-active={active === i + 1}
+            title={name} onClick={() => pick(name)}>
+            <i className="console-swatch" style={{ background: `var(${token})` }} /><span>{name}</span><b className="num">{f.cmp(value)}</b>
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function FilterSegment({ field, choose }: { field: FilterKey; choose: (field: FilterKey, value: string) => void }) {
+  const { S, t } = useDash();
+  const p = usePopover(true);
+  const label = useId();
+  useEffect(() => { if (p.open) p.pop.current?.querySelector("input")?.focus(); }, [p.open]);
+  return (
+    <div className="ctl console-segment" ref={p.root}>
+      <button type="button" ref={p.trigger} className={`field pick${S[field] ? " on" : ""}`} aria-haspopup="dialog" aria-expanded={p.open}
+        aria-label={t(field)} aria-controls={p.open ? label : undefined} onClick={() => p.setOpen(!p.open)}
+        onKeyDown={(event) => { if (event.key === "ArrowDown") { event.preventDefault(); p.setOpen(true); } }}>
+        <span className="pv">{S[field] || t(labels[field])}</span><Chevron />
+      </button>
+      {S[field] ? <button type="button" className="console-drop" aria-label={`${t("clear")} ${t(field)}`} onClick={() => choose(field, "")}>×</button> : null}
+      {p.open ? <div ref={p.pop} className="pop console-filter-pop" style={p.place} id={label} role="dialog" aria-label={t(field)}>
+        <ChoiceList field={field} draft={S} pick={(value) => { choose(field, value); p.close(); }} />
+      </div> : null}
+    </div>
+  );
+}
+
+function DateSegment() {
+  const { S, M, f, t, set } = useDash();
+  const p = usePopover(true);
+  const { from, to } = windowFor(M, S);
+  const range = quickRanges.find(([value]) => value === S.range);
+  return (
+    <div className="ctl console-segment" ref={p.root}>
+      <button type="button" ref={p.trigger} className="field pick on" aria-haspopup="dialog" aria-expanded={p.open} aria-label={t("dates")}
+        onClick={() => p.setOpen(!p.open)} onKeyDown={(event) => { if (event.key === "ArrowDown") { event.preventDefault(); p.setOpen(true); } }}>
+        <span className="pv">{range ? t(range[1]) : `${f.dshort(from)} – ${f.dshort(to)}`}</span><Chevron />
+      </button>
+      {p.open ? <div ref={p.pop} className="pop console-filter-pop" style={p.place} role="dialog" aria-label={t("dates")}>
+        <DateChoices draft={S} set={(patch) => { set(patch); p.close(); }} />
+      </div> : null}
+    </div>
+  );
+}
+
+export function ConsoleFilters() {
+  const { M, S, t, L, f, set } = useDash();
+  const [draft, setDraft] = useState<UrlState>();
+  const [page, setPage] = useState<FilterKey | "dates" | "search">();
+  const keys = FILTER_KEYS.filter((key) => key !== "provider" || M.providers.length > 1);
+  const count = FILTER_KEYS.filter((key) => S[key]).length;
+  const range = quickRanges.find(([value]) => value === S.range);
+  const choicePatch = (field: FilterKey, value: string): Partial<UrlState> => {
+    const provider = field === "model" && value ? providerForModel(M, M.models.indexOf(value)) : undefined;
+    return { [field]: value, ...(provider && M.providers.length > 1 ? { provider } : {}) };
+  };
+  const applyDraft = () => {
+    if (!draft) return;
+    const { provider, project, model, effort, range, from, to, q } = draft;
+    set({ provider, project, model, effort, range, from, to, ...(page === "search" ? { view: "sessions", q } : {}) });
+    setDraft(undefined);
+    setPage(undefined);
+  };
+  const open = (target?: typeof page) => { setDraft(S); setPage(target); };
+  const patch = (value: Partial<UrlState>) => setDraft((current) => current && { ...current, ...value });
+
+  return (
+    <>
+      <div className="console-filter-bar">
+        <span className="console-prompt" aria-hidden="true">❯</span><DateSegment />
+        {keys.map((key) => <div className="console-filter-slot" key={key}><span aria-hidden="true">›</span><FilterSegment field={key} choose={(field, value) => set(choicePatch(field, value))} /></div>)}
+        {count ? <button type="button" className="field clearall" onClick={() => set(empty)}>{t("reset")}</button> : null}
+      </div>
+      <div className="console-filter-mobile">
+        <button type="button" className="shell-button" onClick={() => open("dates")}>{range ? t(range[1]) : t("dates")}</button>
+        <button type="button" className="shell-button" onClick={() => open()}>{t("filters")}{count ? ` (${count})` : ""}</button>
+        <button type="button" className="shell-button" onClick={() => open("search")}>{t("search")}</button>
+      </div>
+      {draft ? <MobileSheet title={page ? t(page) : t("filters")} closeLabel={t("close")} onClose={() => setDraft(undefined)}>
+        {page === "dates" ? <DateChoices draft={draft} set={patch} /> : page === "search" ?
+          <Search value={draft.q} placeholder={t("search")} clearLabel={t("clear")} onChange={(q) => patch({ q })} /> :
+          page ? <ChoiceList key={page} field={page} draft={draft} pick={(value) => patch(choicePatch(page, value))} /> :
+          <div className="console-mobile-choices">{keys.map((key) => <button className="shell-button" key={key} onClick={() => setPage(key)}>
+            {t(key)} · {draft[key] || t(labels[key])}
+          </button>)}<button className="shell-button" onClick={() => patch(empty)}>{t("reset")}</button></div>}
+        <div className="console-mobile-submit">
+          {page ? <button className="shell-button" onClick={() => setPage(undefined)}>{t("back")}</button> : null}
+          <button className="shell-button" onClick={applyDraft}>{page ? t("apply") : L.showSessions(f.int(new Set(slice(M, resolveFilter(M, draft)).map(({ s }) => s)).size))}</button>
+        </div>
+      </MobileSheet> : null}
+    </>
+  );
+}

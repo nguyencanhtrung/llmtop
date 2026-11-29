@@ -10,7 +10,9 @@ export function installTip(el: HTMLElement) {
     const h = document.createElement("div"); h.className = "h"; h.textContent = d.h; el.append(h);
     for (const [cls, name, value] of d.r) {
       const row = document.createElement("div"); row.className = "r";
-      const key = document.createElement("i"); key.className = cls;
+      const key = document.createElement("i");
+      if (cls.startsWith("--")) key.style.background = `var(${cls})`;
+      else key.className = cls;
       const label = document.createElement("span"); label.textContent = name;
       const b = document.createElement("b"); b.textContent = value;
       row.append(key, label, b); el.append(row);

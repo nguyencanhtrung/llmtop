@@ -28,8 +28,9 @@ export function buildSubagentsVM(M: Model, F: Fact[], model: number) {
     if (x.e < p) lo += x.q; else if (x.e > p) hi += x.q; else same += x.q;
   }
   const ranked = lo + hi + same;
+  const subRequests = SF.reduce((n, x) => n + x.q, 0);
   const subEff = M.models.map((n, m) => ({ n, m, c: subLv.map((e) => SF.reduce((a, x) => a + (x.m === m && x.e === e ? x.q : 0), 0)) })).filter((r) => r.c.some(Boolean));
-  return { all, per, subs, routes, types, subOut, models, subLv, moved, subCost, lo, hi, ranked, subEff };
+  return { all, per, subs, routes, types, subOut, models, subLv, moved, subCost, subRequests, lo, hi, same, ranked, subEff };
 }
 
 export type SubagentsVM = ReturnType<typeof buildSubagentsVM>;

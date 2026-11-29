@@ -6,7 +6,8 @@ import { useDash } from "./dash.ts";
 import type { Fact, Metric, Run, SessionRow } from "./model.ts";
 import type { UrlState } from "./state.ts";
 
-type Group = { n: string; c: string };
+type Group = { n: string; c: string; token?: string };
+const groupFill = (g: Group) => g.token ? { "--group-color": `var(${g.token})` } as CSSProperties : undefined;
 export type TipRow = [cls: string, name: string, value: string];
 
 // A tooltip's content, read by tip.ts from the data-tip attribute of the hovered or focused element.
@@ -55,7 +56,7 @@ function niceTop(max: number) {
 // Stacked columns per day, or per hour when list holds hours; with share, each column is the groups' split of 100%.
 // Totals draw as stacked areas when the chart toggle says so, each slot still a column to hover; a share keeps its
 // columns, since a day without use has no split to draw. fmt replaces the metric's format; extra adds tooltip rows for a column.
-export function Columns({ list, rows, groups, metric, fmt, extra }: { list: (string | number)[]; rows: number[][]; groups: Group[]; metric: Metric; fmt?: (v: number) => string; extra?: (i: number) => TipRow[] }) {
+export function Columns({ list, rows, groups, metric, fmt, extra, onSlot }: { list: (string | number)[]; rows: number[][]; groups: Group[]; metric: Metric; fmt?: (v: number) => string; extra?: (i: number) => TipRow[]; onSlot?: (slot: string | number) => void }) {
   const { f, S } = useDash();
   const share = S.chart === "share";
   const show = fmt ?? ((v: number) => f.fmt(metric, v));
@@ -78,9 +79,9 @@ export function Columns({ list, rows, groups, metric, fmt, extra }: { list: (str
           {ticks.slice(1).map((v) => <div key={v} className="gl" style={{ bottom: `${(v / top) * 100}%` }} />)}
           {area ? (
             <div className="bands" aria-hidden="true">
-              {groups.map((g, k) => <i key={k} className={g.c} style={{ clipPath: `polygon(${band(k)})` }} />)}
+              {groups.map((g, k) => <i key={k} className={g.c} style={{ ...groupFill(g), clipPath: `polygon(${band(k)})` }} />)}
               <svg viewBox="0 0 100 100" preserveAspectRatio="none">{/* Top group first, so where a group is empty the line of the group below it shows. */}
-                {groups.map((g, k) => <polyline key={k} className={g.c} points={list.map((_, i) => `${px(i)},${py(cum[i][k + 1])}`).join(" ")} />).reverse()}</svg>
+                {groups.map((g, k) => <polyline key={k} className={g.c} style={groupFill(g)} points={list.map((_, i) => `${px(i)},${py(cum[i][k + 1])}`).join(" ")} />).reverse()}</svg>
             </div>
           ) : null}
           {list.map((d, i) => {
@@ -88,8 +89,10 @@ export function Columns({ list, rows, groups, metric, fmt, extra }: { list: (str
             const month = !hourly && (i === 0 || dn === 1) ? <em>{f.month(d as string)}</em> : null;
             const head = (hourly ? d + ":00" : f.dshort(d as string)) + " · " + show(sum);
             return (
-              <div key={d} className="col" tabIndex={0} data-tip={tip(head, [...groups.map((g, k): TipRow => [g.c, g.n, (share ? f.pct(h(i, k)) + " · " : "") + show(rows[i][k])]).filter((_, k) => rows[i][k]), ...(extra?.(i) ?? [])])}>
-                {area ? groups.map((g, k) => (rows[i][k] ? <b key={k} className={`dot ${g.c}`} style={{ bottom: `${(cum[i][k + 1] / top) * 100}%` }} /> : null)) : <div className="bars">{groups.map((g, k) => (rows[i][k] ? <i key={k} className={g.c} style={{ height: `${(h(i, k) / top) * 100}%` }} /> : null)).reverse()}</div>}
+              <div key={d} className="col" tabIndex={0} role={onSlot ? "button" : undefined} aria-label={onSlot ? head : undefined}
+                onClick={onSlot ? () => onSlot(d) : undefined}
+                onKeyDown={onSlot ? (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onSlot(d); } } : undefined} data-tip={tip(head, [...groups.map((g, k): TipRow => [g.token ?? g.c, g.n, (share ? f.pct(h(i, k)) + " · " : "") + show(rows[i][k])]).filter((_, k) => rows[i][k]), ...(extra?.(i) ?? [])])}>
+                {area ? groups.map((g, k) => (rows[i][k] ? <b key={k} className={`dot ${g.c}`} style={{ ...groupFill(g), bottom: `${(cum[i][k + 1] / top) * 100}%` }} /> : null)) : <div className="bars">{groups.map((g, k) => (rows[i][k] ? <i key={k} className={g.c} style={{ ...groupFill(g), height: `${(h(i, k) / top) * 100}%` }} /> : null)).reverse()}</div>}
                 {i % every === 0 || month ? <span className="x">{dn}{month}</span> : null}
               </div>
             );
@@ -105,7 +108,7 @@ export function Legend({ groups, sums, metric, style }: { groups: Group[]; sums?
   const { f } = useDash();
   return (
     <ul className="legend" style={style}>
-      {groups.map((g, k) => (!sums || sums[k] ? <li key={k}><i className={g.c} />{g.n}{sums ? <b>{f.fmt(metric, sums[k])}</b> : null}</li> : null))}
+      {groups.map((g, k) => (!sums || sums[k] ? <li key={k}><i className={g.c} style={groupFill(g)} />{g.n}{sums ? <b>{f.fmt(metric, sums[k])}</b> : null}</li> : null))}
     </ul>
   );
 }
@@ -232,20 +235,20 @@ export function HeatSeg() {
 }
 
 // Shares of a total as one thin bar, colored by model.
-export function Mix({ arr, className = "mix", style, tip: about }: { arr: number[]; className?: string; style?: CSSProperties; tip?: string }) {
+export function Mix({ arr, className = "mix", style, tip: about, colors }: { arr: number[]; colors?: string[]; className?: string; style?: CSSProperties; tip?: string }) {
   const { M } = useDash();
   const sum = arr.reduce((a, b) => a + b, 0) || 1;
-  return <span className={className} style={style} data-tip={about}>{arr.map((v, k) => (v ? <i key={k} className={M.mColor(k)} style={{ width: `${(v / sum) * 100}%` }} /> : null))}</span>;
+  return <span className={className} style={style} data-tip={about}>{arr.map((v, k) => (v ? <i key={k} className={M.mColor(k)} style={{ width: `${(v / sum) * 100}%`, background: colors ? `var(${colors[k]})` : undefined }} /> : null))}</span>;
 }
 
 // A session's output tokens per model, the main thread and subagents apart, largest first.
-export function SessionMix({ r }: { r: SessionRow }) {
+export function SessionMix({ r, colors }: { r: SessionRow; colors?: string[] }) {
   const { M, t, f } = useDash();
   if (r.mix.filter((v) => v > 0).length < 2) return null; // one model needs no bar
   const sum = r.mix.reduce((a, b) => a + b, 0) || 1;
   const parts = r.mix.flatMap((v, k) => [{ k, n: v - r.subMix[k], who: t("mainThread") }, { k, n: r.subMix[k], who: t("subs") }]).filter((p) => p.n > 0);
   parts.sort((a, b) => b.n - a.n);
-  return <Mix arr={r.mix} tip={tip(t("out"), parts.map(({ k, n, who }): TipRow => [M.mColor(k), `${M.models[k]} · ${who}`, `${f.cmp(n)} · ${f.pct(n / sum)}`]))} />;
+  return <Mix arr={r.mix} colors={colors} tip={tip(t("out"), parts.map(({ k, n, who }): TipRow => [colors?.[k] ?? M.mColor(k), `${M.models[k]} · ${who}`, `${f.cmp(n)} · ${f.pct(n / sum)}`]))} />;
 }
 
 // A session's effort runs in time order, each as wide as its requests.

@@ -4,7 +4,25 @@ export function buildModelsVM(M: Model, F: Fact[]) {
   const all = totals(M, F);
   const per = M.models.map((n, m) => ({ n, m, tt: totals(M, F.filter((y) => y.m === m)) })).filter((r) => r.tt.q);
   const rows = per.map((r) => ({ ...r, parts: costParts(r.tt.c, r.tt.k) }));
-  return { all, per: rows, behaviors: behavior(M, F), efforts: buildEfforts(M, F) };
+  return { all, providerCosts: modelCostsByProvider(M, F), per: rows, behaviors: behavior(M, F), efforts: buildEfforts(M, F) };
+}
+
+// A model can run on several providers. Keep each fact's cost with its actual provider.
+function modelCostsByProvider(M: Model, F: Fact[]) {
+  const byProvider = new Map<number, Map<number, number>>();
+  for (const fact of F) {
+    const provider = M.sessions[fact.s].pr ?? 0;
+    let costs = byProvider.get(provider);
+    if (!costs) {
+      costs = new Map();
+      byProvider.set(provider, costs);
+    }
+    costs.set(fact.m, (costs.get(fact.m) ?? 0) + fact.c);
+  }
+  return [...byProvider].sort(([a], [b]) => a - b).map(([provider, costs]) => {
+    const models = Array.from(costs, ([model, cost]) => ({ model, cost })).sort((a, b) => b.cost - a.cost);
+    return { provider, models, cost: models.reduce((sum, row) => sum + row.cost, 0) };
+  });
 }
 
 function buildEfforts(M: Model, F: Fact[]) {
