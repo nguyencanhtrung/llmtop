@@ -1,22 +1,26 @@
+import type { ReactNode } from "react";
 import { useDash } from "../dash.ts";
 import { toUrl, type UrlState } from "../state.ts";
 import "./breakdown.css";
 
-type Breakdown = { project: string } | { model: string; provider?: string };
+type Breakdown = { project: string; count: string } | { model: string; provider?: string };
 
-export function BreakdownSessions(breakdown: Breakdown) {
+export function BreakdownSessions({ children, detail, ...breakdown }: Breakdown & { children: ReactNode; detail?: string }) {
   const { S, t, set } = useDash();
-  const name = "project" in breakdown ? breakdown.project : breakdown.model;
-  const patch: Partial<UrlState> = { ...breakdown, view: "sessions", q: "", sessionsBy: "" };
-  const label = t("viewSessions");
+  const isProject = "project" in breakdown;
+  const name = isProject ? breakdown.project : breakdown.model;
+  const scope = isProject ? { project: name } : breakdown;
+  const patch: Partial<UrlState> = { ...scope, view: "sessions", q: "", sessionsBy: "" };
+  const label = `${t("viewSessions")} · ${name}`;
   return (
-    <a className="link breakdown-sessions" href={toUrl({ ...S, ...patch })} aria-label={`${label} · ${name}`}
+    <a className={isProject ? "breakdown-count" : "breakdown-bar"} href={toUrl({ ...S, ...patch })}
+      aria-label={isProject ? `${breakdown.count} · ${label}` : label} title={label} data-tip={detail}
       onClick={(event) => {
         event.stopPropagation();
         if (event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
         event.preventDefault();
         set(patch);
-      }}>{label}</a>
+      }}>{children}</a>
   );
 }
 

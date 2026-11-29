@@ -6,7 +6,7 @@ import { type Fact } from "../../model.ts";
 import { buildOverviewVM } from "../../vm/overview.ts";
 import { useStyleColors } from "../../shell/styleColors.ts";
 import { ProviderMeters } from "./ProviderMeters.tsx";
-import { OverviewCostNotes, OverviewDaySessions, OverviewSessionsLink } from "../../overviewFlow.tsx";
+import { OverviewLayout, OverviewDaySessions, OverviewSessionsLink } from "../../overviewFlow.tsx";
 import { Disclosure } from "../../controls/Disclosure.tsx";
 import { ChartSeg, Columns, CostCell, Delta, Empty, Kpi, Legend, MetricSeg, SessionMix, SplitSeg, tip, useCostFlags, useCostKinds, type Side } from "../../ui.tsx";
 
@@ -32,31 +32,36 @@ export function Overview({ F, list, breakdown }: { F: Fact[]; list: string[]; br
   const projectMax = ranked[0]?.v || 1;
   return (
     <div className={breakdown ? "console-view donut-view" : "console-view"}>
-      <div className={breakdown ? "overview-kpis console-kpis donut-kpis" : "overview-kpis console-kpis"}>
-        {tile(t("usageCost"), <span className="overview-money">{f.usd(now.c)}{flags.length ? <sup className="flag" tabIndex={0} data-tip={tip(t("costNotes"), flags)}>*</sup> : null}</span>, delta(now.c, prev?.c, "none"), series.cost)}
-        {tile(t("out"), f.cmp(now.o), delta(now.o, prev?.o, "none"), series.out)}
-        {tile(t("sess"), f.int(now.n), delta(now.n, prev?.n, "none"), series.sessions)}
-        {tile(t("cache"), f.pct(now.hit), delta(now.hit, prev?.hit, "up", true), series.hit)}
-        {tile(t("saved"), <span className="overview-money" tabIndex={0} data-tip={tip(t("savedTip"), [])}>{f.usd(now.sv)}</span>, <>{L.reread(f.pct(rereadNow))} <Delta a={rereadNow} b={rereadPrev} side="down" points bare /></>, series.saved)}
-        {tile(t("speed"), <>{f.int(now.tps)} <small>{t("tps")}</small></>, delta(now.tps, prev?.tps, "up"), series.speed)}
-      </div>
-      <OverviewCostNotes />
-      {breakdown ?? <ProviderMeters F={F} />}
-      <section className="card console-panel">
-        <header><h2>{hourly ? t("perHour") : t("perDay")}</h2><div className="segs"><MetricSeg /><SplitSeg split={split} /><ChartSeg /></div></header>
-        <p className="console-hint">{t("peak")} {f.fmt(metric, peak)}{!hourly ? ` · ${t("avgPerDay")} ${f.fmt(metric, average)}` : ""}</p>
-        <Legend groups={groups} sums={sums} metric={metric} />
-        <Columns list={slots} rows={rows} groups={groups} metric={metric} onSlot={!hourly ? (slot) => set({ range: "", from: String(slot), to: String(slot) }) : undefined} />
-        <OverviewDaySessions F={F} />
-        <Disclosure label={hourly ? t("hourlyTable") : t("dailyTable")}>
-          <div className="console-table-wrap"><table className="console-table">
-            <thead><tr><th>{hourly ? t("hour") : t("day")}</th>{activeCols.map(({ g }) => <th key={g.n} className="num">{g.n}</th>)}{activeCols.length > 1 ? <th className="num">{t("total")}</th> : null}</tr></thead>
-            <tbody>{slots.map((d, i) => (
-              <tr key={d}><th>{hourly ? d + ":00" : f.dshort(d as string)}</th>{activeCols.map(({ g, k }) => <td key={k} className="num" data-label={g.n}>{rows[i][k] ? f.fmt(metric, rows[i][k]) : "—"}</td>)}{activeCols.length > 1 ? <td className="num name" data-label={t("total")}>{f.fmt(metric, rowTotals[i])}</td> : null}</tr>
-            ))}</tbody>
-          </table></div>
-        </Disclosure>
-      </section>
+      <OverviewLayout kpiClass={breakdown ? "overview-kpis console-kpis donut-kpis" : "overview-kpis console-kpis"}
+        primary={<>
+          {tile(t("usageCost"), <span className="overview-money">{f.usd(now.c)}{flags.length ? <sup className="flag" tabIndex={0} data-tip={tip(t("costNotes"), flags)}>*</sup> : null}</span>, delta(now.c, prev?.c, "none"), series.cost)}
+          {tile(t("out"), f.cmp(now.o), delta(now.o, prev?.o, "none"), series.out)}
+          {tile(t("sess"), f.int(now.n), delta(now.n, prev?.n, "none"), series.sessions)}
+        </>}
+        secondary={<>
+          {tile(t("cache"), f.pct(now.hit), delta(now.hit, prev?.hit, "up", true), series.hit)}
+          {tile(t("saved"), <span className="overview-money" tabIndex={0} data-tip={tip(t("savedTip"), [])}>{f.usd(now.sv)}</span>, <>{L.reread(f.pct(rereadNow))} <Delta a={rereadNow} b={rereadPrev} side="down" points bare /></>, series.saved)}
+          {tile(t("speed"), <>{f.int(now.tps)} <small>{t("tps")}</small></>, delta(now.tps, prev?.tps, "up"), series.speed)}
+        </>}
+        breakdown={breakdown ?? <ProviderMeters F={F} />}
+        trend={(
+          <section className="card console-panel">
+            <header><h2>{hourly ? t("perHour") : t("perDay")}</h2><div className="segs"><MetricSeg /><SplitSeg split={split} /><ChartSeg /></div></header>
+            <p className="console-hint">{t("peak")} {f.fmt(metric, peak)}{!hourly ? ` · ${t("avgPerDay")} ${f.fmt(metric, average)}` : ""}</p>
+            <Legend groups={groups} sums={sums} metric={metric} />
+            <Columns list={slots} rows={rows} groups={groups} metric={metric} onSlot={!hourly ? (slot) => set({ range: "", from: String(slot), to: String(slot) }) : undefined} />
+            <OverviewDaySessions F={F} />
+            <Disclosure label={hourly ? t("hourlyTable") : t("dailyTable")}>
+              <div className="console-table-wrap"><table className="console-table">
+                <thead><tr><th>{hourly ? t("hour") : t("day")}</th>{activeCols.map(({ g }) => <th key={g.n} className="num">{g.n}</th>)}{activeCols.length > 1 ? <th className="num">{t("total")}</th> : null}</tr></thead>
+                <tbody>{slots.map((d, i) => (
+                  <tr key={d}><th>{hourly ? d + ":00" : f.dshort(d as string)}</th>{activeCols.map(({ g, k }) => <td key={k} className="num" data-label={g.n}>{rows[i][k] ? f.fmt(metric, rows[i][k]) : "—"}</td>)}{activeCols.length > 1 ? <td className="num name" data-label={t("total")}>{f.fmt(metric, rowTotals[i])}</td> : null}</tr>
+                ))}</tbody>
+              </table></div>
+            </Disclosure>
+          </section>
+        )}
+      />
       <div className="console-grid console-overview-bottom">
         <section className="card console-panel">
           <header><h2>{t("topSessions")}</h2><OverviewSessionsLink /></header>

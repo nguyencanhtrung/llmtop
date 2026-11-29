@@ -27,11 +27,11 @@ export function Projects({ F, variant }: { F: Fact[]; variant: "console" | "donu
   ];
   const sortBy = (k: ProjectOrder["k"]) => setOrder({ k, dir: k === order.k ? (order.dir === 1 ? -1 : 1) : k === "project" ? 1 : -1 });
   const sortHead = (k: ProjectOrder["k"], label: string) => (
-    <th key={k} scope="col" aria-sort={k === order.k ? (order.dir === 1 ? "ascending" : "descending") : undefined}>
+    <th key={k} scope="col" className={k === "project" ? undefined : "num"} aria-sort={k === order.k ? (order.dir === 1 ? "ascending" : "descending") : undefined}>
       <button type="button" onClick={() => sortBy(k)}>{label}{k === order.k && (order.dir === 1 ? " ↑" : " ↓")}</button>
     </th>
   );
-  const cells = (r: ProjectSum) => columns.map(({ key, label, format }) => {
+  const cells = (r: ProjectSum, project?: string) => columns.map(({ key, label, format }) => {
     const raw = projectValues[key](r);
     const share = f.pct(all.tt.c > 0 ? r.tt.c / all.tt.c : 0);
     const value = key === "last" ? (r.last ? f.startText(r.last) : "—") :
@@ -39,7 +39,9 @@ export function Projects({ F, variant }: { F: Fact[]; variant: "console" | "donu
     return (
       <Fragment key={key}>
         <td className="num" data-label={label}>
-          <span className="record-table-value" title={value}>{value}</span>
+          {key === "sess" && project
+            ? <BreakdownSessions project={project} count={value}>{value}</BreakdownSessions>
+            : <span className="record-table-value" title={value}>{value}</span>}
           {key === "cost" && variant === "console" && <span className="record-project-share">{share}</span>}
         </td>
         {key === "cost" && variant === "donut" && <td className="num" data-label={t("share")}>{share}</td>}
@@ -70,16 +72,15 @@ export function Projects({ F, variant }: { F: Fact[]; variant: "console" | "donu
         </header>
         {rows.length ? <table className={`${variant}-table record-table compact-metrics`}>
           <thead><tr>{sortHead("project", t("project"))}{columns.map(({ key, label }) => (
-            <Fragment key={key}>{sortHead(key, label)}{key === "cost" && variant === "donut" && <th scope="col">{t("share")}</th>}</Fragment>
-          ))}<th scope="col">{t("trend")}</th></tr></thead>
+            <Fragment key={key}>{sortHead(key, label)}{key === "cost" && variant === "donut" && <th scope="col" className="num">{t("share")}</th>}</Fragment>
+          ))}<th scope="col" className="num">{t("trend")}</th></tr></thead>
           <tbody>{rows.map((r) => (
             <tr key={r.p} aria-current={filter.project === r.p || undefined}>
               <th scope="row" className="record-title">
                 <i aria-hidden="true" className="record-project-dot" style={{ background: `var(${colors.projects[r.p] ?? "--proj-other"})` }} />
                 <button type="button" className="rowlink" onClick={() => open(r.p)} title={M.projects[r.p]}>{M.projects[r.p]}</button>
-                <BreakdownSessions project={M.projects[r.p]} />
               </th>
-              {cells(r)}
+              {cells(r, M.projects[r.p])}
               <td className="record-project-trend" data-label={t("trend")}><Spark values={trends.get(r.p) ?? []} /></td>
             </tr>
           ))}</tbody>

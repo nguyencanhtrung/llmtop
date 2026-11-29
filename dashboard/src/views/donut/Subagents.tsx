@@ -45,26 +45,20 @@ export function Subagents({ F }: { F: Fact[] }) {
       <div className="donut-model-columns donut-sub-columns">
         <section className="donut-panel">
           <header><h2>{t("mainVsSub")}</h2><RelatedSessions F={F} scope="subagent" /><span className="hint">{t("cost")}</span></header>
-          <div className="donut-thread-cost-summary">
-            <span><ModelDot color="--req" />{t("mainThread")} <strong className="num">{f.usd(all.c - subCost)}</strong></span>
-            <span><ModelDot color="--cost" />{t("subs")} <strong className="num">{f.usd(subCost)}</strong></span>
-          </div>
-          <div className="donut-thread-meter">{split(t("cost"), subCost, all.c, f.usd, "--cost")}</div>
-          <div className="donut-model-meter-list">
+          <div className="donut-model-meter-list thread-share-grid">
             {[
+              { label: t("cost"), value: subCost, total: all.c, fmt: f.usd, color: "--cost" },
               { label: t("requests"), value: subRequests, total: all.q, fmt: f.int, color: "--req-weak" },
               { label: t("out"), value: subOut, total: all.o, fmt: f.cmp, color: "--work" },
             ].map(({ label, value, total, fmt, color }) => (
               <div className="donut-model-meter-row" key={label}>
                 <span>{label}</span>{split(label, value, total, fmt, color)}
-                <span className="num">{f.pct(share(total - value, total))} / {f.pct(share(value, total))}</span>
+                <span className="num">{fmt(total - value)} / {fmt(value)}</span>
               </div>
             ))}
-          </div>
-          <ul className="console-model-legend">
-            <li><ModelDot color="--req" />{t("mainThread")}</li><li><ModelDot color="--work" />{t("subs")}</li>
-          </ul>
-          <div className="donut-model-meter-list">
+            <ul className="console-model-legend">
+              <li><ModelDot color="--req" />{t("mainThread")}</li><li><ModelDot color="--work" />{t("subs")}</li>
+            </ul>
             {per.map((r) => <div className="donut-model-meter-row" key={r.m}>
               <span title={r.n}>{r.n}</span>
               {split(r.n, r.sub, r.tt.o, f.cmp, "--work")}
@@ -118,8 +112,8 @@ export function Subagents({ F }: { F: Fact[] }) {
           <header><h2>{t("subTypes")}</h2></header>
           <ul className="console-model-legend">{models.map((m) => <li key={m}><ModelDot color={colors[m]} />{M.models[m]}</li>)}</ul>
           {types.length ? <table className="console-model-table">
-            <thead><tr>{[t("subs"), t("count"), t("ranOn"), t("out")].map((label) =>
-              <th key={label} scope="col">{label}</th>
+            <thead><tr>{[t("subs"), t("count"), t("ranOn"), t("out")].map((label, i) =>
+              <th key={label} scope="col" className={i % 2 ? "num" : undefined}>{label}</th>
             )}</tr></thead>
             <tbody>{types.map(({ n, count, mix, o }) => <tr key={n}>
               <th scope="row" title={n}>{n}</th>

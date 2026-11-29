@@ -29,20 +29,20 @@ function ProviderRing({ F }: { F: Fact[] }) {
       </Ring>
       <div className="donut-provider-legends">
         <p>{t("providerOutputShare")}</p>
-        {providers.map(({ name, output, models }) => (
-          <details key={name}>
-            <summary>
-              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4l4 4-4 4" /></svg>
-              <i aria-hidden="true" style={{ background: `var(${providerColor(name)})` }} />
-              <span>{name}</span><small className="num">{f.pct(output / (total || 1))}</small>
-              <span className="sr">{t("modelBreakdown")}</span>
-            </summary>
-            <ul aria-label={t("modelBreakdown")}>{models.map(([model, value]) => (
-              <li key={model}><i aria-hidden="true" style={{ background: `var(${colors.models[model]})` }} /><span>{M.models[model]}</span>
-                <b className="num">{f.cmp(value)}</b><small className="num">{f.pct(value / (total || 1))}</small></li>
-            ))}</ul>
-          </details>
-        ))}
+        <div className="donut-provider-groups">
+          {providers.map(({ name, output, models }) => (
+            <section key={name}>
+              <h3>
+                <i aria-hidden="true" style={{ background: `var(${providerColor(name)})` }} />
+                <span>{name}</span><small className="num">{f.pct(output / (total || 1))}</small>
+              </h3>
+              <ul aria-label={t("modelBreakdown")}>{models.map(([model, value]) => (
+                <li key={model}><i aria-hidden="true" style={{ background: `var(${colors.models[model]})` }} /><span>{M.models[model]}</span>
+                  <b className="num">{f.cmp(value)}</b><small className="num">{f.pct(value / (total || 1))}</small></li>
+              ))}</ul>
+            </section>
+          ))}
+        </div>
       </div>
     </section>
   );

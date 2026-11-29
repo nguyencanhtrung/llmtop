@@ -20,7 +20,7 @@ export function ActiveSessionScope() {
   const { S, t, set } = useDash();
   if (!S.sessionsBy) return null;
   return (
-    <p className="segs">
+    <p className="session-scope">
       <strong>{t(LABELS[S.sessionsBy])}</strong>
       <button type="button" className="link" onClick={() => set({ sessionsBy: "" })}>{t("clearSessionScope")}</button>
     </p>

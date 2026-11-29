@@ -1,7 +1,33 @@
-import { useId, useState } from "react";
+import { Fragment, useId, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useDash } from "./dash.ts";
 import type { Fact, Metric } from "./model.ts";
 import "./overview-flow.css";
+
+const mobileOverview = "(max-width: 639px)";
+const isMobileOverview = () => window.matchMedia(mobileOverview).matches;
+
+function subscribeToOverviewWidth(onChange: () => void) {
+  const media = window.matchMedia(mobileOverview);
+  media.addEventListener("change", onChange);
+  return () => media.removeEventListener("change", onChange);
+}
+
+export function OverviewLayout({ primary, secondary, trend, breakdown, kpiClass }: {
+  primary: ReactNode;
+  secondary: ReactNode;
+  trend: ReactNode;
+  breakdown?: ReactNode;
+  kpiClass: string;
+}) {
+  const mobile = useSyncExternalStore(subscribeToOverviewWidth, isMobileOverview, () => false);
+  const chart = <Fragment key="trend">{trend}</Fragment>;
+  const notes = <OverviewCostNotes key="cost-notes" />;
+  const sources = <Fragment key="breakdown">{breakdown}</Fragment>;
+  return [
+    <div key="metrics" className={mobile ? `${kpiClass} overview-kpis-primary` : kpiClass}>{primary}{!mobile && secondary}</div>,
+    ...(mobile ? [chart, <div key="secondary" className={kpiClass}>{secondary}</div>, notes, sources] : [notes, sources, chart]),
+  ];
+}
 
 export function OverviewSessionsLink() {
   const { S, t, set } = useDash();
@@ -39,7 +65,7 @@ function DaySessions({ F, metric }: { F: Fact[]; metric: Metric }) {
   );
 }
 
-export function OverviewCostNotes() {
+function OverviewCostNotes() {
   const { t } = useDash();
   return (
     <p className="hint overview-cost-notes">

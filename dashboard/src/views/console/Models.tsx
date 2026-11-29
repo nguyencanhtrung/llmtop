@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import { BreakdownSessions } from "../Breakdown.tsx";
 import { useDash } from "../../dash.ts";
 import type { Behavior, Fact } from "../../model.ts";
 import { useStyleColors } from "../../shell/styleColors.ts";
@@ -33,11 +32,9 @@ export function Models({ F }: { F: Fact[] }) {
                   const share = all.c ? cost / all.c : 0;
                   const value = `${f.usd(cost)} · ${f.pct(share)}`;
                   return <div className="console-model-meter-row" key={model}>
-                    <div className="breakdown-model-name">
-                      {modelLink(model)}
-                      <BreakdownSessions model={M.models[model]} provider={M.providers[provider]} />
-                    </div>
-                    <ModelBands label={M.models[model]} bands={[{ share, color: colors[model], label: t("cost"), value }]} />
+                    {modelLink(model)}
+                    <ModelBands label={M.models[model]} model={M.models[model]} provider={M.providers[provider]}
+                      bands={[{ share, color: colors[model], label: t("cost"), value }]} />
                     <span className="num">{value}</span>
                   </div>;
                 })}
@@ -61,7 +58,7 @@ export function ModelFigures({ rows, modelLink }: { rows: ModelsVM["per"]; model
     <Disclosure label={t("figures")}>
       <table className="console-model-table">
         <thead><tr>
-          {[t("model"), t("requests"), t("input"), t("out"), t("thinking"), t("cacheRead"), t("cacheWrite"), t("cost")].map((s) => <th key={s} scope="col">{s}</th>)}
+          {[t("model"), t("requests"), t("input"), t("out"), t("thinking"), t("cacheRead"), t("cacheWrite"), t("cost")].map((s, i) => <th key={s} scope="col" className={i ? "num" : undefined}>{s}</th>)}
         </tr></thead>
         <tbody>{rows.map(({ m, tt }) => (
           <tr key={m}>
@@ -78,7 +75,7 @@ export function ModelFigures({ rows, modelLink }: { rows: ModelsVM["per"]; model
       </table>
       <table className="console-model-table">
         <thead><tr>
-          {[t("model"), t("perM"), t("cache"), t("ctxPerReq"), t("costKinds")].map((s) => <th key={s} scope="col">{s}</th>)}
+          {[t("model"), t("perM"), t("cache"), t("ctxPerReq"), t("costKinds")].map((s, i) => <th key={s} scope="col" className={i > 0 && i < 4 ? "num" : undefined}>{s}</th>)}
         </tr></thead>
         <tbody>{rows.map(({ n, m, tt, parts }) => {
           const tokens = tt.i + tt.cr + tt.cw + tt.o;
@@ -88,9 +85,9 @@ export function ModelFigures({ rows, modelLink }: { rows: ModelsVM["per"]; model
             <td className="num" data-label={t("perM")}>{tokens ? f.usd((tt.c / tokens) * 1e6) : "—"}</td>
             <td className="num" data-label={t("cache")}>{tt.q ? f.pct(tt.hit) : "—"}</td>
             <td className="num" data-label={t("ctxPerReq")}>{tt.q ? f.cmp(tt.ctx) : "—"}</td>
-            <td data-label={t("costKinds")}>{sum ? <ModelBands label={`${n} · ${f.usd(tt.c)}`} bands={parts.map((part, i) => ({
+            <td data-label={t("costKinds")}><ModelBands label={`${n} · ${f.usd(tt.c)}`} model={n} bands={sum ? parts.map((part, i) => ({
               share: part / sum, color: partColors[i], label: kinds[i].n, value: `${f.usd(part)} · ${f.pct(part / sum)}`,
-            }))} /> : "—"}</td>
+            })) : []} /></td>
           </tr>;
         })}</tbody>
       </table>
@@ -114,7 +111,7 @@ export function Behaviors({ rows, panelClass = "console-panel" }: { rows: Behavi
     <section className={panelClass}>
       <header><h2>{t("behave")}</h2><span className="hint">{t("onAverage")}</span></header>
       <table className="console-model-table compact-metrics">
-        <thead><tr><th scope="col">{t("model")}</th>{fields.map((field) => <th key={field.label} scope="col">{field.label}</th>)}</tr></thead>
+        <thead><tr><th scope="col">{t("model")}</th>{fields.map((field) => <th key={field.label} scope="col" className="num">{field.label}</th>)}</tr></thead>
         <tbody>{rows.map((b) => (
           <tr key={b.m}>
             <th scope="row" title={M.models[b.m]}><ModelDot color={colors[b.m]} />{M.models[b.m]}</th>
@@ -165,8 +162,8 @@ export function Efforts({ data, panelClass = "console-panel" }: { data: ModelsVM
       </section>
       <section className={panelClass}>
         <header><h2>{t("price")}</h2><Info label={t("howToRead")}><p>{t("priceInfo")}</p></Info></header>
-        <table className="console-model-table compact-metrics">
-          <thead><tr><th scope="col">{t("model")}</th>{lv.map((e) => <th scope="col" key={e}><ModelDot color={effortColor(e)} />{M.efforts[e]}</th>)}</tr></thead>
+        <table className="console-model-table compact-metrics effort-output-table">
+          <thead><tr><th scope="col">{t("model")}</th>{lv.map((e) => <th scope="col" className="num" key={e}><ModelDot color={effortColor(e)} />{M.efforts[e]}</th>)}</tr></thead>
           <tbody>{price.map(({ n, m, cells }) => (
             <tr key={m}>
               <th scope="row" title={n}><ModelDot color={colors[m]} />{n}</th>

@@ -123,8 +123,8 @@ function Skills({ data }: { data: ActivityVM["skills"] }) {
       {rows.length ? <>
         <div className="dac-table-wrap"><table className="donut-table dac-table compact-metrics">
           <thead><tr><th scope="col">{t("skills")}</th><th scope="col">{t("source")}</th>
-            <th scope="col">{t("skillTyped")}</th><th scope="col">{t("skillAgent")}</th>
-            <th scope="col">{t("errors")}</th><th scope="col">{t("sess")}</th><th scope="col">{t("lastUsed")}</th></tr></thead>
+            <th scope="col" className="num">{t("skillTyped")}</th><th scope="col" className="num">{t("skillAgent")}</th>
+            <th scope="col" className="num">{t("errors")}</th><th scope="col" className="num">{t("sess")}</th><th scope="col">{t("lastUsed")}</th></tr></thead>
           <tbody>{shown.map((r) => <tr key={r.name} data-tip={tip(r.name, [
             ["dac-work", t("skillTyped"), f.int(r.command)], ["dac-cost", t("skillAgent"), f.int(r.agent)],
             ["dac-bad", t("errors"), f.int(r.errors)], ["", t("sess"), f.int(r.sessions)],

@@ -117,8 +117,8 @@ function Skills({ data }: { data: ActivityVM["skills"] }) {
       {rows.length ? <>
         <div className="ac-table-wrap"><table className="console-table ac-table compact-metrics">
           <thead><tr><th scope="col">{t("skills")}</th><th scope="col">{t("source")}</th>
-            <th scope="col">{t("skillTyped")}</th><th scope="col">{t("skillAgent")}</th>
-            <th scope="col">{t("errors")}</th><th scope="col">{t("sess")}</th><th scope="col">{t("lastUsed")}</th></tr></thead>
+            <th scope="col" className="num">{t("skillTyped")}</th><th scope="col" className="num">{t("skillAgent")}</th>
+            <th scope="col" className="num">{t("errors")}</th><th scope="col" className="num">{t("sess")}</th><th scope="col">{t("lastUsed")}</th></tr></thead>
           <tbody>{shown.map((r) => <tr key={r.name} data-tip={tip(r.name, [
             ["ac-work", t("skillTyped"), f.int(r.command)], ["ac-cost", t("skillAgent"), f.int(r.agent)],
             ["ac-bad", t("errors"), f.int(r.errors)], ["", t("sess"), f.int(r.sessions)],

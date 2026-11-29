@@ -1,11 +1,10 @@
-import { BreakdownSessions } from "../Breakdown.tsx";
 import { useDash } from "../../dash.ts";
 import type { Fact } from "../../model.ts";
 import { useStyleColors } from "../../shell/styleColors.ts";
 import { Empty } from "../../ui.tsx";
 import { buildModelsVM } from "../../vm/models.ts";
 import { Behaviors, Efforts, ModelFigures } from "../console/Models.tsx";
-import { ModelDot } from "../console/modelVisuals.tsx";
+import { ModelBands, ModelDot } from "../console/modelVisuals.tsx";
 import { Ring, RingValue } from "./Ring.tsx";
 import "./models-subagents.css";
 
@@ -39,10 +38,9 @@ export function Models({ F }: { F: Fact[] }) {
                 <header><h3><ModelDot color={color} />{label}</h3><strong className="num">{f.usd(value)}</strong></header>
                 <ul>{models.map(({ model, cost }) => (
                   <li key={model}>
-                    <div className="breakdown-model-name">
-                      {modelLink(model)}
-                      <BreakdownSessions model={M.models[model]} provider={M.providers[provider]} />
-                    </div>
+                    {modelLink(model)}
+                    <ModelBands label={M.models[model]} model={M.models[model]} provider={M.providers[provider]}
+                      bands={[{ share: all.c ? cost / all.c : 0, color: colors.models[model], label: t("cost"), value: f.usd(cost) }]} />
                     <span className="num">{f.usd(cost)}</span>
                     <small className="num">{f.pct(all.c ? cost / all.c : 0)}</small>
                   </li>

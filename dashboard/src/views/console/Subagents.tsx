@@ -49,19 +49,19 @@ export function Subagents({ F }: { F: Fact[] }) {
       <div className="console-model-columns console-sub-columns">
         <section className="card console-panel">
           <header><h2>{t("mainVsSub")}</h2><RelatedSessions F={F} scope="subagent" /><span className="hint">{t("cost")}</span></header>
-          <div className="console-model-meter-list">
+          <div className="console-model-meter-list thread-share-grid">
             {metrics.map(({ label, value, total, fmt, color }) => <div className="console-model-meter-row" key={label}>
               <span>{label}</span>
               {threadBands(label, value, total, fmt, color)}
               <span className="num">{fmt(total - value)} / {fmt(value)}</span>
             </div>)}
+            <ThreadLegend />
+            {per.map((r) => <div className="console-model-meter-row console-sub-model-row" key={r.m}>
+              <span title={r.n}><ModelDot color={colors[r.m]} />{r.n}</span>
+              {threadBands(r.n, r.sub, r.tt.o, f.cmp, "--work")}
+              <span className="num">{f.cmp(r.tt.o)} · {f.pct(share(r.sub, r.tt.o))}</span>
+            </div>)}
           </div>
-          <ThreadLegend />
-          {per.map((r) => <div className="console-model-meter-row console-sub-model-row" key={r.m}>
-            <span title={r.n}><ModelDot color={colors[r.m]} />{r.n}</span>
-            {threadBands(r.n, r.sub, r.tt.o, f.cmp, "--work")}
-            <span className="num">{f.cmp(r.tt.o)} · {f.pct(share(r.sub, r.tt.o))}</span>
-          </div>)}
         </section>
         <section className="card console-panel">
           <header><h2>{t("subEffort")}</h2><span className="hint">{t("requests")}</span></header>
@@ -111,7 +111,7 @@ export function Subagents({ F }: { F: Fact[] }) {
           {modelLegend}
           {types.length ? <table className="console-model-table">
             <thead><tr>
-              {[t("subs"), t("count"), t("ranOn"), t("out")].map((label) => <th key={label} scope="col">{label}</th>)}
+              {[t("subs"), t("count"), t("ranOn"), t("out")].map((label, i) => <th key={label} scope="col" className={i % 2 ? "num" : undefined}>{label}</th>)}
             </tr></thead>
             <tbody>{types.map(({ n, count, mix, o }) => <tr key={n}>
               <th scope="row" title={n}>{n}</th>

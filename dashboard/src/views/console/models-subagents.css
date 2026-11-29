@@ -78,6 +78,7 @@
 }
 .console-model-table + .console-model-table { margin-top: var(--space-4); }
 .console-model-table thead th {
+  padding-inline: var(--space-2);
   white-space: normal;
   overflow-wrap: anywhere;
   text-transform: none;
@@ -91,7 +92,8 @@
   text-overflow: ellipsis;
   border-color: var(--line);
 }
-.console-model-table tbody th { white-space: nowrap; color: var(--ink); }
+.console-model-table tbody th { white-space: normal; overflow-wrap: anywhere; color: var(--ink); }
+.effort-output-table thead th:first-child { width: 22%; }
 .console-model-table tbody td:focus-within { overflow: visible; }
 .console-model-table :is(th, td) small { display: block; color: var(--muted); }
 .console-sub-model-row { margin-top: var(--space-2); }
@@ -164,5 +166,30 @@
   .console-model-meter-row {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, max-content);
     gap: var(--space-2);
+  }
+}
+
+
+.thread-share-grid {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 3fr) max-content;
+  column-gap: var(--space-3);
+}
+.thread-share-grid > :is(.console-model-meter-row, .donut-model-meter-row) {
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  column-gap: inherit;
+  margin-top: 0;
+}
+.thread-share-grid > .console-model-legend { grid-column: 1 / -1; }
+
+@media (max-width: 639px) {
+  .thread-share-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, max-content);
+    column-gap: var(--space-2);
+  }
+  .thread-share-grid > div > .num {
+    max-width: 15ch;
+    white-space: normal;
+    text-align: end;
   }
 }

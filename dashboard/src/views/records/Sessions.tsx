@@ -19,7 +19,7 @@ export function Sessions({ F, variant }: { F: Fact[]; variant: "console" | "donu
   const sort = (key: SortKey) => set(S.sort === key ? { dir: S.dir === 1 ? -1 : 1 } : { sort: key, dir: -1 });
   const sorts = { start: t("start"), dur: t("dur"), turns: t("turns"), ctx: t("ctxPerReq"), out: t("out"), cost: t("cost") };
   const sortHead = (key: SortKey) => (
-    <th scope="col" aria-sort={S.sort === key ? (S.dir === 1 ? "ascending" : "descending") : undefined}>
+    <th scope="col" className="num" aria-sort={S.sort === key ? (S.dir === 1 ? "ascending" : "descending") : undefined}>
       <button type="button" onClick={() => sort(key)}>{sorts[key]}{S.sort === key && (S.dir === 1 ? " ↑" : " ↓")}</button>
     </th>
   );

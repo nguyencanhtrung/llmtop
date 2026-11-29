@@ -20,12 +20,11 @@ export function Models({ F }: { F: Fact[] }) {
   // The model's whole cost as one bar, its parts labelled with their share when there is room; amounts in the tooltip.
   const kindBar = (name: string, c: number, v: number[]) => {
     const sum = v.reduce((a, b) => a + b, 0);
-    if (!sum) return "—";
     const about = tip(`${name} · ${f.usd(c)}`, v.map((x, j): TipRow => [kinds[j].c, kinds[j].n, `${f.usd(x)} · ${f.pct(x / sum)}`]).filter((_, j) => v[j]));
     return (
-      <span className="split kinds" tabIndex={0} data-tip={about}>
+      <BreakdownSessions model={name} detail={sum ? about : undefined}><span className="split kinds">
         {v.map((x, j) => (x ? <i key={j} className={kinds[j].c} style={{ width: `${(x / sum) * 100}%` }}>{x / sum >= 0.12 ? f.pct(x / sum) : ""}</i> : null))}
-      </span>
+      </span></BreakdownSessions>
     );
   };
   return (
@@ -38,7 +37,7 @@ export function Models({ F }: { F: Fact[] }) {
             const tokens = r.tt.i + r.tt.cr + r.tt.cw + r.tt.o;
             return (
             <tr key={r.m} className="go" onClick={() => open(r.n)}>
-              <th className="name"><Swatch c={r.c} /><button className="rowlink" onClick={(e) => { e.stopPropagation(); open(r.n); }}>{r.n}</button><BreakdownSessions model={r.n} /></th>
+              <th className="name"><Swatch c={r.c} /><button className="rowlink" onClick={(e) => { e.stopPropagation(); open(r.n); }}>{r.n}</button></th>
               <td className="num"><b>{f.usd(r.tt.c)}</b></td>
               <td className="num">{f.pct(r.tt.c / (all.c || 1))}</td>
               <td className="num o2">{tokens ? f.usd((r.tt.c / tokens) * 1e6) : "—"}</td>
