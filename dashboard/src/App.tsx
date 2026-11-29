@@ -17,6 +17,7 @@ import { Boot, EmptyRange, NoProviders, ScanError } from "./shell/SpecialStates.
 import { FILTER_KEYS, type FilterKey } from "./vm/filterChoices.ts";
 import { Header } from "./shell/Header.tsx";
 import { Settings } from "./shell/Settings.tsx";
+import { SessionDetail } from "./views/SessionDetail.tsx";
 import { readHiddenProviders, readStyle, visibleModel, visibleOptions, type Style, type Theme } from "./shell/preferences.ts";
 import { buildColorVM } from "./vm/colors.ts";
 import { Activity as ClassicActivity } from "./views/classic/Activity.tsx";
@@ -80,6 +81,7 @@ type Progress = { reason: "first" | "rebuild" | "update"; step: "find" | "read" 
 export function App({ extra }: { extra?: Extra }) {
   const extraIds = useMemo(() => extra?.views.map((v) => v.id) ?? [], [extra]);
   const [url, setUrl] = useState(() => parseUrl(location.pathname, location.search, extraIds));
+  const currentUrl = useRef(url);
   const [lang, setLang] = useState<Lang>(() => {
     const saved = store.get("llmtop.lang");
     return saved === "en" || saved === "vi" ? saved : navigator.language.toLowerCase().startsWith("vi") ? "vi" : "en";
@@ -107,7 +109,13 @@ export function App({ extra }: { extra?: Extra }) {
     documentElement.dataset.style = style;
   }, [lang, theme, style]);
   useEffect(() => {
-    const back = () => { setUrl(parseUrl(location.pathname, location.search, extraIds)); setLimit(25); };
+    const back = () => {
+      const next = parseUrl(location.pathname, location.search, extraIds);
+      const previous = currentUrl.current;
+      if (next.view !== previous.view || next.q !== previous.q || (next.sessionsBy || "") !== (previous.sessionsBy || "")) setLimit(25);
+      currentUrl.current = next;
+      setUrl(next);
+    };
     addEventListener("popstate", back);
     return () => removeEventListener("popstate", back);
   }, [extraIds]);
@@ -162,14 +170,23 @@ export function App({ extra }: { extra?: Extra }) {
   }, [scan.added]);
 
   const set = useCallback((patch: Partial<UrlState>, opts: { replace?: boolean } = {}) => {
-    setUrl((cur) => {
-      const next = { ...cur, ...patch };
-      if (patch.view && patch.view !== cur.view) { setLimit(25); scrollTo(0, 0); }
-      if ("q" in patch) setLimit(25);
-      history[opts.replace ? "replaceState" : "pushState"](null, "", toUrl(next));
-      return next;
-    });
+    const current = currentUrl.current;
+    const next = { ...current, ...patch };
+    const changedView = next.view !== current.view;
+    if (changedView && !("session" in patch)) delete next.session;
+    if (changedView || ("q" in patch) || (next.sessionsBy || "") !== (current.sessionsBy || "")) setLimit(25);
+    if (changedView) scrollTo(0, 0);
+    // A detail opened here has an entry underneath to return to. Shared links can close in place.
+    const state = opts.replace ? history.state : next.session && !current.session ? { llmtopOpenedSession: true } : null;
+    history[opts.replace ? "replaceState" : "pushState"](state, "", toUrl(next));
+    currentUrl.current = next;
+    setUrl(next);
   }, []);
+
+  const closeSession = () => {
+    if (history.state?.llmtopOpenedSession) history.back();
+    else set({ session: "" }, { replace: true });
+  };
 
   useEffect(() => {
     if (url.provider && hidden.includes(url.provider)) set({ provider: "" }, { replace: true });
@@ -199,7 +216,7 @@ export function App({ extra }: { extra?: Extra }) {
   const rescan = () => { if (!scan.busy) void refresh(); };
   useShortcuts({
     enabled: Boolean(M) && !waiting,
-    modalOpen: settingsOpen || helpOpen || paletteOpen,
+    modalOpen: settingsOpen || helpOpen || paletteOpen || Boolean(url.session),
     palette: showPalette, help: showHelp, refresh: rescan, settings: showSettings,
     theme: toggleTheme, language: toggleLanguage, view: (view) => set({ view }), removeFilter,
   });
@@ -236,10 +253,17 @@ export function App({ extra }: { extra?: Extra }) {
 
   const navRef = useRef<HTMLElement>(null);
   useEffect(() => {
-    if (style !== "classic" && matchMedia("(max-width: 639px)").matches) {
-      navRef.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ inline: "nearest", block: "nearest" });
-    }
-  }, [style, url.view, M]);
+    if (!matchMedia("(max-width: 1100px)").matches) return;
+    const nav = navRef.current;
+    const active = nav?.querySelector('[aria-current="page"]');
+    if (!nav || !active) return;
+    const scroller = style === "classic" ? nav.closest<HTMLElement>(".side") : nav;
+    if (!scroller || scroller.scrollWidth <= scroller.clientWidth) return;
+    const { left, right } = active.getBoundingClientRect();
+    const bounds = scroller.getBoundingClientRect();
+    if (left < bounds.left) scroller.scrollLeft += left - bounds.left;
+    else if (right > bounds.right - 16) scroller.scrollLeft += right - bounds.right + 16;
+  }, [style, url.view, M, lang]);
 
   const refreshButton = (
     <button className={`icon refresh${scan.busy ? " busy" : ""}`} onClick={refresh} disabled={scan.busy} aria-label={scan.busy ? t("scanning") : t("refresh")}>
@@ -315,13 +339,16 @@ export function App({ extra }: { extra?: Extra }) {
         </aside> : null}
         <main>
           <div className="wrap">
-          <h1 className="sr">{ev ? labelOf(ev.label, lang) : t(view as Key)}</h1>
-          {renderer !== "classic" && ev?.filters !== false ? <ConsoleFilters variant={renderer} onPalette={showPalette} /> : null}
+          <h1 className="view-heading">{ev ? labelOf(ev.label, lang) : t(view as Key)}</h1>
+          {ev?.filters === false ? null : renderer === "classic"
+            ? <div className="classic-mobile-filters"><ConsoleFilters onPalette={showPalette} /></div>
+            : <ConsoleFilters variant={renderer} onPalette={showPalette} />}
           {scan.error ? <ScanError error={scan.error} retry={refresh} busy={scan.busy} /> : null}
           {ev ? ev.render() : !payload?.transcripts ? <NoProviders refresh={refresh} busy={scan.busy} /> :
             renderer !== "classic" && !(view === "sessions" && url.q.trim()) && !(view === "projects" ? projectFacts : F).length ? <EmptyRange dropKey={dropKey} /> : body}
           {renderer === "console" ? <ShortcutHint openHelp={showHelp} /> : null}
           </div>
+          {url.session ? <SessionDetail sessionKey={url.session} onClose={closeSession} /> : null}
           {paletteOpen ? <Palette onClose={() => setPaletteOpen(false)} refresh={rescan} settings={showSettings} theme={toggleTheme} language={toggleLanguage} /> : null}
           {helpOpen ? <ShortcutHelp onClose={() => setHelpOpen(false)} /> : null}
           {settingsOpen ? <Settings style={style} providers={providers} hidden={hidden} onStyle={chooseStyle}

@@ -1,3 +1,4 @@
+import { BreakdownSessions } from "../Breakdown.tsx";
 import { useDash } from "../../dash.ts";
 import { type Behavior, type Fact } from "../../model.ts";
 import { buildModelsVM, type ModelsVM } from "../../vm/models.ts";
@@ -19,12 +20,11 @@ export function Models({ F }: { F: Fact[] }) {
   // The model's whole cost as one bar, its parts labelled with their share when there is room; amounts in the tooltip.
   const kindBar = (name: string, c: number, v: number[]) => {
     const sum = v.reduce((a, b) => a + b, 0);
-    if (!sum) return "—";
     const about = tip(`${name} · ${f.usd(c)}`, v.map((x, j): TipRow => [kinds[j].c, kinds[j].n, `${f.usd(x)} · ${f.pct(x / sum)}`]).filter((_, j) => v[j]));
     return (
-      <span className="split kinds" tabIndex={0} data-tip={about}>
+      <BreakdownSessions model={name} detail={sum ? about : undefined}><span className="split kinds">
         {v.map((x, j) => (x ? <i key={j} className={kinds[j].c} style={{ width: `${(x / sum) * 100}%` }}>{x / sum >= 0.12 ? f.pct(x / sum) : ""}</i> : null))}
-      </span>
+      </span></BreakdownSessions>
     );
   };
   return (
@@ -32,7 +32,7 @@ export function Models({ F }: { F: Fact[] }) {
       <section className="card">
         <header><h2>{t("whereMoney")}</h2><Legend groups={shown} metric="sess" style={{ margin: 0 }} /></header>
         <div className="scroll"><table className="money">
-          <thead><tr><th>{t("model")}</th><th className="num">{t("cost")}</th><th className="num">{t("share")}</th><th className="num o2">{t("perM")}</th><th className="num o2">{t("cache")}</th><th className="num o1">{t("ctxPerReq")}</th><th className="wide">{t("costKinds")}</th></tr></thead>
+          <thead><tr><th>{t("model")}</th><th className="num">{t("cost")}</th><th className="num">{t("shareTotalCost")}</th><th className="num o2">{t("perM")}</th><th className="num o2">{t("cache")}</th><th className="num o1">{t("ctxPerReq")}</th><th className="wide">{t("costKinds")}</th></tr></thead>
           <tbody>{per.map((r) => {
             const tokens = r.tt.i + r.tt.cr + r.tt.cw + r.tt.o;
             return (

@@ -47,6 +47,8 @@ Khoảng mặc định là **14 ngày**. Bạn có thể chọn hôm nay, 7, 14,
 
 Nhấn **⌘K** hoặc **Ctrl+K** để tìm phiên, áp dụng bộ lọc như `model:opus` hoặc chạy lệnh. Trên máy tính, nhấn **1–7** để chuyển tab, **/** để tìm và **?** hoặc **F1** để xem phím tắt.
 
+Từ Tổng quan, mở các phiên của một ngày hoặc xem danh sách phiên theo chỉ số đang chọn. Dự án và Model có liên kết đến các phiên tương ứng. Hoạt động, Context và Subagent dẫn đến các phiên có hoạt động liên quan khi có dữ liệu. Chọn tiêu đề phiên hoặc kết quả trong bảng lệnh để mở chi tiết. Dùng Quay lại để trở về danh sách hoặc biểu đồ đang xem.
+
 ## Các tab
 
 - **Tổng quan và Dự án.** Xem chi phí, token đầu ra, cache tiết kiệm, tốc độ và biểu đồ theo ngày. Dự án có sơ đồ tỷ trọng theo kho mã. Console và Donut có thêm xu hướng token đầu ra theo ngày của từng dự án.

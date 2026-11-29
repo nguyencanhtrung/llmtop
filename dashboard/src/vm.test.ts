@@ -145,3 +145,13 @@ test("dashboard currency keeps cents below ten thousand", () => {
   assert.equal(makeFmt("en").usd(9876.5), "$9,876.50");
   assert.equal(makeFmt("en").usd(12345.49), "$12,345");
 });
+
+test("related sessions match the selected event scope without dropping other data from those sessions", () => {
+  const S = { q: "", sort: "out", dir: -1 } as const;
+  const rebuildCounts = [0, 0, 0, 0, 0, 0, 1, 100, 1, 0, 0, 0, 1, 0, 0];
+  const betaRebuilt = facts.map((entry) => entry.s === 1 ? { ...entry, rb: rebuildCounts } : entry);
+  assert.deepEqual(buildSessionsVM(model, betaRebuilt, { ...S, sessionsBy: "rebuild" }, 10, filter).rows.map(({ s }) => s), [1]);
+  assert.deepEqual(buildSessionsVM(model, facts, { ...S, sessionsBy: "subagent" }, 10, filter).rows.map(({ s, o }) => [s, o]), [[0, 40]]);
+  assert.deepEqual(buildSessionsVM(model, facts, { ...S, sessionsBy: "compaction" }, 10, filter).rows.map(({ s }) => s), [0]);
+  assert.equal(buildSessionsVM(model, facts, { ...S, sessionsBy: "compaction" }, 10, { ...filter, model: 1 }).total, 0);
+});

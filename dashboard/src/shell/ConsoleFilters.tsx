@@ -152,7 +152,7 @@ export function ConsoleFilters({ variant = "console", onPalette }: { variant?: "
   const applyDraft = () => {
     if (!draft) return;
     const { provider, project, model, effort, range, from, to, q } = draft;
-    set({ provider, project, model, effort, range, from, to, ...(page === "search" ? { view: "sessions", q } : {}) });
+    set({ provider, project, model, effort, range, from, to, ...(page === "search" ? { view: "sessions", q, sessionsBy: "" } : {}) });
     setDraft(undefined);
     setPage(undefined);
   };
@@ -172,7 +172,7 @@ export function ConsoleFilters({ variant = "console", onPalette }: { variant?: "
           if (value) requestAnimationFrame(() => bar.current?.querySelector<HTMLButtonElement>(`[data-filter-key="${field}"] .pick`)?.focus());
         }} /> : null}
         {desktopSearch && variant === "donut" ? <Search shortcutTarget value={S.q} placeholder={t("search")} clearLabel={t("clear")}
-          onChange={(q) => set({ view: "sessions", q }, { replace: S.view === "sessions" })} /> :
+          onChange={(q) => set({ view: "sessions", q, sessionsBy: "" }, { replace: S.view === "sessions" })} /> :
           <button type="button" className="field" data-dashboard-search aria-haspopup={variant === "console" ? "dialog" : undefined}
             onClick={() => {
               if (variant === "console") onPalette();

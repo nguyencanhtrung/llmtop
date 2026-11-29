@@ -1,0 +1,44 @@
+.session-link {
+  display: inline-block;
+  max-width: 100%;
+  color: inherit;
+  overflow-wrap: anywhere;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 55%, transparent);
+  text-underline-offset: .16em;
+}
+.session-link:hover, .session-link:focus-visible { text-decoration-color: currentColor; }
+.session-link:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.session-detail { margin-top: var(--space-4); }
+.session-detail h3 { margin: 0; font-size: var(--fs-xl); overflow-wrap: anywhere; }
+.session-detail-meta, .session-detail-note {
+  margin: var(--space-2) 0;
+  color: var(--ink-2);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+.session-detail-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: var(--space-3) 0 0;
+  border-top: 1px solid var(--line);
+}
+.session-detail-metrics > div { padding: var(--space-3) var(--space-2); border-bottom: 1px solid var(--line); }
+.session-detail-metrics dt { color: var(--ink-2); }
+.session-detail-metrics dd { margin: var(--space-1) 0 0; overflow-wrap: anywhere; }
+.session-detail-metrics dd:first-of-type { font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
+
+.command-results button:has(.command-session-meta) > * {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.command-results button .command-session-meta { color: var(--ink-2); font-size: var(--fs-xs); white-space: normal; overflow-wrap: anywhere; }
+.session-detail-days { width: 100%; margin-top: var(--space-4); }
+.session-detail-days caption { margin-bottom: var(--space-2); text-align: start; font-weight: var(--fw-semibold); }
+
+@media (max-width: 639px) {
+  .session-link { min-height: var(--tap-min); align-content: center; }
+  .record-title .session-link { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}

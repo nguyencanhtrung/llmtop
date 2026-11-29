@@ -46,3 +46,12 @@ test("the chart form is kept in the address, columns by default", () => {
   assert.equal(toUrl({ ...DEFAULTS, chart: "area" }), "/?chart=area");
   assert.equal(toUrl(DEFAULTS), "/");
 });
+
+test("a session detail link retains the original view and session filters", () => {
+  const source = parseUrl("/sessions", "?range=7&provider=Codex&sort=cost&q=fix&sessionsBy=rebuild");
+  const target = { ...source, session: "same-id:a+b" };
+  assert.equal(toUrl(target), "/sessions?range=7&provider=Codex&q=fix&session=same-id%3Aa%2Bb&sessionsBy=rebuild&sort=cost");
+  assert.deepEqual(round(target), target);
+  assert.equal(toUrl({ ...target, session: "" }), toUrl(source));
+  assert.equal(parseUrl("/sessions", "?sessionsBy=invalid").sessionsBy, undefined);
+});

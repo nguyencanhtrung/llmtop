@@ -4,6 +4,7 @@ import type { Key } from "../i18n.tsx";
 import { slice } from "../model.ts";
 import { providerForModel } from "../vm/filterChoices.ts";
 import { paletteFilters, searchable, suggestFilters } from "../vm/palette.ts";
+import { sessionKey, sessionReference } from "../vm/sessionDetail.ts";
 import { MobileSheet } from "./MobileSheet.tsx";
 import "../styles/commands.css";
 
@@ -13,10 +14,10 @@ type Actions = {
   theme: () => void;
   language: () => void;
 };
-type Result = { label: string; run: () => void };
+type Result = { label: string; meta?: string; run: () => void };
 
 export function Palette({ onClose, refresh, settings, theme, language }: Actions & { onClose: () => void }) {
-  const { M, filter, t, set } = useDash();
+  const { M, filter, t, f, set } = useDash();
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState<number | null>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -35,10 +36,13 @@ export function Palette({ onClose, refresh, settings, theme, language }: Actions
       set(patch);
     },
   }));
-  const found = search ? sessions.filter(({ title }) => title && searchable(title).includes(search)).slice(0, 8).map(({ title }): Result => ({
-    label: title, run: () => set({ view: "sessions", q: title }),
+  const found = search ? sessions.filter((session) =>
+    searchable([session.title, M.projects[session.p], sessionKey(session)].join(" ")).includes(search)).slice(0, 8).map((session): Result => ({
+    label: session.title || t("untitled"),
+    meta: [M.projects[session.p], M.providers[session.pr ?? 0], f.startText(session), sessionReference(sessions, session)].filter(Boolean).join(" · "),
+    run: () => set({ session: sessionKey(session) }),
   })) : [];
-  const commands = [
+  const commands: (Result & { terms: string })[] = [
     { label: t("kRescan"), terms: "refresh rescan r", run: refresh },
     { label: t("settings"), terms: "settings s", run: settings },
     { label: t("theme"), terms: "theme dark light t", run: theme },
@@ -77,7 +81,9 @@ export function Palette({ onClose, refresh, settings, theme, language }: Actions
             {rows.map((result) => {
               const number = row++;
               return <button type="button" key={number} id={`${id}-${number}`} role="option" tabIndex={-1} aria-selected={number === active}
-                title={result.label} onPointerMove={() => setIndex(number)} onClick={() => choose(result)}>{result.label}</button>;
+                title={[result.label, result.meta].filter(Boolean).join(" · ")} onPointerMove={() => setIndex(number)} onClick={() => choose(result)}>
+                {result.meta ? <><span>{result.label}</span><small className="command-session-meta">{result.meta}</small></> : result.label}
+              </button>;
             })}
           </div> : null)}
         </div>

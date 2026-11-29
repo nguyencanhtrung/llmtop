@@ -4,7 +4,7 @@ import { useStyleColors } from "../../shell/styleColors.ts";
 import { Empty } from "../../ui.tsx";
 import { buildModelsVM } from "../../vm/models.ts";
 import { Behaviors, Efforts, ModelFigures } from "../console/Models.tsx";
-import { ModelDot } from "../console/modelVisuals.tsx";
+import { ModelBands, ModelDot } from "../console/modelVisuals.tsx";
 import { Ring, RingValue } from "./Ring.tsx";
 import "./models-subagents.css";
 
@@ -27,6 +27,7 @@ export function Models({ F }: { F: Fact[] }) {
     <div className="donut-view donut-model-view">
       <section className="donut-panel">
         <header><h2>{t("whereMoney")}</h2></header>
+        <p className="hint breakdown-note">{t("shareTotalCost")}</p>
         <div className="donut-model-summary">
           <div className="donut-model-ring">
             <Ring segments={segments}><RingValue value={f.usd(all.c)} /><small>{t("cost")}</small></Ring>
@@ -38,6 +39,8 @@ export function Models({ F }: { F: Fact[] }) {
                 <ul>{models.map(({ model, cost }) => (
                   <li key={model}>
                     {modelLink(model)}
+                    <ModelBands label={M.models[model]} model={M.models[model]} provider={M.providers[provider]}
+                      bands={[{ share: all.c ? cost / all.c : 0, color: colors.models[model], label: t("cost"), value: f.usd(cost) }]} />
                     <span className="num">{f.usd(cost)}</span>
                     <small className="num">{f.pct(all.c ? cost / all.c : 0)}</small>
                   </li>

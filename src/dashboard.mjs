@@ -18,7 +18,10 @@ export function dashboardData(db, config, now = new Date()) {
   return {
     today: rows.today, scanned: rows.scanned, models: rows.models, providers: rows.providers, projects: rows.projects, types, efforts,
     transcripts: db.prepare("SELECT COUNT(*) n FROM files WHERE kind = 'main'").get().n,
-    sessions: rows.sessions.map((s) => ({ ...s, id: s.id.slice(0, 8), dur: round(s.dur, 2), tool: round(s.tool, 1), runs: (runs.get(s.id) ?? []).map((r) => [ei(r.level), r.requests]) })),
+    sessions: rows.sessions.map((s) => ({
+      ...s, id: s.id.slice(0, 8), key: s.id, dur: round(s.dur, 2), tool: round(s.tool, 1),
+      runs: (runs.get(s.id) ?? []).map((r) => [ei(r.level), r.requests]),
+    })),
     // rb: the rebuild vector of src/usage.mjs, or null when no request of the fact rebuilt the cache.
     // k: the cost split into reading the context, writing the cache, output and web search, or null when nothing of it was priced.
     // sv: what the cache saved; tc, te: tool calls and failed ones; ot: owner turns the fact's requests answered first.

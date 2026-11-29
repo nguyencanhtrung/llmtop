@@ -8,16 +8,18 @@ import { useStyleColors } from "../../shell/styleColors.ts";
 import type { SortKey } from "../../state.ts";
 import { CostCell, Empty, tip, type TipRow } from "../../ui.tsx";
 import { buildSessionsVM } from "../../vm/sessions.ts";
+import { ActiveSessionScope } from "../../sessionScope.tsx";
+import { SessionLink } from "../SessionDetail.tsx";
 import "./records.css";
 
 export function Sessions({ F, variant }: { F: Fact[]; variant: "console" | "donut" }) {
   const { M, S, t, L, f, filter, set, limit, more } = useDash();
   const colors = useStyleColors();
-  const { rows, total } = buildSessionsVM(M, F, S, limit);
+  const { rows, total } = buildSessionsVM(M, F, S, limit, filter);
   const sort = (key: SortKey) => set(S.sort === key ? { dir: S.dir === 1 ? -1 : 1 } : { sort: key, dir: -1 });
   const sorts = { start: t("start"), dur: t("dur"), turns: t("turns"), ctx: t("ctxPerReq"), out: t("out"), cost: t("cost") };
   const sortHead = (key: SortKey) => (
-    <th scope="col" aria-sort={S.sort === key ? (S.dir === 1 ? "ascending" : "descending") : undefined}>
+    <th scope="col" className="num" aria-sort={S.sort === key ? (S.dir === 1 ? "ascending" : "descending") : undefined}>
       <button type="button" onClick={() => sort(key)}>{sorts[key]}{S.sort === key && (S.dir === 1 ? " ↑" : " ↓")}</button>
     </th>
   );
@@ -48,12 +50,12 @@ export function Sessions({ F, variant }: { F: Fact[]; variant: "console" | "donu
             <button type="button" className="field" aria-label={sorts[S.sort]} onClick={() => sort(S.sort)}>{S.dir === 1 ? "↑" : "↓"}</button>
           </div>
         </header>
+        <ActiveSessionScope />
         {total ? <table className={`${variant}-table record-table record-session-table`}>
           <thead><tr><th scope="col">{t("title")}</th><th scope="col">{t("project")}</th><th scope="col">{t("modelEffort")}</th>
             {sortHead("start")}{sortHead("dur")}{sortHead("turns")}{sortHead("ctx")}{sortHead("out")}{sortHead("cost")}</tr></thead>
           <tbody>{rows.map((r) => {
             const name = M.projects[r.x.p];
-            const title = r.x.title || t("untitled");
             const metadata = [
               M.providers.length > 1 ? M.providers[r.x.pr ?? 0] : "",
               r.x.subs.length ? L.nSubs(r.x.subs.length) : "",
@@ -62,7 +64,7 @@ export function Sessions({ F, variant }: { F: Fact[]; variant: "console" | "donu
             return (
               <tr key={r.s}>
                 <th scope="row" className="record-title">
-                  <span className="record-table-value" title={title} data-tip={tip(title, [["", t("project"), name]])}>{title}</span>
+                  <SessionLink session={r.x} />
                   {metadata && <small title={metadata}>{metadata}</small>}
                 </th>
                 <td data-label={t("project")}>
@@ -81,7 +83,7 @@ export function Sessions({ F, variant }: { F: Fact[]; variant: "console" | "donu
               </tr>
             );
           })}</tbody>
-        </table> : S.q.trim() ? <NoMatch facts={F} /> : <Empty />}
+        </table> : S.q.trim() && !S.sessionsBy ? <NoMatch facts={F} /> : <Empty />}
         {total > limit && <button type="button" className="field record-session-more" onClick={more}>{t("more")}</button>}
       </section>
     </div>

@@ -13,7 +13,7 @@
 .donut-model-ring small { color: var(--muted); }
 .donut-model-providers {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--space-10) * 4)), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--space-10) * 7)), 1fr));
   gap: var(--space-3);
   min-width: 0;
 }
@@ -29,7 +29,7 @@
   align-items: center;
   gap: var(--space-2);
 }
-.donut-model-provider li { grid-template-columns: minmax(0, 1fr) auto auto; }
+.donut-model-provider li { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto auto; }
 .donut-model-provider header {
   padding-bottom: var(--space-2);
   margin-bottom: var(--space-2);
@@ -59,7 +59,6 @@
 
 .donut-model-view .console-model-table thead th {
   font-family: var(--font-sans);
-  text-align: start;
 }
 .donut-model-view .console-model-table :is(th, td) { padding: var(--space-2); }
 .donut-model-view .console-model-table tbody tr:nth-child(odd) { background: var(--sunken); }
@@ -114,16 +113,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.donut-thread-cost-summary {
-  display: flex;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: var(--space-1) var(--space-4);
-  font-size: var(--fs-sm);
-}
-.donut-thread-meter { margin-block: var(--space-2) var(--space-4); }
-.donut-thread-meter .console-model-bands { min-height: var(--space-6); border-radius: var(--radius-pill); }
-.donut-thread-meter .bar-fill { border-radius: var(--radius-pill); }
 .donut-sub-effort-summary ul { margin-top: var(--space-2); }
 .donut-sub-effort-summary li {
   display: flex;
