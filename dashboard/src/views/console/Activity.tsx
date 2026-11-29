@@ -114,7 +114,7 @@ function Skills({ data }: { data: ActivityVM["skills"] }) {
     <section className="card console-panel">
       <header><h2>{t("skills")}</h2><span className="hint">{f.int(uses)} {t("uses")} · {f.int(rows.length)} {t("skillCount")}</span></header>
       {rows.length ? <>
-        <div className="ac-table-wrap"><table className="console-table ac-table">
+        <div className="ac-table-wrap"><table className="console-table ac-table compact-metrics">
           <thead><tr><th scope="col">{t("skills")}</th><th scope="col">{t("source")}</th>
             <th scope="col">{t("skillTyped")}</th><th scope="col">{t("skillAgent")}</th>
             <th scope="col">{t("errors")}</th><th scope="col">{t("sess")}</th><th scope="col">{t("lastUsed")}</th></tr></thead>

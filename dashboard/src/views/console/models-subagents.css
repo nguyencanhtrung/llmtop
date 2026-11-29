@@ -161,7 +161,7 @@
     column-gap: var(--space-4);
   }
   .compact-metrics tbody th { grid-column: 1 / -1; }
-  .compact-metrics tbody td { font-size: var(--fs-xs); gap: var(--space-1); }
+  .app .compact-metrics tbody td { display: flex; justify-content: space-between; font-size: var(--fs-xs); gap: var(--space-1); }
   .console-model-meter-row {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, max-content);
     gap: var(--space-2);
