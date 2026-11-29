@@ -1,3 +1,4 @@
+import { effortColor } from "../vm/colors.ts";
 import { useEffect, useId, useRef, useState } from "react";
 import { DateRange } from "../controls/DateRange.tsx";
 import { Search } from "../controls/Search.tsx";
@@ -47,7 +48,7 @@ function ChoiceList({ field, draft, pick }: { field: FilterKey; draft: UrlState;
     const providerIndex = field === "model" ? colors.modelProviders[id] : -1;
     const family = M.providers.includes(colors.providerNames[providerIndex]) ? colors.providerNames[providerIndex] : "";
     const token = field === "provider" ? colors.providers[colors.providerNames.indexOf(name)] : field === "project" ? colors.projects[id] :
-      field === "model" ? colors.models[id] : (id < 4 ? `--effort-${id + 1}` : "--req");
+      field === "model" ? colors.models[id] : effortColor(id);
     return [{ name, family, token, output: output.get(id)! }];
   }).sort((a, b) => a.family.localeCompare(b.family) || b.output - a.output);
   const namesToPick = ["", ...rows.map(({ name }) => name)];
@@ -80,7 +81,6 @@ function FilterSegment({ field, choose }: { field: FilterKey; choose: (field: Fi
   const { S, t } = useDash();
   const p = usePopover(true);
   const label = useId();
-  useEffect(() => { if (p.open) p.pop.current?.querySelector("input")?.focus(); }, [p.open]);
   return (
     <div className="ctl console-segment" data-filter-key={field} ref={p.root}>
       <button type="button" ref={p.trigger} className={`field pick${S[field] ? " on" : ""}`} aria-haspopup="dialog" aria-expanded={p.open}
@@ -136,10 +136,11 @@ function AddFilter({ select }: { select: (field: FilterKey, value: string) => vo
   );
 }
 
-export function ConsoleFilters({ variant = "console" }: { variant?: "console" | "donut" }) {
+export function ConsoleFilters({ variant = "console", onPalette }: { variant?: "console" | "donut"; onPalette: () => void }) {
   const { M, S, t, L, f, set } = useDash();
   const bar = useRef<HTMLDivElement>(null);
   const [draft, setDraft] = useState<UrlState>();
+  const [desktopSearch, setDesktopSearch] = useState(false);
   const [page, setPage] = useState<FilterKey | "dates" | "search">();
   const keys = FILTER_KEYS.filter((key) => key !== "provider" || M.providers.length > 1);
   const count = FILTER_KEYS.filter((key) => S[key]).length;
@@ -170,12 +171,20 @@ export function ConsoleFilters({ variant = "console" }: { variant?: "console" | 
           set(choicePatch(field, value));
           if (value) requestAnimationFrame(() => bar.current?.querySelector<HTMLButtonElement>(`[data-filter-key="${field}"] .pick`)?.focus());
         }} /> : null}
+        {desktopSearch && variant === "donut" ? <Search shortcutTarget value={S.q} placeholder={t("search")} clearLabel={t("clear")}
+          onChange={(q) => set({ view: "sessions", q }, { replace: S.view === "sessions" })} /> :
+          <button type="button" className="field" data-dashboard-search aria-haspopup={variant === "console" ? "dialog" : undefined}
+            onClick={() => {
+              if (variant === "console") onPalette();
+              else { setDesktopSearch(true); requestAnimationFrame(() => bar.current?.querySelector("input")?.focus()); }
+            }}>{t("search")}</button>}
+        <button type="button" className="field" aria-label={t("palette")} onClick={onPalette}>⌘K</button>
         {count ? <button type="button" className="field clearall" onClick={() => set(empty)}>{t("reset")}</button> : null}
       </div>
       <div className="console-filter-mobile">
         <button type="button" className="shell-button" onClick={() => open("dates")}>{range ? t(range[1]) : t("dates")}</button>
         <button type="button" className="shell-button" onClick={() => open()}>{t("filters")}{count ? ` (${count})` : ""}</button>
-        <button type="button" className="shell-button" onClick={() => open("search")}>{t("search")}</button>
+        <button type="button" className="shell-button" data-dashboard-search onClick={() => open("search")}>{t("search")}</button>
       </div>
       {draft ? <MobileSheet title={page ? t(page) : t("filters")} closeLabel={t("close")} onClose={() => setDraft(undefined)}>
         {page === "dates" ? <DateChoices draft={draft} set={patch} /> : page === "search" ?

@@ -12,10 +12,33 @@
    --proj-1..6   projects by rank (output tokens, model.ts projectRank); --proj-other the rest
    --work-*      agent work and time (heatmap, working time, context window)
    --cost        money;  --req / --req-weak  request counts
-   --effort-1..4 effort low → max
+   --effort-1..5 effort low → max
    --good / --bad  better / worse (deltas, failed calls, avoidable cost)
 */
 
+/* Classic renderers retain their original token values. */
+:root {
+  --brand-ink: #1A1A1A; --brand-paper: #F2F2F2; --brand-white: #FFFFFF;
+  --classic-text-dark: #0b0b0b; --classic-mask-solid: #000; --classic-mask-fade: rgba(0, 0, 0, .15);
+  --page: var(--brand-paper); --surface: var(--brand-white); --raised: var(--brand-white); --ink: var(--brand-ink); --ink2: #3F3F3F; --muted: #7F7F7F;
+  --hair: #E0E0E0; --base: #C8C8C8; --wash: rgba(26,26,26,.05); --accent: #2a78d6; --accent-ink: #1c5cab;
+  --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; --s4: #eda100; --s5: #e87ba4; --s6: #0e9aa7; --s7: #8b5cf6; --s8: #6b8e23; --s9: #d946ef; --s10: #0284c7; --s11: #dc2626; --s12: #65a30d; --s13: #ea580c; --s14: #0d9488; --s15: #4f46e5; --s16: #ca8a04; --s0: #b9b8b0; --sub: #6d4fe8; --seq: #2a78d6;
+  --v0: #c9c4fb; --v1: #9d93f5; --v2: #6f5ce6; --v3: #4630c0; --v4: #26177a;
+  --k0: #D8D8D8; --k1: #888888; --k2: #3F3F3F; --kw: repeating-linear-gradient(135deg, #D8D8D8 0 4px, #BEBEBE 4px 8px);
+  --ck0: #3b6fd9; --ck1: #7c5bd1; --ck2: #a8864f;
+  --good: #0ca30c; --up: #1c5cab; --neg: #d03b3b; --shadow: 0 8px 28px rgba(0,0,0,.10);
+  --sb: rgba(11,11,11,.18); --sb-hover: rgba(11,11,11,.34);
+}
+:root[data-theme="dark"] {
+  --page: #111111; --surface: var(--brand-ink); --raised: #242424; --ink: var(--brand-white); --ink2: #D8D8D8; --muted: #888888;
+  --hair: #2C2C2C; --base: #3F3F3F; --wash: rgba(255,255,255,.07); --accent: #3987e5; --accent-ink: #86b6ef;
+  --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500; --s5: #d55181; --s6: #18b4c2; --s7: #a27bf8; --s8: #8ab03a; --s9: #e879f9; --s10: #38bdf8; --s11: #f87171; --s12: #a3e635; --s13: #fb923c; --s14: #2dd4bf; --s15: #818cf8; --s16: #facc15; --s0: #5a5a55; --sub: #7b66f0; --seq: #3987e5;
+  --v0: #30286a; --v1: #4e42ae; --v2: #7c6ff0; --v3: #b2abff; --v4: #e4e1ff;
+  --k0: #3F3F3F; --k1: #888888; --k2: #D8D8D8; --kw: repeating-linear-gradient(135deg, #3F3F3F 0 4px, #555555 4px 8px);
+  --ck0: #5b8def; --ck1: #a07eea; --ck2: #c8a878;
+  --good: #0ca30c; --up: #86b6ef; --neg: #e66767; --shadow: 0 8px 28px rgba(0,0,0,.5);
+  --sb: rgba(255,255,255,.16); --sb-hover: rgba(255,255,255,.32);
+}
 /* ---------- 1. type + shape ---------- */
 :root {
   --font-sans: "Be Vietnam Pro", system-ui, sans-serif;   /* full Vietnamese coverage */
@@ -94,13 +117,13 @@
   --prov-unknown: #9A9A9A;
 
   --proj-1: #0E9384; --proj-2: #C2417F; --proj-3: #D99A00; --proj-4: #4E9A2D; --proj-5: #5B6B8C; --proj-6: #9A6B3F; --proj-other: #B8B8B8;
-  --proj-ink-1: #FFFFFF; --proj-ink-2: #FFFFFF; --proj-ink-3: #1A1A1A; --proj-ink-4: #FFFFFF; --proj-ink-5: #FFFFFF; --proj-ink-6: #FFFFFF; --proj-ink-other: #1A1A1A;
+  --proj-ink-1: #1A1A1A; --proj-ink-2: #FFFFFF; --proj-ink-3: #1A1A1A; --proj-ink-4: #1A1A1A; --proj-ink-5: #FFFFFF; --proj-ink-6: #FFFFFF; --proj-ink-other: #1A1A1A;
 
   --work: #0E9384; --work-weak: #8FD3C9; --work-strong: #05514A;
   --heat-0: #EEF2F1; --heat-1: #B8E0DA; --heat-2: #5FBDB0; --heat-3: #0E9384; --heat-4: #05514A;
   --cost: #D99A00; --cost-ink: #1A1A1A;
   --req: #5B6B8C; --req-weak: #B8C1D3;
-  --effort-1: #F5CDE0; --effort-2: #E58AB8; --effort-3: #C2417F; --effort-4: #7A1F4E;
+  --effort-1: #647B22; --effort-2: #097D6D; --effort-3: #8B6907; --effort-4: #B33643; --effort-5: #8C246E;
   --good: #0B7A3B; --bad: #B3261E;
 }
 [data-theme="dark"] {
@@ -118,7 +141,7 @@
   --heat-0: #1E2423; --heat-1: #0F4A43; --heat-2: #13786C; --heat-3: #2BB5A3; --heat-4: #9BE6DA;
   --cost: #F2B630; --cost-ink: #0E0E0E;
   --req: #8FA0C0; --req-weak: #4F5B73;
-  --effort-1: #6B2F4C; --effort-2: #A8436F; --effort-3: #E0679E; --effort-4: #F7B7D3;
+  --effort-1: #ABC768; --effort-2: #4BC9A5; --effort-3: #E0BC55; --effort-4: #F57978; --effort-5: #F3A9D5;
   --good: #6BD48A; --bad: #F07A6B;
 }
 

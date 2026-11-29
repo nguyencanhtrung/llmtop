@@ -11,6 +11,10 @@ import { buildModel, dayAdd, days, slice, type Filter, type Payload } from "./mo
 import { parseUrl, toUrl, VIEWS, type UrlState, type View } from "./state.ts";
 import { ConsoleFilters } from "./shell/ConsoleFilters.tsx";
 import { StyleColorsContext } from "./shell/styleColors.ts";
+import { Palette, ShortcutHelp, ShortcutHint } from "./shell/Palette.tsx";
+import { useShortcuts } from "./shell/useShortcuts.ts";
+import { Boot, EmptyRange, NoProviders, ScanError } from "./shell/SpecialStates.tsx";
+import { FILTER_KEYS, type FilterKey } from "./vm/filterChoices.ts";
 import { Header } from "./shell/Header.tsx";
 import { Settings } from "./shell/Settings.tsx";
 import { readHiddenProviders, readStyle, visibleModel, visibleOptions, type Style, type Theme } from "./shell/preferences.ts";
@@ -62,14 +66,15 @@ const Icon = ({ name, markup }: { name?: string; markup?: string }) => <svg view
 
 async function getJson<R>(url: string, init?: RequestInit): Promise<R> {
   const r = await fetch(url, init);
-  const body = await r.json();
-  if (!r.ok) throw new Error(body.error ?? `${r.status}`);
-  return body;
+  if (!r.ok) {
+    const body = await r.json().catch(() => null);
+    throw new Error(`${r.status}${typeof body?.error === "string" ? " " + body.error : ""}`);
+  }
+  return r.json();
 }
 
 type ScanState = { busy: boolean; added?: { sessions: number; records: number }; error?: string };
 type Progress = { reason: "first" | "rebuild" | "update"; step: "find" | "read" | "finish"; done: number; total: number; bytes: number; totalBytes: number };
-const REASON = { first: "bootFirst", rebuild: "bootRebuild", update: "bootUpdate" } as const;
 
 // `extra` adds a second navigation section whose views get the same context as the built-in ones.
 export function App({ extra }: { extra?: Extra }) {
@@ -86,6 +91,8 @@ export function App({ extra }: { extra?: Extra }) {
   const [style, setStyle] = useState(() => readStyle(store.get("llmtop.style")));
   const [hidden, setHidden] = useState(() => readHiddenProviders(store.get("llmtop.hiddenProviders")));
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
   const [payload, setPayload] = useState<Payload | null>(null);
   const [loadError, setLoadError] = useState("");
   const [scan, setScan] = useState<ScanState>({ busy: false });
@@ -141,12 +148,18 @@ export function App({ extra }: { extra?: Extra }) {
 
   // While a scan runs with nothing to show yet, follow its progress over the transcripts.
   const [progress, setProgress] = useState<Progress | null>(null);
-  const waiting = !M && scan.busy;
+  const waiting = scan.busy && (!M || payload?.transcripts === 0);
   useEffect(() => {
     if (!waiting) return setProgress(null);
     const id = setInterval(() => getJson<Progress | null>("/api/scan/progress").then(setProgress, () => {}), 300);
     return () => clearInterval(id);
   }, [waiting]);
+
+  useEffect(() => {
+    if (!scan.added) return;
+    const timer = setTimeout(() => setScan((state) => ({ ...state, added: undefined })), 4000);
+    return () => clearTimeout(timer);
+  }, [scan.added]);
 
   const set = useCallback((patch: Partial<UrlState>, opts: { replace?: boolean } = {}) => {
     setUrl((cur) => {
@@ -169,6 +182,52 @@ export function App({ extra }: { extra?: Extra }) {
     setTheme(value);
     store.set("llmtop.theme", value);
   };
+  const filterOrder = useRef<FilterKey[]>([]);
+  const previousUrl = useRef<UrlState | undefined>(undefined);
+  const changed = FILTER_KEYS.filter((key) => url[key] !== previousUrl.current?.[key]);
+  const order = [...filterOrder.current.filter((key) => !changed.includes(key)), ...changed.filter((key) => url[key])];
+  useEffect(() => {
+    filterOrder.current = order;
+    previousUrl.current = url;
+  }, [url]);
+  const dropKey = order.at(-1);
+  const removeFilter = () => { if (dropKey) set({ [dropKey]: "" }); };
+  const showSettings = () => setSettingsOpen(true);
+  const showHelp = () => setHelpOpen(true);
+  const showPalette = () => setPaletteOpen(true);
+  const toggleLanguage = () => chooseLanguage(lang === "vi" ? "en" : "vi");
+  const rescan = () => { if (!scan.busy) void refresh(); };
+  useShortcuts({
+    enabled: Boolean(M) && !waiting,
+    modalOpen: settingsOpen || helpOpen || paletteOpen,
+    palette: showPalette, help: showHelp, refresh: rescan, settings: showSettings,
+    theme: toggleTheme, language: toggleLanguage, view: (view) => set({ view }), removeFilter,
+  });
+
+  useEffect(() => {
+    if (style === "classic" || !M || scan.busy) return;
+    let start: Touch | undefined;
+    const touchStart = (event: TouchEvent) => {
+      const el = event.target;
+      start = matchMedia("(max-width: 639px)").matches && scrollY <= 0 &&
+        el instanceof Element && !el.closest("dialog, input, select, button") && event.touches.length === 1 ? event.touches[0] : undefined;
+    };
+    const touchEnd = (event: TouchEvent) => {
+      const end = event.changedTouches[0];
+      if (start && end && end.clientY - start.clientY > Math.max(72, Math.abs(end.clientX - start.clientX) * 1.5) && scrollY <= 0) void refresh();
+      start = undefined;
+    };
+    const cancel = () => { start = undefined; };
+    addEventListener("touchstart", touchStart, { passive: true });
+    addEventListener("touchend", touchEnd, { passive: true });
+    addEventListener("touchcancel", cancel, { passive: true });
+    return () => {
+      removeEventListener("touchstart", touchStart);
+      removeEventListener("touchend", touchEnd);
+      removeEventListener("touchcancel", cancel);
+    };
+  }, [M, refresh, scan.busy, style]);
+
   const toggleProvider = (name: string) => {
     const next = hidden.includes(name) ? hidden.filter((provider) => provider !== name) : [...hidden, name];
     setHidden(next);
@@ -189,27 +248,8 @@ export function App({ extra }: { extra?: Extra }) {
   );
 
   const brand = <div className="brand"><img className="brand-lockup" src={theme === "dark" ? lockupDark : lockupLight} alt="llmtop" /></div>;
-  if (!M) {
-    const failed = loadError && !scan.busy;
-    // The bar follows the bytes read, so a large transcript moves it too; finding and finishing have no measure of their own.
-    const share = progress?.step === "read" ? (progress.totalBytes ? progress.bytes / progress.totalBytes : progress.total ? progress.done / progress.total : null) : null;
-    return (
-      <div className="boot" role="status">
-        <div className="boot-in">
-          {brand}
-          {failed ? <>
-            <p className="boot-msg">{t("loadFail")}</p>
-            <p className="boot-err">{scan.error ?? loadError}</p>
-            <button type="button" className="field clearall" onClick={refresh}>{t("retry")}</button>
-          </> : <>
-            <p className="boot-msg">{!scan.busy ? t("loading") : !progress || progress.step === "find" ? t("bootFind") : progress.step === "finish" ? t("bootFinish") : t(REASON[progress.reason])}</p>
-            <div className={`boot-bar${share === null ? " wait" : ""}`}><span style={share === null ? undefined : { width: `${share * 100}%` }} /></div>
-            <p className="boot-count">{progress?.total && progress.step !== "finish" ? `${f.int(progress.done)} / ${f.int(progress.total)} ${t("transcripts")}` : "\u00a0"}</p>
-          </>}
-        </div>
-      </div>
-    );
-  }
+  if (!M || waiting) return <Boot brand={brand} progress={progress} busy={scan.busy}
+    error={!scan.busy ? scan.error ?? loadError : ""} retry={refresh} t={t} f={f} />;
 
   const view: View = url.view;
   const provider = url.provider ? M.providers.indexOf(url.provider) : -1;
@@ -236,30 +276,15 @@ export function App({ extra }: { extra?: Extra }) {
   };
   const dash: Dash = { M, S: url, filter, lang, L, t, f, limit, more: () => setLimit((n) => n + 25), set };
   const list = days(filter.from, filter.to), F = slice(M, filter);
+  const projectFacts = view === "projects" ? slice(M, { ...filter, project: -1 }) : F;
   const ev = extra?.views.find((v) => v.id === view);
   const nav = (k: View) => <button key={k} onClick={() => set({ view: k })} aria-current={view === k ? "page" : undefined}><Icon name={k} />{t(k as Key)}</button>;
   const renderer = style;
   const { Activity, Context, Models, Overview, Projects, Sessions, Subagents } = renderer === "console" ? consoleViews : renderer === "donut" ? donutViews : classicViews;
-  const body = ({ overview: () => <Overview F={F} list={list} />, projects: () => <Projects F={slice(M, { ...filter, project: -1 })} />, sessions: () => <Sessions F={F} />, models: () => <Models F={F} />, subagents: () => <Subagents F={F} />, activity: () => <Activity F={F} list={list} />, context: () => <Context F={F} list={list} /> } as Record<string, () => ReactNode>)[view]?.();
+  const body = ({ overview: () => <Overview F={F} list={list} />, projects: () => <Projects F={projectFacts} />, sessions: () => <Sessions F={F} />, models: () => <Models F={F} />, subagents: () => <Subagents F={F} />, activity: () => <Activity F={F} list={list} />, context: () => <Context F={F} list={list} /> } as Record<string, () => ReactNode>)[view]?.();
 
-  return (
-    <DashContext.Provider value={dash}>
-      <StyleColorsContext.Provider value={colors}>
-      <div className="app" data-renderer={renderer}>
-          <Header brand={brand} status={scan.busy ? t("scanning") : <>{t("scanned")} {f.scanTime(M.scanned)}{scan.added?.sessions ? <span>{L.scanNew(scan.added.sessions)}</span> : null}</>}
-            refresh={refreshButton} lang={lang} theme={theme} themeLabel={t("theme")} settingsLabel={t("settings")}
-            onLanguage={chooseLanguage} onTheme={toggleTheme} onSettings={() => setSettingsOpen(true)} />
-        <aside className="side">
-          {brand}
-          <div className="navlabel">{t("usage")}</div>
-          <nav className="nav swipe" ref={navRef}>{VIEWS.map(nav)}</nav>
-          {extra ? <><div className="navlabel">{labelOf(extra.label, lang)}</div><nav className="nav quiet">{extra.views.map((v) => <button key={v.id} onClick={() => set({ view: v.id })} aria-current={view === v.id ? "page" : undefined}><Icon markup={v.icon} />{labelOf(v.label, lang)}</button>)}</nav></> : null}
-        </aside>
-        <main>
-          <div className="wrap">
-          <h1 className="sr">{ev ? labelOf(ev.label, lang) : t(view as Key)}</h1>
-          {ev?.filters === false ? null : renderer !== "classic" ? <ConsoleFilters variant={renderer} /> : (
-          <div className="filters">
+  const classicFilters = renderer === "classic" && ev?.filters !== false ? (
+    <div className="filters">
             <div className="seg" role="group">{([["1", "today"], ["7", "d7"], ["14", "d14"], ["30", "d30"], ["all", "all"]] as const).map(([k, l]) => <button key={k} aria-pressed={url.range === k} onClick={() => set({ range: k, from: "", to: "" })}>{t(l)}</button>)}</div>
             <DateRange from={filter.from} to={filter.to} min={M.first} max={M.today} onChange={(from, to) => set({ range: "", from, to })}
               locale={f.locale} weekdays={L.wdShort} label={t("dates")} prevLabel={t("prevMonth")} nextLabel={t("nextMonth")} />
@@ -268,10 +293,37 @@ export function App({ extra }: { extra?: Extra }) {
             <Select label={t("model")} value={filter.model < 0 ? "" : url.model} onChange={(v) => set({ model: v })} options={[{ value: "", label: t("allModels") }, ...opts.models.map((m) => ({ value: M.models[m], label: M.models[m] }))]} />
             <Select label={t("effort")} value={filter.effort < 0 ? "" : url.effort} onChange={(v) => set({ effort: v })} options={[{ value: "", label: t("allEfforts") }, ...opts.levels.map((e) => ({ value: M.efforts[e], label: M.efforts[e] }))]} />
             {filter.provider >= 0 || filter.project >= 0 || filter.model >= 0 || filter.effort >= 0 ? <button className="field clearall" onClick={() => set({ provider: "", project: "", model: "", effort: "" })}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" /></svg>{t("reset")}</button> : null}
-          </div>)}
-          {scan.error ? <p className="alert" style={{ margin: "-8px 0 14px" }}>{t("scanFail")}: {scan.error}</p> : null}
-          {ev ? ev.render() : body}
           </div>
+  ) : null;
+
+  const navigation = <>
+          <div className="navlabel">{t("usage")}</div>
+          <nav className="nav swipe" ref={navRef}>{VIEWS.map(nav)}</nav>
+          {extra ? <><div className="navlabel">{labelOf(extra.label, lang)}</div><nav className="nav quiet">{extra.views.map((v) => <button key={v.id} onClick={() => set({ view: v.id })} aria-current={view === v.id ? "page" : undefined}><Icon markup={v.icon} />{labelOf(v.label, lang)}</button>)}</nav></> : null}
+  </>;
+
+  return (
+    <DashContext.Provider value={dash}>
+      <StyleColorsContext.Provider value={colors}>
+      <div className="app" data-renderer={renderer}>
+          <Header brand={brand} navigation={renderer === "classic" ? classicFilters : <div className="shell-nav swipe">{navigation}</div>} status={scan.busy ? t("scanning") : <>{t("scanned")} {f.scanTime(M.scanned)}{scan.added?.sessions ? <span>{L.scanNew(scan.added.sessions)}</span> : null}</>}
+            refresh={refreshButton} lang={lang} theme={theme} themeLabel={t("theme")} settingsLabel={t("settings")}
+            onLanguage={toggleLanguage} onTheme={toggleTheme} onSettings={showSettings} help={renderer === "donut" ? showHelp : undefined} helpLabel={t("shortcuts")} />
+        {renderer === "classic" ? <aside className="side">
+          {brand}
+          {navigation}
+        </aside> : null}
+        <main>
+          <div className="wrap">
+          <h1 className="sr">{ev ? labelOf(ev.label, lang) : t(view as Key)}</h1>
+          {renderer !== "classic" && ev?.filters !== false ? <ConsoleFilters variant={renderer} onPalette={showPalette} /> : null}
+          {scan.error ? <ScanError error={scan.error} retry={refresh} busy={scan.busy} /> : null}
+          {ev ? ev.render() : !payload?.transcripts ? <NoProviders refresh={refresh} busy={scan.busy} /> :
+            renderer !== "classic" && !(view === "sessions" && url.q.trim()) && !(view === "projects" ? projectFacts : F).length ? <EmptyRange dropKey={dropKey} /> : body}
+          {renderer === "console" ? <ShortcutHint openHelp={showHelp} /> : null}
+          </div>
+          {paletteOpen ? <Palette onClose={() => setPaletteOpen(false)} refresh={rescan} settings={showSettings} theme={toggleTheme} language={toggleLanguage} /> : null}
+          {helpOpen ? <ShortcutHelp onClose={() => setHelpOpen(false)} /> : null}
           {settingsOpen ? <Settings style={style} providers={providers} hidden={hidden} onStyle={chooseStyle}
             onToggle={toggleProvider} onClose={() => setSettingsOpen(false)} /> : null}
         </main>

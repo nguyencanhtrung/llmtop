@@ -66,18 +66,18 @@
 }
 @media (max-width: 639px) {
   .ac-view .ac-grid { grid-template-columns: minmax(0, 1fr); }
-  .ac-view .ac-table, .ac-view .ac-table :is(tbody, tr, th, td) { display: block; }
-  .ac-view .ac-table thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
-  .ac-view .ac-table tbody tr {
+  :is(.ac-view, .dac-view) :is(.ac-table, .dac-table), :is(.ac-view, .dac-view) :is(.ac-table, .dac-table) :is(tbody, tr, th, td) { display: block; }
+  :is(.ac-view, .dac-view) :is(.ac-table, .dac-table) thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  :is(.ac-view, .dac-view) :is(.ac-table, .dac-table) tbody tr {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--space-2);
     padding: var(--space-3) 0;
     border-bottom: 1px solid var(--line);
   }
-  .ac-view .ac-table :is(td, th) { border: 0; text-align: left; padding: 0; }
-  .ac-view .ac-table tbody th { grid-column: 1 / -1; }
-  .ac-view .ac-table td[data-label]::before {
+  :is(.ac-view, .dac-view) :is(.ac-table, .dac-table) :is(td, th) { border: 0; text-align: left; padding: 0; }
+  :is(.ac-view, .dac-view) :is(.ac-table, .dac-table) tbody th { grid-column: 1 / -1; }
+  :is(.ac-view, .dac-view) :is(.ac-table, .dac-table) td[data-label]::before {
     content: attr(data-label);
     display: block;
     color: var(--muted);

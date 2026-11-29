@@ -4,7 +4,7 @@ import { useStyleColors } from "../../shell/styleColors.ts";
 import { Delta } from "../../ui.tsx";
 import { providerBreakdown } from "../../vm/providerBreakdown.ts";
 import { Overview as SharedOverview } from "../console/Overview.tsx";
-import { Ring } from "./Ring.tsx";
+import { Ring, RingValue } from "./Ring.tsx";
 
 export function Overview({ F, list }: { F: Fact[]; list: string[] }) {
   return <SharedOverview F={F} list={list} hero={(output, prior) => <ProviderRing F={F} output={output} prior={prior} />} />;
@@ -24,7 +24,7 @@ function ProviderRing({ F, output, prior }: { F: Fact[]; output: number; prior?:
     <section className="donut-panel donut-provider-panel" aria-label={t("out")}>
       <Ring segments={segments}>
         <span>{t("out")}</span>
-        <strong className="num">{f.cmp(output)}</strong>
+        <RingValue value={f.cmp(output)} />
         <small><Delta a={output} b={prior} side="none" /></small>
       </Ring>
       <div className="donut-provider-legends">

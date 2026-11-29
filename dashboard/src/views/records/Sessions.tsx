@@ -1,5 +1,7 @@
+import { effortColor } from "../../vm/colors.ts";
 import type { CSSProperties } from "react";
 import { Search } from "../../controls/Search.tsx";
+import { NoMatch } from "../../shell/SpecialStates.tsx";
 import { useDash } from "../../dash.ts";
 import { mainLevel, type Fact, type SessionRow } from "../../model.ts";
 import { useStyleColors } from "../../shell/styleColors.ts";
@@ -25,10 +27,10 @@ export function Sessions({ F, variant }: { F: Fact[]; variant: "console" | "donu
 
   return (
     <div className={`${variant}-view`}>
-      <section className={`${variant}-panel record-sessions`}>
+      <section className={`card ${variant}-panel record-sessions`}>
         <header>
           <h2>{t("sessions")}</h2>
-          <span className="num">{f.int(rows.length)} / {f.int(total)} {t("shown")}</span>
+          {total || !S.q.trim() ? <span className="num">{f.int(rows.length)} / {f.int(total)} {t("shown")}</span> : null}
           <Search value={S.q} placeholder={t("search")} clearLabel={t("clear")} onChange={(q) => set({ q }, { replace: true })} />
           {variant === "donut" && (
             <div className="record-quick-sort" role="group">
@@ -79,7 +81,7 @@ export function Sessions({ F, variant }: { F: Fact[]; variant: "console" | "donu
               </tr>
             );
           })}</tbody>
-        </table> : <Empty />}
+        </table> : S.q.trim() ? <NoMatch facts={F} /> : <Empty />}
         {total > limit && <button type="button" className="field record-session-more" onClick={more}>{t("more")}</button>}
       </section>
     </div>
@@ -100,7 +102,6 @@ function ModelEffort({ row }: { row: SessionRow }) {
     { name: `${M.models[index]} · ${t("mainThread")}`, value: value - row.subMix[index] },
     { name: `${M.models[index]} · ${t("subs")}`, value: row.subMix[index] },
   ]).filter(({ value }) => value > 0).sort((a, b) => b.value - a.value);
-  const efforts = ["--effort-1", "--effort-2", "--effort-3", "--effort-4"];
   const meter = (token: string, width: number) => ({ "--c": `var(${token})`, width: `${width}%` }) as CSSProperties;
   return (
     <span className="record-model-effort">
@@ -114,7 +115,7 @@ function ModelEffort({ row }: { row: SessionRow }) {
       {runs.length > 1 && requests > 0 && (
         <span className="record-session-strip" tabIndex={0} data-tip={tip(t("effort"), runs.map(([effort, q]): TipRow =>
           ["", M.efforts[effort], `${f.int(q)} ${t("requests").toLowerCase()}`]))}>
-          {runs.map(([effort, q], index) => <i className="bar-fill" key={index} style={meter(efforts[effort] ?? "--req", q / requests * 100)} />)}
+          {runs.map(([effort, q], index) => <i className="bar-fill" key={index} style={meter(effortColor(effort), q / requests * 100)} />)}
         </span>
       )}
     </span>

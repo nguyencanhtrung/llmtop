@@ -7,6 +7,8 @@
 
 **Local usage and cost analytics for Claude Code, Codex and Antigravity**
 
+[Tiếng Việt](README_VI.md) · [Quickstart](#quickstart) · [Dashboard](#dashboard) · [CLI](#cli)
+
 [![npm](https://img.shields.io/npm/v/llmtop?color=blue)](https://www.npmjs.com/package/llmtop)
 [![Node.js](https://img.shields.io/badge/node-%3E%3D22.15-blue)](https://github.com/nguyencanhtrung/llmtop/blob/main/package.json)
 [![License](https://img.shields.io/badge/license-MIT-blue)](https://github.com/nguyencanhtrung/llmtop/blob/main/LICENSE)
@@ -33,9 +35,17 @@ Or run in the foreground with `llmtop serve`, or without installing via `npx llm
 - **Zero setup:** Automatically reads `~/.claude/projects`, `~/.codex/sessions`, and `~/.gemini/antigravity-cli`, skipping absent tools.
 - **Persistent archive:** Copies transcripts into append-only `.jsonl.zst` frames and indexes them into SQLite (`node:sqlite`) under `~/.config/llmtop/data/`. Requires **Node.js 22.15+**.
 
+## Dashboard
+
+Choose **Console** (default), **Donut**, or **Classic** in Settings. All three styles show the same figures for a given date range and filters. Console uses striped meters, Donut uses rings and solid bars, and Classic keeps the sidebar layout. Change language (VI/EN) and theme in the header. The browser remembers these settings, including which providers you show.
+
+The default range is **14 days**. Use the date picker for today, 7, 14 or 30 days, all time, or a custom range. Filter by provider, project, model and effort. On mobile, open Filters to edit your selection and apply it. A link keeps the current view and filters.
+
+Press **⌘K** or **Ctrl+K** to find sessions, apply filters such as `model:opus`, or run a command. On desktop, press **1–7** to switch tabs, **/** to search, and **?** or **F1** for shortcut help.
+
 ## Views
 
-- **Overview & Projects:** Cost, output tokens, cache savings, speed, daily splits (model / provider / project / effort), and Git-aware project treemap.
+- **Overview & Projects:** Cost, output tokens, cache savings, speed, daily splits (model / provider / project / effort), and a Git-aware project treemap. Console and Donut also show daily output trends by project.
 - **Models & Subagents:** Request behavior, effort comparisons, and main-thread vs. delegated subagent work across providers.
 - **Activity & Cache:** Working hours heatmap, tool calls, skill sources, and prompt cache rebuilds by cause (`start`, `compaction`, `idle`, `other`).
 - **Context & Sessions:** Pre/post-compaction context cost, counterfactual compaction replay, and sortable bilingual (EN/VI) session explorer.

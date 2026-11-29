@@ -9,7 +9,7 @@ export function Subagents({ F }: { F: Fact[] }) {
   const { M, filter, t, L, f } = useDash();
   const { models: colors } = useStyleColors();
   const { all, per, subs, routes, types, subOut, models, subLv, moved, subCost, subRequests, lo, hi, same, ranked, subEff } = buildSubagentsVM(M, F, filter.model);
-  if (!per.length) return <section className="console-panel"><Empty /></section>;
+  if (!per.length) return <section className="card console-panel"><Empty /></section>;
   const count = subs.length;
   const share = (value: number, total: number) => value / (total || 1);
   const kpis = [
@@ -46,7 +46,7 @@ export function Subagents({ F }: { F: Fact[] }) {
         </div>)}
       </dl>
       <div className="console-model-columns console-sub-columns">
-        <section className="console-panel">
+        <section className="card console-panel">
           <header><h2>{t("mainVsSub")}</h2><span className="hint">{t("cost")}</span></header>
           <div className="console-model-meter-list">
             {metrics.map(({ label, value, total, fmt, color }) => <div className="console-model-meter-row" key={label}>
@@ -62,7 +62,7 @@ export function Subagents({ F }: { F: Fact[] }) {
             <span className="num">{f.cmp(r.tt.o)} · {f.pct(share(r.sub, r.tt.o))}</span>
           </div>)}
         </section>
-        <section className="console-panel">
+        <section className="card console-panel">
           <header><h2>{t("subEffort")}</h2><span className="hint">{t("requests")}</span></header>
           {ranked > 0 && <div className="console-model-meter-list">
             {rankedEfforts.map(({ label, value, color }) => <div className="console-model-meter-row" key={label}>
@@ -89,7 +89,7 @@ export function Subagents({ F }: { F: Fact[] }) {
         </section>
       </div>
       <div className="console-model-columns">
-        <section className="console-panel">
+        <section className="card console-panel">
           <header><h2>{t("routedTitle")}</h2><span className="hint">{f.int(count)} {t("subs")}</span></header>
           {modelLegend}
           {routes.length ? <div className="console-model-meter-list">
@@ -105,7 +105,7 @@ export function Subagents({ F }: { F: Fact[] }) {
             })}
           </div> : <Empty />}
         </section>
-        <section className="console-panel">
+        <section className="card console-panel">
           <header><h2>{t("subTypes")}</h2></header>
           {modelLegend}
           {types.length ? <table className="console-model-table">

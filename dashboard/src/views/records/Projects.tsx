@@ -48,11 +48,11 @@ export function Projects({ F, variant }: { F: Fact[]; variant: "console" | "donu
 
   return (
     <div className={`${variant}-view`}>
-      <section className={`${variant}-panel record-projects`}>
+      <section className={`card ${variant}-panel record-projects`}>
         <header><h2>{t("shareBy")}</h2><MetricSeg /></header>
         {items.length ? <ProjectMap items={items} total={total} open={open} variant={variant} /> : <Empty />}
       </section>
-      <section className={`${variant}-panel record-projects`}>
+      <section className={`card ${variant}-panel record-projects`}>
         <header>
           <h2>{t("allProj")}</h2>
           <span className="num">{f.int(rows.length)} {t("projects").toLowerCase()}</span>
@@ -66,7 +66,7 @@ export function Projects({ F, variant }: { F: Fact[]; variant: "console" | "donu
               onClick={() => sortBy(order.k)}>{order.dir === 1 ? "↑" : "↓"}</button>
           </div>
         </header>
-        {rows.length ? <table className={`${variant}-table record-table`}>
+        {rows.length ? <table className={`${variant}-table record-table compact-metrics`}>
           <thead><tr>{sortHead("project", t("project"))}{columns.map(({ key, label }) => (
             <Fragment key={key}>{sortHead(key, label)}{key === "cost" && variant === "donut" && <th scope="col">{t("share")}</th>}</Fragment>
           ))}<th scope="col">{t("trend")}</th></tr></thead>
@@ -117,14 +117,15 @@ function ProjectMap({ items, total, open, variant }: Pick<ProjectsVM, "items" | 
         const rect = bounds[i];
         if (!rect.w || !rect.h) return null;
         const name = active ? M.projects[p] : `${t("other")} (${f.int(others.length)})`;
-        const label = `${f.fmt(S.metric, v)} · ${f.pct(v / total)}`;
+        const percent = f.pct(v / total);
+        const label = `${f.fmt(S.metric, v)} · ${percent}`;
         const style = { left: rect.x, top: rect.y, width: rect.w, height: rect.h,
           background: `var(${active ? colors.projects[p] : "--proj-other"})`,
           color: `var(${active ? colors.projectInk[p] : "--proj-ink-other"})` };
-        const content = <><strong>{name}</strong><span className="num">{f.pct(v / total)}</span></>;
+        const content = <><strong>{name}</strong><span className="num">{percent}</span></>;
         const about = tip(name, [["", t(S.metric), label]]);
-        return active && (width >= 640 || (rect.w >= 44 && rect.h >= 44))
-          ? <button type="button" key={p} className="record-project-tile" style={style} title={name} aria-label={`${name}: ${label}`} data-tip={about} onClick={() => open(p)}>{content}</button>
+        return active && (variant === "donut" || width >= 640 || (rect.w >= 44 && rect.h >= 44))
+          ? <button type="button" key={p} className="record-project-tile" style={style} title={name} data-tip={about} onClick={() => open(p)}>{content}</button>
           : <div key={p} className="record-project-tile" style={style} tabIndex={0} title={name} data-tip={about}>{content}</div>;
       })}
     </div>

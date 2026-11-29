@@ -10,7 +10,7 @@ export function makeFmt(lang: "vi" | "en") {
     return new Intl.NumberFormat(loc, { maximumFractionDigits: !u || v >= 100 ? 0 : v >= 10 ? 1 : 2 }).format(v) + u;
   };
   const int = (n: number) => new Intl.NumberFormat(loc).format(Math.round(n));
-  const usd = (n: number) => { const d = n >= 100 || Number.isInteger(n) ? 0 : 2; return "$" + new Intl.NumberFormat(loc, { maximumFractionDigits: d, minimumFractionDigits: d }).format(n); };
+  const usd = (n: number) => { const d = Math.abs(n) >= 10000 ? 0 : 2; return "$" + new Intl.NumberFormat(loc, { maximumFractionDigits: d, minimumFractionDigits: d }).format(n); };
   const pct = (n: number) => new Intl.NumberFormat(loc, { style: "percent", maximumFractionDigits: n > 0 && n < 0.1 ? 1 : 0 }).format(n);
   const dshort = (d: string) => new Intl.DateTimeFormat(loc, { day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(d + "T00:00:00Z"));
   return {
