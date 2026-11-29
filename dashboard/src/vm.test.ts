@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buildModel, slice, type Filter, type Payload, type Session } from "./model.ts";
 import { DEFAULTS } from "./state.ts";
+import { makeFmt } from "./format.ts";
+import { paletteFilters, suggestFilters } from "./vm/palette.ts";
+import { emptyRangeInfo, errorInfo, scanShare } from "./vm/specialStates.ts";
 import { buildActivityVM } from "./vm/activity.ts";
 import { buildColorVM } from "./vm/colors.ts";
 import { buildContextVM } from "./vm/context.ts";
@@ -119,4 +122,26 @@ test("color assignments use all facts, the Antigravity alias and the full projec
   assert.equal(vm.projectInk[2], "--proj-ink-3");
   assert.deepEqual(buildColorVM(buildModel({ ...payload, providers: ["Claude", "Codex", "Antigravity", "A", "B", "C"] })).providers,
     ["--prov-claude", "--prov-codex", "--prov-antigravity", "--prov-4", "--prov-5", "--prov-unknown"]);
+});
+
+test("palette combines model and project terms and recognizes prefixed filters", () => {
+  const candidates = paletteFilters(model);
+  assert.deepEqual(suggestFilters(candidates, "shared orch")[0], [
+    { key: "model", value: "shared" }, { key: "project", value: "orchard" },
+  ]);
+  assert.deepEqual(suggestFilters(candidates, "provider:cla")[0], [{ key: "provider", value: "Claude" }]);
+});
+
+test("special states widen the current window and keep scan paths out of labels", () => {
+  const emptyDay = "2026-11-08";
+  assert.deepEqual(emptyRangeInfo(model, { ...filter, from: emptyDay, to: emptyDay }), {
+    last: today, from: today, to: emptyDay, days: 2,
+  });
+  assert.deepEqual(errorInfo("500 could not read /synthetic/transcripts/example.jsonl"), { status: "500", file: "example.jsonl" });
+  assert.equal(scanShare({ reason: "first", step: "read", done: 1, total: 4, bytes: 300, totalBytes: 400 }), .75);
+});
+
+test("dashboard currency keeps cents below ten thousand", () => {
+  assert.equal(makeFmt("en").usd(9876.5), "$9,876.50");
+  assert.equal(makeFmt("en").usd(12345.49), "$12,345");
 });

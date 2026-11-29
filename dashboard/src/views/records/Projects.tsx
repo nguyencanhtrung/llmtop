@@ -48,11 +48,11 @@ export function Projects({ F, variant }: { F: Fact[]; variant: "console" | "donu
 
   return (
     <div className={`${variant}-view`}>
-      <section className={`${variant}-panel record-projects`}>
+      <section className={`card ${variant}-panel record-projects`}>
         <header><h2>{t("shareBy")}</h2><MetricSeg /></header>
         {items.length ? <ProjectMap items={items} total={total} open={open} variant={variant} /> : <Empty />}
       </section>
-      <section className={`${variant}-panel record-projects`}>
+      <section className={`card ${variant}-panel record-projects`}>
         <header>
           <h2>{t("allProj")}</h2>
           <span className="num">{f.int(rows.length)} {t("projects").toLowerCase()}</span>

@@ -77,3 +77,16 @@
   .shell-button { min-width: var(--tap-min); min-height: var(--tap-min); }
   .mobile-sheet { width: 100%; max-width: none; margin: auto 0 0; border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
 }
+
+@media (max-width: 639px) {
+  .shell-help { display: none; }
+  [data-renderer]:not([data-renderer="classic"]) > .side {
+    mask-image: linear-gradient(to right, var(--classic-mask-solid) calc(100% - var(--space-4)), transparent);
+  }
+}
+[data-renderer]:not([data-renderer="classic"]) .title {
+  display: block;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

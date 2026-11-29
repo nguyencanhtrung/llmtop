@@ -266,15 +266,15 @@ export function RunsStrip({ runs, wide }: { runs: Run[]; wide?: boolean }) {
 export function CostCell({ r }: { r: SessionRow }) {
   const { t, f } = useDash();
   const s = r.x.costState;
-  if (s === "unknown") return <span data-tip={tip(t("costUnknown"), [])}>—</span>;
-  if (s === "incomplete") return <span data-tip={tip(t("costPartial"), [])}>{f.usd(r.c)}*</span>;
-  if (s === "estimated") return <span data-tip={tip(t("costEstimated"), [])}>{f.usd(r.c)}*</span>;
+  if (s === "unknown") return <span title={t("costUnknown")} data-tip={tip(t("costUnknown"), [])}>?</span>;
+  if (s === "incomplete") return <span title={t("costPartial")} data-tip={tip(t("costPartial"), [])}>{f.usd(r.c)} !</span>;
+  if (s === "estimated") return <span title={t("costEstimated")} data-tip={tip(t("costEstimated"), [])}>≈{f.usd(r.c)}</span>;
   return <>{f.usd(r.c)}</>;
 }
 
 export function Title({ title }: { title: string }) {
   const { t } = useDash();
-  return <div className="title">{title || <span className="sub" style={{ display: "inline" }}>{t("untitled")}</span>}</div>;
+  return <div className="title" title={title || undefined} data-tip={title ? tip(title, []) : undefined}>{title || <span className="sub" style={{ display: "inline" }}>{t("untitled")}</span>}</div>;
 }
 
 // What makes a cost figure uncertain, as tooltip rows: sessions whose cost is missing, partial or estimated,

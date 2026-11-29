@@ -1,5 +1,6 @@
 import type { CSSProperties } from "react";
 import { Search } from "../../controls/Search.tsx";
+import { NoMatch } from "../../shell/SpecialStates.tsx";
 import { useDash } from "../../dash.ts";
 import { mainLevel, type Fact, type SessionRow } from "../../model.ts";
 import { useStyleColors } from "../../shell/styleColors.ts";
@@ -25,10 +26,10 @@ export function Sessions({ F, variant }: { F: Fact[]; variant: "console" | "donu
 
   return (
     <div className={`${variant}-view`}>
-      <section className={`${variant}-panel record-sessions`}>
+      <section className={`card ${variant}-panel record-sessions`}>
         <header>
           <h2>{t("sessions")}</h2>
-          <span className="num">{f.int(rows.length)} / {f.int(total)} {t("shown")}</span>
+          {total || !S.q.trim() ? <span className="num">{f.int(rows.length)} / {f.int(total)} {t("shown")}</span> : null}
           <Search value={S.q} placeholder={t("search")} clearLabel={t("clear")} onChange={(q) => set({ q }, { replace: true })} />
           {variant === "donut" && (
             <div className="record-quick-sort" role="group">
@@ -79,7 +80,7 @@ export function Sessions({ F, variant }: { F: Fact[]; variant: "console" | "donu
               </tr>
             );
           })}</tbody>
-        </table> : <Empty />}
+        </table> : S.q.trim() ? <NoMatch facts={F} /> : <Empty />}
         {total > limit && <button type="button" className="field record-session-more" onClick={more}>{t("more")}</button>}
       </section>
     </div>

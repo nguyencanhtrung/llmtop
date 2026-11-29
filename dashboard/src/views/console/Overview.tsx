@@ -38,7 +38,7 @@ export function Overview({ F, list, hero }: { F: Fact[]; list: string[]; hero?: 
         {tile(t("saved"), <span tabIndex={0} data-tip={tip(t("savedTip"), [])}>{f.usd(now.sv)}</span>, <>{L.reread(f.pct(rereadNow))} <Delta a={rereadNow} b={rereadPrev} side="down" points bare /></>, series.saved)}
         {tile(t("speed"), <>{f.int(now.tps)} <small>{t("tps")}</small></>, delta(now.tps, prev?.tps, "up"), series.speed)}
       </div>
-      <section className="console-panel">
+      <section className="card console-panel">
         <header><h2>{hourly ? t("perHour") : t("perDay")}</h2><div className="segs"><MetricSeg /><SplitSeg split={split} /><ChartSeg /></div></header>
         <p className="console-hint">{t("peak")} {f.fmt(metric, peak)}{!hourly ? ` · ${t("avgPerDay")} ${f.fmt(metric, average)}` : ""}</p>
         <Legend groups={groups} sums={sums} metric={metric} />
@@ -53,7 +53,7 @@ export function Overview({ F, list, hero }: { F: Fact[]; list: string[]; hero?: 
         </Disclosure>
       </section>
       <div className="console-grid console-overview-bottom">
-        <section className="console-panel">
+        <section className="card console-panel">
           <header><h2>{t("topSessions")}</h2><button className="link" onClick={() => set({ view: "sessions" })}>{t("seeAll")} →</button></header>
           <div className="console-table-wrap"><table className="console-table">
             <thead><tr><th className="o1">{t("project")}</th><th>{t("title")}</th><th className="o1">{t("start")}</th><th className="num o1">{t("dur")}</th><th className="o2">{t("model")}</th><th className="num">{t("out")}</th><th className="num">{t("cost")}</th></tr></thead>
@@ -70,7 +70,7 @@ export function Overview({ F, list, hero }: { F: Fact[]; list: string[]; hero?: 
             )) : <tr><td colSpan={7} className="empty">{t("nodata")}</td></tr>}</tbody>
           </table></div>
         </section>
-        <section className="console-panel"><header><h2>{t("topProjects")}</h2><button className="link" onClick={() => set({ view: "projects" })}>{t("seeAll")} →</button></header>{ranked.length ? <div className="console-project-rank">{ranked.map(({ p, v }) => (
+        <section className="card console-panel"><header><h2>{t("topProjects")}</h2><button className="link" onClick={() => set({ view: "projects" })}>{t("seeAll")} →</button></header>{ranked.length ? <div className="console-project-rank">{ranked.map(({ p, v }) => (
           <div key={p}><button className="rowlink" title={M.projects[p]} onClick={() => set({ project: M.projects[p] })}>{M.projects[p]}</button>
             <div className="console-meter"><span className="bar-fill" style={{ width: `${v / projectMax * 100}%`, "--c": `var(${colors.projects[p]})` } as CSSProperties} /></div>
             <span className="num">{f.fmt(metric, v)}</span></div>

@@ -16,6 +16,7 @@ export function usePopover<T extends HTMLElement = HTMLButtonElement>(containFoc
       const nested = e.target instanceof Element && e.target.closest('[role="dialog"]');
       if (nested && nested !== dialog && dialog?.contains(nested)) return;
       if (e.key === "Escape") {
+        e.preventDefault();
         setOpen(false);
         trigger.current?.focus();
         return;

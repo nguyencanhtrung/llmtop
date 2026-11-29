@@ -1,27 +1,3 @@
-:root {
-  --brand-ink: #1A1A1A; --brand-paper: #F2F2F2; --brand-white: #FFFFFF; --brand-black: #000000;
-  --brand-tile-dark: #1A1A1A; --brand-tile-light: #F2F2F2;
-  --brand-donut-1: #1A1A1A; --brand-donut-2: #3F3F3F; --brand-donut-3: #7F7F7F; --brand-donut-4: #D8D8D8;
-  --page: var(--brand-paper); --surface: var(--brand-white); --raised: var(--brand-white); --ink: var(--brand-ink); --ink2: #3F3F3F; --muted: #7F7F7F;
-  --hair: #E0E0E0; --base: #C8C8C8; --wash: rgba(26,26,26,.05); --accent: #2a78d6; --accent-ink: #1c5cab;
-  --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; --s4: #eda100; --s5: #e87ba4; --s6: #0e9aa7; --s7: #8b5cf6; --s8: #6b8e23; --s9: #d946ef; --s10: #0284c7; --s11: #dc2626; --s12: #65a30d; --s13: #ea580c; --s14: #0d9488; --s15: #4f46e5; --s16: #ca8a04; --s0: #b9b8b0; --sub: #6d4fe8; --seq: #2a78d6;
-  --v0: #c9c4fb; --v1: #9d93f5; --v2: #6f5ce6; --v3: #4630c0; --v4: #26177a;
-  --k0: #D8D8D8; --k1: #888888; --k2: #3F3F3F; --kw: repeating-linear-gradient(135deg, #D8D8D8 0 4px, #BEBEBE 4px 8px);
-  --ck0: #3b6fd9; --ck1: #7c5bd1; --ck2: #a8864f;
-  --good: #0ca30c; --up: #1c5cab; --neg: #d03b3b; --shadow: 0 8px 28px rgba(0,0,0,.10);
-  --sb: rgba(11,11,11,.18); --sb-hover: rgba(11,11,11,.34);
-}
-:root[data-theme="dark"] {
-  --brand-donut-1: #FFFFFF; --brand-donut-2: #D8D8D8; --brand-donut-3: #888888; --brand-donut-4: #3F3F3F;
-  --page: #111111; --surface: var(--brand-ink); --raised: #242424; --ink: var(--brand-white); --ink2: #D8D8D8; --muted: #888888;
-  --hair: #2C2C2C; --base: #3F3F3F; --wash: rgba(255,255,255,.07); --accent: #3987e5; --accent-ink: #86b6ef;
-  --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500; --s5: #d55181; --s6: #18b4c2; --s7: #a27bf8; --s8: #8ab03a; --s9: #e879f9; --s10: #38bdf8; --s11: #f87171; --s12: #a3e635; --s13: #fb923c; --s14: #2dd4bf; --s15: #818cf8; --s16: #facc15; --s0: #5a5a55; --sub: #7b66f0; --seq: #3987e5;
-  --v0: #30286a; --v1: #4e42ae; --v2: #7c6ff0; --v3: #b2abff; --v4: #e4e1ff;
-  --k0: #3F3F3F; --k1: #888888; --k2: #D8D8D8; --kw: repeating-linear-gradient(135deg, #3F3F3F 0 4px, #555555 4px 8px);
-  --ck0: #5b8def; --ck1: #a07eea; --ck2: #c8a878;
-  --good: #0ca30c; --up: #86b6ef; --neg: #e66767; --shadow: 0 8px 28px rgba(0,0,0,.5);
-  --sb: rgba(255,255,255,.16); --sb-hover: rgba(255,255,255,.32);
-}
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; color-scheme: light; }
 html[data-theme="dark"] { color-scheme: dark; }
@@ -42,7 +18,6 @@ code { font: 12.5px/1 "Roboto Mono Variable", "Roboto Mono", ui-monospace, "SF M
 .nav svg { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .nav.quiet button { font-size: 13px; padding: 6px 10px; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.mock { display: inline-block; margin-top: 8px; padding: 2px 8px; border: 1px solid var(--base); border-radius: 999px; font-size: 11.5px; font-weight: 500; }
 
 /* main */
 main { min-width: 0; padding: 20px 36px 56px; }
@@ -95,9 +70,9 @@ td .spark { margin: 0; }
 .legend b { margin-left: 5px; color: var(--ink); font-weight: 600; }
 /* effort levels: one violet ramp, low → max; text on a segment follows its lightness; a value outside the five is grey */
 .v0 { background: var(--v0); } .v1 { background: var(--v1); } .v2 { background: var(--v2); } .v3 { background: var(--v3); } .v4 { background: var(--v4); } .v5, .v6, .v7, .v8, .v9 { background: var(--s0); }
-.split i.v0, .split i.v1 { color: #0b0b0b; }
-:root[data-theme="dark"] .split i.v0, :root[data-theme="dark"] .split i.v1 { color: #fff; }
-:root[data-theme="dark"] .split i.v3, :root[data-theme="dark"] .split i.v4 { color: #0b0b0b; }
+.split i.v0, .split i.v1 { color: var(--classic-text-dark); }
+:root[data-theme="dark"] .split i.v0, :root[data-theme="dark"] .split i.v1 { color: var(--brand-white); }
+:root[data-theme="dark"] .split i.v3, :root[data-theme="dark"] .split i.v4 { color: var(--classic-text-dark); }
 .lead { margin: 0 0 16px; font-size: 15.5px; line-height: 1.5; }
 .lead b { font-weight: 650; }
 .lead.accent { padding: 2px 0 2px 12px; border-left: 3px solid; }
@@ -171,16 +146,16 @@ tbody tr.go:hover td, tbody tr.go:hover th { background: var(--wash); }
 .hstats .dots { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; height: 7px; margin: 5px 0 4px; } .hstats .dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--wash); box-shadow: inset 0 0 0 1px var(--base); } .hstats .dots i.on { background: var(--seq); box-shadow: none; }
 .hstats .hsw { width: 12px; height: 12px; border-radius: 3px; background: color-mix(in srgb, var(--seq) var(--m), var(--wash)); } .cseq { background: var(--seq); } .cneg { background: var(--neg); }
 .split { display: flex; gap: 2px; height: 28px; margin: 4px 0 12px; }
-.split i { display: flex; align-items: center; padding: 0 9px; border-radius: 4px; color: #fff; font-size: 12.5px; font-style: normal; font-weight: 600; overflow: hidden; white-space: nowrap; } .split i:empty { padding: 0; }
-.split i.c4, .split i.c12, .split i.c14, .split i.c16 { color: #0b0b0b; } .split i.c0 { color: var(--ink); }
+.split i { display: flex; align-items: center; padding: 0 9px; border-radius: 4px; color: var(--brand-white); font-size: 12.5px; font-style: normal; font-weight: 600; overflow: hidden; white-space: nowrap; } .split i:empty { padding: 0; }
+.split i.c4, .split i.c12, .split i.c14, .split i.c16 { color: var(--classic-text-dark); } .split i.c0 { color: var(--ink); }
 .money td.wide, .money th.wide { width: 55%; }
 .rank .b.k0 { background: var(--k0); } .rank .b.k1 { background: var(--k1); } .rank .b.k2 { background: var(--k2); } .rank .b.kw { background: var(--kw); } .rank .b.kx { background: transparent; box-shadow: inset 0 0 0 1px var(--base); }
 .split.kinds { height: 24px; min-width: 240px; margin: 0; cursor: default; }
 /* Cost kinds: a neutral ramp, so money reads as neither gained nor lost; web search, a fee rather than tokens, is striped;
    a part that cannot be split is only outlined. */
 .k0 { background: var(--k0); } .k1 { background: var(--k1); } .k2 { background: var(--k2); } .kw { background: var(--kw); } .kx { background: transparent; box-shadow: inset 0 0 0 1px var(--base); }
-.split i.k0, .split i.k1, .split i.kw { color: #0b0b0b; } .split i.k2 { color: #fff; } .split i.kx { color: var(--ink2); }
-:root[data-theme="dark"] .split i.k0, :root[data-theme="dark"] .split i.k1, :root[data-theme="dark"] .split i.kw { color: #fff; } :root[data-theme="dark"] .split i.k2 { color: #0b0b0b; }
+.split i.k0, .split i.k1, .split i.kw { color: var(--classic-text-dark); } .split i.k2 { color: var(--brand-white); } .split i.kx { color: var(--ink2); }
+:root[data-theme="dark"] .split i.k0, :root[data-theme="dark"] .split i.k1, :root[data-theme="dark"] .split i.kw { color: var(--brand-white); } :root[data-theme="dark"] .split i.k2 { color: var(--classic-text-dark); }
 /* Context cost parts: distinct hues of equal weight, none red or green, which mark the difference column. */
 .ck0 { background: var(--ck0); } .ck1 { background: var(--ck1); } .ck2 { background: var(--ck2); }
 .empty { padding: 40px 0; text-align: center; color: var(--ink2); }
@@ -226,10 +201,10 @@ tbody tr.go:hover td, tbody tr.go:hover th { background: var(--wash); }
 
 /* projects: each project's share as a treemap, and the table that compares them */
 .tree { position: relative; }
-.tile { position: absolute; box-sizing: border-box; display: flex; flex-direction: column; justify-content: flex-end; gap: 2px; padding: 8px 10px; border: 2px solid var(--surface); border-radius: 10px; color: #fff; font: inherit; text-align: left; overflow: hidden; cursor: pointer; transition: opacity .15s; }
+.tile { position: absolute; box-sizing: border-box; display: flex; flex-direction: column; justify-content: flex-end; gap: 2px; padding: 8px 10px; border: 2px solid var(--surface); border-radius: 10px; color: var(--brand-white); font: inherit; text-align: left; overflow: hidden; cursor: pointer; transition: opacity .15s; }
 .tile b { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tile span { font-size: 12px; opacity: .85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tile.c4 { color: #0b0b0b; } .tile.c0 { color: var(--ink); }
+.tile.c4 { color: var(--classic-text-dark); } .tile.c0 { color: var(--ink); }
 .tile:hover { filter: brightness(1.08); }
 .tile:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .compare tfoot th, .compare tfoot td { border-bottom: 0; color: var(--ink2); font-weight: 600; }
@@ -279,7 +254,7 @@ button.field:focus-visible, .disc:focus-visible, .clear:focus-visible, .cal-step
 .cal-day { width: 34px; height: 34px; border: 0; border-radius: 9px; background: none; color: var(--ink); font-size: 13px; font-variant-numeric: tabular-nums; cursor: pointer; }
 .cal-day:hover:not(:disabled) { background: var(--wash); }
 .cal-day.today { box-shadow: inset 0 0 0 1px var(--base); }
-.cal-day.end, .cal-day.end:hover { background: var(--accent); color: #fff; font-weight: 600; box-shadow: none; }
+.cal-day.end, .cal-day.end:hover { background: var(--accent); color: var(--brand-white); font-weight: 600; box-shadow: none; }
 .cal-day:disabled { color: var(--muted); opacity: .45; cursor: default; }
 .cal-day:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .field.search { gap: 7px; }
@@ -340,7 +315,7 @@ button.field:focus-visible, .disc:focus-visible, .clear:focus-visible, .cal-step
 .plot .bands, .plot .bands i, .plot .bands svg { position: absolute; inset: 0; pointer-events: none; }
 .plot .bands svg { width: 100%; height: 100%; overflow: visible; }
 /* Each band a light wash of its color fading toward the axis, under a crisp line in the same color along its top. */
-.plot .bands i { opacity: .42; -webkit-mask-image: linear-gradient(to bottom, #000 20%, rgba(0, 0, 0, .15)); mask-image: linear-gradient(to bottom, #000 20%, rgba(0, 0, 0, .15)); }
+.plot .bands i { opacity: .42; -webkit-mask-image: linear-gradient(to bottom, var(--classic-mask-solid) 20%, var(--classic-mask-fade)); mask-image: linear-gradient(to bottom, var(--classic-mask-solid) 20%, var(--classic-mask-fade)); }
 :root[data-theme="dark"] .plot .bands i { opacity: .62; }
 .plot .bands polyline { fill: none; stroke: var(--base); stroke-width: 2; vector-effect: non-scaling-stroke; stroke-linejoin: round; stroke-linecap: round; }
 .plot .bands polyline.c0 { stroke: var(--s0); } .plot .bands polyline.c1 { stroke: var(--s1); } .plot .bands polyline.c2 { stroke: var(--s2); } .plot .bands polyline.c3 { stroke: var(--s3); } .plot .bands polyline.c4 { stroke: var(--s4); } .plot .bands polyline.c5 { stroke: var(--s5); } .plot .bands polyline.c6 { stroke: var(--s6); } .plot .bands polyline.c7 { stroke: var(--s7); } .plot .bands polyline.c8 { stroke: var(--s8); } .plot .bands polyline.c9 { stroke: var(--s9); } .plot .bands polyline.c10 { stroke: var(--s10); } .plot .bands polyline.c11 { stroke: var(--s11); } .plot .bands polyline.c12 { stroke: var(--s12); } .plot .bands polyline.c13 { stroke: var(--s13); } .plot .bands polyline.c14 { stroke: var(--s14); } .plot .bands polyline.c15 { stroke: var(--s15); } .plot .bands polyline.c16 { stroke: var(--s16); } .plot .bands polyline.csub { stroke: var(--sub); }
