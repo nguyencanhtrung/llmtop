@@ -4,3 +4,5 @@ dashboard/dist/
 llmtop.config.json
 .DS_Store
 /HUB.md
+llmtop-handoff/
+llmtop-boot-handoff/

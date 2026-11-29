@@ -19,10 +19,10 @@ const rnd = () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (se
 const int = (a, b) => a + Math.floor(rnd() * (b - a + 1));
 const pick = (weighted) => { let r = rnd() * weighted.reduce((n, [, w]) => n + w, 0); for (const [v, w] of weighted) if ((r -= w) < 0) return v; return weighted[0][0]; };
 
-const PROJECTS = [["atlas-web", 30], ["billing-api", 20], ["mobile-app", 15], ["data-pipeline", 10], ["design-system", 8], ["infra", 6], ["docs-site", 4], ["cli-tools", 3], ["sandbox", 2], ["playground", 2]];
+const PROJECTS = [["asr-studio", 30], ["riscv", 20], ["llmtop", 15], ["humanoid", 10], ["lekiwi", 8], ["infra", 6], ["docs-site", 4], ["cli-tools", 3], ["sandbox", 2], ["playground", 2]];
 const VERBS = ["Fix", "Add", "Refactor", "Speed up", "Test", "Document", "Migrate", "Debug", "Review", "Clean up", "Redesign", "Harden"];
-const THINGS = ["the checkout flow", "invoice export", "auth middleware", "the search index", "dark mode", "the router", "API rate limits", "feature flags", "webhook retries",
-  "the audit log", "build tooling", "offline drafts", "the billing cron", "usage alerts", "onboarding", "a memory leak", "release notes", "the settings page", "push notifications", "CSV import"];
+const THINGS = ["ASR flow", "notes export", "pipeline", "the search index", "dark mode", "the router", "API rate limits", "feature flags", "webhook retries",
+  "the audit log", "build tooling", "offline drafts", "sim to real", "usage alerts", "onboarding", "a memory leak", "release notes", "the settings page", "push notifications", "CLI commands"];
 const TOOLS = [["Bash", 30], ["Read", 22], ["Edit", 16], ["Grep", 9], ["Write", 5], ["Glob", 5], ["TodoWrite", 4], ["WebFetch", 3], ["WebSearch", 2]];
 const SUBS = [["Explore", 45], ["general-purpose", 30], ["code-reviewer", 15], ["Plan", 10]];
 const MODELS = { opus: "claude-opus-5-5", sonnet: "claude-sonnet-5-5", haiku: "claude-haiku-5-5" };
