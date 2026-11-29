@@ -1,3 +1,4 @@
+import { BreakdownSessions } from "../Breakdown.tsx";
 import { useDash } from "../../dash.ts";
 import { type Behavior, type Fact } from "../../model.ts";
 import { buildModelsVM, type ModelsVM } from "../../vm/models.ts";
@@ -32,12 +33,12 @@ export function Models({ F }: { F: Fact[] }) {
       <section className="card">
         <header><h2>{t("whereMoney")}</h2><Legend groups={shown} metric="sess" style={{ margin: 0 }} /></header>
         <div className="scroll"><table className="money">
-          <thead><tr><th>{t("model")}</th><th className="num">{t("cost")}</th><th className="num">{t("share")}</th><th className="num o2">{t("perM")}</th><th className="num o2">{t("cache")}</th><th className="num o1">{t("ctxPerReq")}</th><th className="wide">{t("costKinds")}</th></tr></thead>
+          <thead><tr><th>{t("model")}</th><th className="num">{t("cost")}</th><th className="num">{t("shareTotalCost")}</th><th className="num o2">{t("perM")}</th><th className="num o2">{t("cache")}</th><th className="num o1">{t("ctxPerReq")}</th><th className="wide">{t("costKinds")}</th></tr></thead>
           <tbody>{per.map((r) => {
             const tokens = r.tt.i + r.tt.cr + r.tt.cw + r.tt.o;
             return (
             <tr key={r.m} className="go" onClick={() => open(r.n)}>
-              <th className="name"><Swatch c={r.c} /><button className="rowlink" onClick={(e) => { e.stopPropagation(); open(r.n); }}>{r.n}</button></th>
+              <th className="name"><Swatch c={r.c} /><button className="rowlink" onClick={(e) => { e.stopPropagation(); open(r.n); }}>{r.n}</button><BreakdownSessions model={r.n} /></th>
               <td className="num"><b>{f.usd(r.tt.c)}</b></td>
               <td className="num">{f.pct(r.tt.c / (all.c || 1))}</td>
               <td className="num o2">{tokens ? f.usd((r.tt.c / tokens) * 1e6) : "—"}</td>

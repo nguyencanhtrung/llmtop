@@ -1,3 +1,4 @@
+import { RelatedSessions } from "../../sessionScope.tsx";
 import "./activity-context.css";
 import { useState, type ReactNode } from "react";
 import { useDash } from "../../dash.ts";
@@ -63,7 +64,7 @@ export function Activity({ F, list }: { F: Fact[]; list: string[] }) {
         <Tools data={data.tools} />
         <Skills data={data.skills} />
       </div>
-      <Rebuilds data={data.rebuild} />
+      <Rebuilds data={data.rebuild} sessionsLink={<RelatedSessions F={F} scope="rebuild" />} />
       <section className="card console-panel">
         <header><h2>{t("lines")}</h2><ChartSeg /></header>
         <ul className="legend"><li><i className="ac-work" />{t("added")}<b>{f.cmp(w.la)}</b></li><li><i className="ac-req" />{t("removed")}<b>{f.cmp(w.lr)}</b></li></ul>
@@ -141,7 +142,7 @@ function Skills({ data }: { data: ActivityVM["skills"] }) {
 
 // Where the prompt cache had to be written again: the four causes with their count, rewritten tokens and extra cost
 // over reading it; beside it, the idle ones by the time since the previous request.
-function Rebuilds({ data }: { data: ActivityVM["rebuild"] }) {
+function Rebuilds({ data, sessionsLink }: { data: ActivityVM["rebuild"]; sessionsLink: ReactNode }) {
   const { t, L, f } = useDash();
   const { r, count, gmax } = data;
   const rows = [["idle", t("rbIdle"), t("rbIdleTip")], ["compaction", t("rbCompaction"), t("rbCompactionTip")], ["other", t("rbOther"), t("rbOtherTip")], ["start", t("rbStart"), t("rbStartTip")]] as const;
@@ -150,7 +151,7 @@ function Rebuilds({ data }: { data: ActivityVM["rebuild"] }) {
     <div className="console-grid ac-grid">
       <section className="card console-panel">
         <header>
-          <div className="ttl"><h2>{t("rebuilt")}</h2><Info label={t("howToRead")}>
+          <div className="ttl"><h2>{t("rebuilt")}</h2>{sessionsLink}<Info label={t("howToRead")}>
             <p>{t("rbInfo")}</p>
             <ul>{rows.map(([c, label, def]) => <li key={c}><b>{label}</b>: {def}</li>)}</ul>
           </Info></div>

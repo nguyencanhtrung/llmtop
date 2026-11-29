@@ -45,6 +45,8 @@ To try the dashboard from a checkout with generated data, run `make demo` and op
 
 Press **⌘K** or **Ctrl+K** to find sessions, apply filters such as `model:opus`, or run a command. On desktop, press **1–7** to switch tabs, **/** to search, and **?** or **F1** for shortcut help.
 
+From Overview, open the sessions for a day or the ranked sessions for the selected metric. Projects and Models have links to their matching sessions. Activity, Context and Subagents link to sessions with the corresponding activity when available. Select a session title or a command-palette result to open that session’s details. Use Back to return to the same list or chart.
+
 ## Views
 
 - **Overview & Projects:** Cost, output tokens, cache savings, speed, daily splits (model / provider / project / effort), and a Git-aware project treemap. Console and Donut also show daily output trends by project.

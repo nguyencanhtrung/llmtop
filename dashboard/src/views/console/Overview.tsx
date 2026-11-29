@@ -1,3 +1,4 @@
+import { SessionLink } from "../SessionDetail.tsx";
 import { effortColor } from "../../vm/colors.ts";
 import type { CSSProperties, ReactNode } from "react";
 import { useDash } from "../../dash.ts";
@@ -5,10 +6,11 @@ import { type Fact } from "../../model.ts";
 import { buildOverviewVM } from "../../vm/overview.ts";
 import { useStyleColors } from "../../shell/styleColors.ts";
 import { ProviderMeters } from "./ProviderMeters.tsx";
+import { OverviewCostNotes, OverviewDaySessions, OverviewSessionsLink } from "../../overviewFlow.tsx";
 import { Disclosure } from "../../controls/Disclosure.tsx";
-import { ChartSeg, Columns, CostCell, Delta, Empty, Kpi, Legend, MetricSeg, SessionMix, SplitSeg, Title, tip, useCostFlags, useCostKinds, type Side } from "../../ui.tsx";
+import { ChartSeg, Columns, CostCell, Delta, Empty, Kpi, Legend, MetricSeg, SessionMix, SplitSeg, tip, useCostFlags, useCostKinds, type Side } from "../../ui.tsx";
 
-export function Overview({ F, list, hero }: { F: Fact[]; list: string[]; hero?: (output: number, prior?: number) => ReactNode }) {
+export function Overview({ F, list, breakdown }: { F: Fact[]; list: string[]; breakdown?: ReactNode }) {
   const { M, S, filter, t, L, f, set } = useDash();
   const colors = useStyleColors();
   const { now, prev, rereadNow, rereadPrev, series, slots, hourly, split, groupIds, rows, sums, rowTotals, peak, average, activeCols: active, projects: ranked, top } = buildOverviewVM(M, F, list, filter, S,
@@ -29,21 +31,23 @@ export function Overview({ F, list, hero }: { F: Fact[]; list: string[]; hero?: 
   const activeCols = active.map((k) => ({ g: groups[k], k }));
   const projectMax = ranked[0]?.v || 1;
   return (
-    <div className={hero ? "console-view donut-view" : "console-view"}>
-      {hero ? hero(now.o, prev?.o) : <ProviderMeters F={F} />}
-      <div className={hero ? "console-kpis donut-kpis donut-overview-kpis" : "console-kpis"}>
-        {tile(t("costList"), <>{f.usd(now.c)}{flags.length ? <sup className="flag" tabIndex={0} data-tip={tip(t("costNotes"), flags)}>*</sup> : null}</>, delta(now.c, prev?.c, "none"), series.cost)}
-        {hero ? null : tile(t("out"), f.cmp(now.o), delta(now.o, prev?.o, "none"), series.out)}
+    <div className={breakdown ? "console-view donut-view" : "console-view"}>
+      <div className={breakdown ? "overview-kpis console-kpis donut-kpis" : "overview-kpis console-kpis"}>
+        {tile(t("usageCost"), <span className="overview-money">{f.usd(now.c)}{flags.length ? <sup className="flag" tabIndex={0} data-tip={tip(t("costNotes"), flags)}>*</sup> : null}</span>, delta(now.c, prev?.c, "none"), series.cost)}
+        {tile(t("out"), f.cmp(now.o), delta(now.o, prev?.o, "none"), series.out)}
         {tile(t("sess"), f.int(now.n), delta(now.n, prev?.n, "none"), series.sessions)}
         {tile(t("cache"), f.pct(now.hit), delta(now.hit, prev?.hit, "up", true), series.hit)}
-        {tile(t("saved"), <span tabIndex={0} data-tip={tip(t("savedTip"), [])}>{f.usd(now.sv)}</span>, <>{L.reread(f.pct(rereadNow))} <Delta a={rereadNow} b={rereadPrev} side="down" points bare /></>, series.saved)}
+        {tile(t("saved"), <span className="overview-money" tabIndex={0} data-tip={tip(t("savedTip"), [])}>{f.usd(now.sv)}</span>, <>{L.reread(f.pct(rereadNow))} <Delta a={rereadNow} b={rereadPrev} side="down" points bare /></>, series.saved)}
         {tile(t("speed"), <>{f.int(now.tps)} <small>{t("tps")}</small></>, delta(now.tps, prev?.tps, "up"), series.speed)}
       </div>
+      <OverviewCostNotes />
+      {breakdown ?? <ProviderMeters F={F} />}
       <section className="card console-panel">
         <header><h2>{hourly ? t("perHour") : t("perDay")}</h2><div className="segs"><MetricSeg /><SplitSeg split={split} /><ChartSeg /></div></header>
         <p className="console-hint">{t("peak")} {f.fmt(metric, peak)}{!hourly ? ` · ${t("avgPerDay")} ${f.fmt(metric, average)}` : ""}</p>
         <Legend groups={groups} sums={sums} metric={metric} />
         <Columns list={slots} rows={rows} groups={groups} metric={metric} onSlot={!hourly ? (slot) => set({ range: "", from: String(slot), to: String(slot) }) : undefined} />
+        <OverviewDaySessions F={F} />
         <Disclosure label={hourly ? t("hourlyTable") : t("dailyTable")}>
           <div className="console-table-wrap"><table className="console-table">
             <thead><tr><th>{hourly ? t("hour") : t("day")}</th>{activeCols.map(({ g }) => <th key={g.n} className="num">{g.n}</th>)}{activeCols.length > 1 ? <th className="num">{t("total")}</th> : null}</tr></thead>
@@ -55,13 +59,13 @@ export function Overview({ F, list, hero }: { F: Fact[]; list: string[]; hero?: 
       </section>
       <div className="console-grid console-overview-bottom">
         <section className="card console-panel">
-          <header><h2>{t("topSessions")}</h2><button className="link" onClick={() => set({ view: "sessions" })}>{t("seeAll")} →</button></header>
+          <header><h2>{t("topSessions")}</h2><OverviewSessionsLink /></header>
           <div className="console-table-wrap"><table className="console-table">
             <thead><tr><th className="o1">{t("project")}</th><th>{t("title")}</th><th className="o1">{t("start")}</th><th className="num o1">{t("dur")}</th><th className="o2">{t("model")}</th><th className="num">{t("out")}</th><th className="num">{t("cost")}</th></tr></thead>
             <tbody>{top.length ? top.map((r) => (
               <tr key={r.s}>
                 <th className="name o1"><button className="rowlink" title={M.projects[r.x.p]} onClick={() => set({ project: M.projects[r.x.p] })}>{M.projects[r.x.p]}</button></th>
-                <td data-label={t("title")}><Title title={r.x.title} /></td>
+                <td data-label={t("title")}><SessionLink session={r.x} /></td>
                 <td data-label={t("start")} className="o1">{f.startText(r.x)}</td>
                 <td data-label={t("dur")} className="num o1">{f.dur(r.x.dur)}</td>
                 <td data-label={t("model")} className="o2">{M.models[r.x.parent] ?? ""}<SessionMix r={r} colors={colors.models} /></td>

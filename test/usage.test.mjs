@@ -94,8 +94,9 @@ test("tool calls and subagents of the sessions in the window", () => {
 });
 
 test("the dashboard rows give the usage totals", () => {
-  const { home } = usageHome();
+  const { home, a, b, c } = usageHome();
   const data = buildUsageRows(loadConfig(home.config));
+  assert.deepEqual(data.sessions.map(({ id, key }) => [id, key]).sort(), [a, b, c].map((id) => [id.slice(0, 8), id]));
   const all = usage(home).total;
   const inWindow = data.facts.filter((f) => f[1] >= "2026-11-01" && f[1] <= "2026-11-03");
   assert.equal(inWindow.reduce((n, f) => n + f[8], 0), all.o);

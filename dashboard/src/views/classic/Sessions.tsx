@@ -3,11 +3,13 @@ import { mainLevel, type Fact, type SessionRow } from "../../model.ts";
 import { buildSessionsVM } from "../../vm/sessions.ts";
 import type { SortKey } from "../../state.ts";
 import { Search } from "../../controls/Search.tsx";
-import { CostCell, SessionMix, RunsStrip, Title } from "../../ui.tsx";
+import { CostCell, SessionMix, RunsStrip } from "../../ui.tsx";
+import { ActiveSessionScope } from "../../sessionScope.tsx";
+import { SessionLink } from "../SessionDetail.tsx";
 
 export function Sessions({ F }: { F: Fact[] }) {
   const { M, S, t, L, f, filter, set, limit, more } = useDash();
-  const { rows, total } = buildSessionsVM(M, F, S, limit);
+  const { rows, total } = buildSessionsVM(M, F, S, limit, filter);
   const sort = (k: SortKey) => set(S.sort === k ? { dir: S.dir === 1 ? -1 : 1 } : { sort: k, dir: -1 });
   const th = (k: SortKey, label: string, cls = "") => (
     <th className={cls} aria-sort={S.sort === k ? (S.dir > 0 ? "ascending" : "descending") : undefined}>
@@ -19,13 +21,14 @@ export function Sessions({ F }: { F: Fact[] }) {
   return (
     <section className="card">
       <header><h2>{t("sessions")}</h2><Search value={S.q} placeholder={t("search")} clearLabel={t("clear")} onChange={(q) => set({ q }, { replace: true })} /></header>
+      <ActiveSessionScope />
       <p className="hint" style={{ margin: "0 0 12px" }}>{f.int(rows.length)} / {f.int(total)} {t("shown")}</p>
       <div className="scroll"><table className="wraphead sesstable">
         <thead><tr>{th("start", t("session"))}{th("dur", t("dur"), "num o1")}{th("turns", t("turns"), "num o2")}<th className="o1">{t("modelEffort")}</th>{th("ctx", t("ctxPerReq"), "num o2")}{th("out", t("out"), "num")}{th("cost", t("cost"), "num")}</tr></thead>
         <tbody>{total ? rows.map((r) => (
           <tr key={r.s}>
             <td>
-              <Title title={r.x.title} />
+              <SessionLink session={r.x} />
               <span className="sub">{[M.providers.length > 1 ? M.providers[r.x.pr ?? 0] : "", M.projects[r.x.p], when(r), r.x.subs.length ? L.nSubs(r.x.subs.length) : "", r.lapses ? L.nLapses(r.lapses) : ""].filter(Boolean).map((p, k) => <span key={k}>{k ? " · " : ""}<span className="nw">{p}</span></span>)}</span>
             </td>
             <td className="num o1">{f.dur(r.x.dur)}</td>

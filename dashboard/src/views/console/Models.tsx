@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { BreakdownSessions } from "../Breakdown.tsx";
 import { useDash } from "../../dash.ts";
 import type { Behavior, Fact } from "../../model.ts";
 import { useStyleColors } from "../../shell/styleColors.ts";
@@ -14,7 +15,6 @@ export function Models({ F }: { F: Fact[] }) {
   const { models: colors } = useStyleColors();
   const data = buildModelsVM(M, F);
   const { all, providerCosts, per } = data;
-  const max = Math.max(0, ...providerCosts.flatMap(({ models }) => models.map(({ cost }) => cost)));
   const modelLink = (m: number) => <button type="button" className="console-model-link" title={M.models[m]}
     onClick={() => set({ view: "overview", model: M.models[m] })}><ModelDot color={colors[m]} /><span>{M.models[m]}</span></button>;
 
@@ -23,16 +23,21 @@ export function Models({ F }: { F: Fact[] }) {
     <div className="console-view console-model-view">
       <section className="console-panel">
         <header><h2>{t("whereMoney")}</h2><strong className="num">{f.usd(all.c)}</strong></header>
+        <p className="hint breakdown-note">{t("shareTotalCost")}</p>
         <div className="console-model-providers">
           {providerCosts.map(({ provider, models, cost }) => (
             <div className="console-model-provider" key={provider}>
               {M.providers.length > 1 && <h3>{M.providers[provider] ?? t("other")} <span className="num">· {f.usd(cost)}</span></h3>}
               <div className="console-model-meter-list">
                 {models.map(({ model, cost }) => {
-                  const value = `${f.usd(cost)} · ${f.pct(all.c ? cost / all.c : 0)}`;
+                  const share = all.c ? cost / all.c : 0;
+                  const value = `${f.usd(cost)} · ${f.pct(share)}`;
                   return <div className="console-model-meter-row" key={model}>
-                    {modelLink(model)}
-                    <ModelBands label={M.models[model]} bands={[{ share: max ? cost / max : 0, color: colors[model], label: t("cost"), value }]} />
+                    <div className="breakdown-model-name">
+                      {modelLink(model)}
+                      <BreakdownSessions model={M.models[model]} provider={M.providers[provider]} />
+                    </div>
+                    <ModelBands label={M.models[model]} bands={[{ share, color: colors[model], label: t("cost"), value }]} />
                     <span className="num">{value}</span>
                   </div>;
                 })}

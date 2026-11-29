@@ -1,3 +1,4 @@
+import { RelatedSessions } from "../../sessionScope.tsx";
 import { useDash } from "../../dash.ts";
 import { buildSubagentsVM } from "../../vm/subagents.ts";
 import type { Fact } from "../../model.ts";
@@ -14,7 +15,7 @@ export function Subagents({ F }: { F: Fact[] }) {
     <div className="stack">
       <div className="grid half">
         <section className="card">
-          <header><h2>{t("mainVsSub")}</h2><span className="hint">{t("out")}</span></header>
+          <header><h2>{t("mainVsSub")}</h2><RelatedSessions F={F} scope="subagent" /><span className="hint">{t("out")}</span></header>
           <ul className="legend"><li><i className="c0" />{t("mainThread")}<b>{f.pct(1 - subOut / (all.o || 1))}</b></li><li><i className="csub" />{t("subs")}<b>{f.pct(subOut / (all.o || 1))}</b></li></ul>
           <div className="rows total">{per.map((r) => {
             const main = r.tt.o - r.sub, w = (v: number) => `${(v / (r.tt.o || 1)) * 100}%`;

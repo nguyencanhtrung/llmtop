@@ -42,9 +42,9 @@ button.record-project-tile { cursor: pointer; }
 .record-row-sort { display: none; }
 
 @media (max-width: 639px) {
-  .record-row-sort { display: flex; min-width: 0; gap: var(--space-1); }
+  .record-row-sort { display: flex; min-width: 0; max-width: 100%; gap: var(--space-1); }
   .record-row-sort .field { min-height: var(--tap-min); min-width: var(--tap-min); }
-  .record-row-sort select { max-width: 100%; }
+  .record-row-sort select.field { flex: 1; min-width: 0; }
   .record-table thead { display: none; }
   .record-table {
     display: block;

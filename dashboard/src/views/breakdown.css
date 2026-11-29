@@ -1,0 +1,23 @@
+.breakdown-note {
+  margin: 0 0 var(--space-3);
+  overflow-wrap: anywhere;
+}
+.breakdown-note p { margin: 0 0 var(--space-1); }
+.breakdown-sessions {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  white-space: normal;
+  text-underline-offset: 0.18em;
+}
+.breakdown-sessions:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+:is(.record-projects, .compare) tr[aria-current="true"] > * { background: var(--sunken); }
+.console-model-meter-row > .breakdown-model-name { overflow: visible; white-space: normal; }
+.breakdown-model-name { min-width: 0; }
+.breakdown-model-name > .console-model-link { display: block; max-width: 100%; }
+.breakdown-model-name > .console-model-link span { overflow-wrap: anywhere; white-space: normal; }
+.donut-model-provider .breakdown-model-name > .console-model-link { display: flex; }
+
+@media (max-width: 639px) {
+  .breakdown-sessions { display: flex; align-items: center; min-height: 44px; }
+}

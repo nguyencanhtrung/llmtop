@@ -1,3 +1,4 @@
+import { RelatedSessions } from "../../sessionScope.tsx";
 import { useDash } from "../../dash.ts";
 import type { Fact } from "../../model.ts";
 import { useStyleColors } from "../../shell/styleColors.ts";
@@ -47,7 +48,7 @@ export function Subagents({ F }: { F: Fact[] }) {
       </dl>
       <div className="console-model-columns console-sub-columns">
         <section className="card console-panel">
-          <header><h2>{t("mainVsSub")}</h2><span className="hint">{t("cost")}</span></header>
+          <header><h2>{t("mainVsSub")}</h2><RelatedSessions F={F} scope="subagent" /><span className="hint">{t("cost")}</span></header>
           <div className="console-model-meter-list">
             {metrics.map(({ label, value, total, fmt, color }) => <div className="console-model-meter-row" key={label}>
               <span>{label}</span>

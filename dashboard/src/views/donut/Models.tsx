@@ -1,3 +1,4 @@
+import { BreakdownSessions } from "../Breakdown.tsx";
 import { useDash } from "../../dash.ts";
 import type { Fact } from "../../model.ts";
 import { useStyleColors } from "../../shell/styleColors.ts";
@@ -27,6 +28,7 @@ export function Models({ F }: { F: Fact[] }) {
     <div className="donut-view donut-model-view">
       <section className="donut-panel">
         <header><h2>{t("whereMoney")}</h2></header>
+        <p className="hint breakdown-note">{t("shareTotalCost")}</p>
         <div className="donut-model-summary">
           <div className="donut-model-ring">
             <Ring segments={segments}><RingValue value={f.usd(all.c)} /><small>{t("cost")}</small></Ring>
@@ -37,7 +39,10 @@ export function Models({ F }: { F: Fact[] }) {
                 <header><h3><ModelDot color={color} />{label}</h3><strong className="num">{f.usd(value)}</strong></header>
                 <ul>{models.map(({ model, cost }) => (
                   <li key={model}>
-                    {modelLink(model)}
+                    <div className="breakdown-model-name">
+                      {modelLink(model)}
+                      <BreakdownSessions model={M.models[model]} provider={M.providers[provider]} />
+                    </div>
                     <span className="num">{f.usd(cost)}</span>
                     <small className="num">{f.pct(all.c ? cost / all.c : 0)}</small>
                   </li>

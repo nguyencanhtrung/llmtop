@@ -1,3 +1,4 @@
+import { RelatedSessions } from "../../sessionScope.tsx";
 import { useDash } from "../../dash.ts";
 import type { Fact } from "../../model.ts";
 import { useStyleColors } from "../../shell/styleColors.ts";
@@ -43,7 +44,7 @@ export function Subagents({ F }: { F: Fact[] }) {
       </dl>
       <div className="donut-model-columns donut-sub-columns">
         <section className="donut-panel">
-          <header><h2>{t("mainVsSub")}</h2><span className="hint">{t("cost")}</span></header>
+          <header><h2>{t("mainVsSub")}</h2><RelatedSessions F={F} scope="subagent" /><span className="hint">{t("cost")}</span></header>
           <div className="donut-thread-cost-summary">
             <span><ModelDot color="--req" />{t("mainThread")} <strong className="num">{f.usd(all.c - subCost)}</strong></span>
             <span><ModelDot color="--cost" />{t("subs")} <strong className="num">{f.usd(subCost)}</strong></span>

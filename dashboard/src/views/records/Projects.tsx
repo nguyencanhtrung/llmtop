@@ -1,4 +1,5 @@
 import { Fragment, useLayoutEffect, useRef, useState } from "react";
+import { BreakdownSessions, ProjectComparison } from "../Breakdown.tsx";
 import { useDash } from "../../dash.ts";
 import { days, type Fact } from "../../model.ts";
 import { useStyleColors } from "../../shell/styleColors.ts";
@@ -50,6 +51,7 @@ export function Projects({ F, variant }: { F: Fact[]; variant: "console" | "donu
     <div className={`${variant}-view`}>
       <section className={`card ${variant}-panel record-projects`}>
         <header><h2>{t("shareBy")}</h2><MetricSeg /></header>
+        <ProjectComparison />
         {items.length ? <ProjectMap items={items} total={total} open={open} variant={variant} /> : <Empty />}
       </section>
       <section className={`card ${variant}-panel record-projects`}>
@@ -71,10 +73,11 @@ export function Projects({ F, variant }: { F: Fact[]; variant: "console" | "donu
             <Fragment key={key}>{sortHead(key, label)}{key === "cost" && variant === "donut" && <th scope="col">{t("share")}</th>}</Fragment>
           ))}<th scope="col">{t("trend")}</th></tr></thead>
           <tbody>{rows.map((r) => (
-            <tr key={r.p}>
+            <tr key={r.p} aria-current={filter.project === r.p || undefined}>
               <th scope="row" className="record-title">
                 <i aria-hidden="true" className="record-project-dot" style={{ background: `var(${colors.projects[r.p] ?? "--proj-other"})` }} />
                 <button type="button" className="rowlink" onClick={() => open(r.p)} title={M.projects[r.p]}>{M.projects[r.p]}</button>
+                <BreakdownSessions project={M.projects[r.p]} />
               </th>
               {cells(r)}
               <td className="record-project-trend" data-label={t("trend")}><Spark values={trends.get(r.p) ?? []} /></td>

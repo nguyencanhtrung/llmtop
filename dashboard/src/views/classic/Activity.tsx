@@ -1,3 +1,4 @@
+import { RelatedSessions } from "../../sessionScope.tsx";
 import { Fragment, useState, type ReactNode } from "react";
 import { useDash } from "../../dash.ts";
 import { type Fact } from "../../model.ts";
@@ -42,7 +43,7 @@ export function Activity({ F, list }: { F: Fact[]; list: string[] }) {
         <ul className="legend"><li><i className="c1" />{t("added")}<b>{f.cmp(w.la)}</b></li><li><i className="c4" />{t("removed")}<b>{f.cmp(w.lr)}</b></li></ul>
         <Columns list={slots} rows={lineRows} groups={[{ n: t("added"), c: "c1" }, { n: t("removed"), c: "c4" }]} metric="out" fmt={(v) => f.cmp(v)} />
       </section>
-      <Rebuilds data={data.rebuild} />
+      <Rebuilds data={data.rebuild} sessionsLink={<RelatedSessions F={F} scope="rebuild" />} />
       <div className="grid half">
       <Tools data={data.tools} />
       <Skills data={data.skills} />
@@ -113,7 +114,7 @@ function Skills({ data }: { data: ActivityVM["skills"] }) {
 
 // Where the prompt cache had to be written again: the four causes with their count, rewritten tokens and extra cost
 // over reading it; beside it, the idle ones by the time since the previous request.
-function Rebuilds({ data }: { data: ActivityVM["rebuild"] }) {
+function Rebuilds({ data, sessionsLink }: { data: ActivityVM["rebuild"]; sessionsLink: ReactNode }) {
   const { t, L, f } = useDash();
   const { r, count, gmax } = data;
   const rows = [["idle", t("rbIdle"), t("rbIdleTip")], ["compaction", t("rbCompaction"), t("rbCompactionTip")], ["other", t("rbOther"), t("rbOtherTip")], ["start", t("rbStart"), t("rbStartTip")]] as const;
@@ -122,7 +123,7 @@ function Rebuilds({ data }: { data: ActivityVM["rebuild"] }) {
     <div className="grid half">
       <section className="card">
         <header>
-          <div className="ttl"><h2>{t("rebuilt")}</h2><Info label={t("howToRead")}>
+          <div className="ttl"><h2>{t("rebuilt")}</h2>{sessionsLink}<Info label={t("howToRead")}>
             <p>{t("rbInfo")}</p>
             <ul>{rows.map(([c, label, def]) => <li key={c}><b>{label}</b>: {def}</li>)}</ul>
           </Info></div>
