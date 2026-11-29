@@ -66,7 +66,7 @@ export function Projects({ F, variant }: { F: Fact[]; variant: "console" | "donu
               onClick={() => sortBy(order.k)}>{order.dir === 1 ? "↑" : "↓"}</button>
           </div>
         </header>
-        {rows.length ? <table className={`${variant}-table record-table`}>
+        {rows.length ? <table className={`${variant}-table record-table compact-metrics`}>
           <thead><tr>{sortHead("project", t("project"))}{columns.map(({ key, label }) => (
             <Fragment key={key}>{sortHead(key, label)}{key === "cost" && variant === "donut" && <th scope="col">{t("share")}</th>}</Fragment>
           ))}<th scope="col">{t("trend")}</th></tr></thead>
