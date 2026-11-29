@@ -283,6 +283,19 @@ export function App({ extra }: { extra?: Extra }) {
   const { Activity, Context, Models, Overview, Projects, Sessions, Subagents } = renderer === "console" ? consoleViews : renderer === "donut" ? donutViews : classicViews;
   const body = ({ overview: () => <Overview F={F} list={list} />, projects: () => <Projects F={projectFacts} />, sessions: () => <Sessions F={F} />, models: () => <Models F={F} />, subagents: () => <Subagents F={F} />, activity: () => <Activity F={F} list={list} />, context: () => <Context F={F} list={list} /> } as Record<string, () => ReactNode>)[view]?.();
 
+  const classicFilters = renderer === "classic" && ev?.filters !== false ? (
+    <div className="filters">
+            <div className="seg" role="group">{([["1", "today"], ["7", "d7"], ["14", "d14"], ["30", "d30"], ["all", "all"]] as const).map(([k, l]) => <button key={k} aria-pressed={url.range === k} onClick={() => set({ range: k, from: "", to: "" })}>{t(l)}</button>)}</div>
+            <DateRange from={filter.from} to={filter.to} min={M.first} max={M.today} onChange={(from, to) => set({ range: "", from, to })}
+              locale={f.locale} weekdays={L.wdShort} label={t("dates")} prevLabel={t("prevMonth")} nextLabel={t("nextMonth")} />
+            {M.providers.length > 1 ? <Select label={t("provider")} value={filter.provider < 0 ? "" : url.provider} onChange={onProviderChange} options={[{ value: "", label: t("allProviders") }, ...M.providers.map((n) => ({ value: n, label: n }))]} /> : null}
+            <Select label={t("project")} value={filter.project < 0 ? "" : url.project} onChange={(v) => set({ project: v })} options={[{ value: "", label: t("allProjects") }, ...opts.projects.map((p) => ({ value: M.projects[p], label: M.projects[p] }))]} />
+            <Select label={t("model")} value={filter.model < 0 ? "" : url.model} onChange={(v) => set({ model: v })} options={[{ value: "", label: t("allModels") }, ...opts.models.map((m) => ({ value: M.models[m], label: M.models[m] }))]} />
+            <Select label={t("effort")} value={filter.effort < 0 ? "" : url.effort} onChange={(v) => set({ effort: v })} options={[{ value: "", label: t("allEfforts") }, ...opts.levels.map((e) => ({ value: M.efforts[e], label: M.efforts[e] }))]} />
+            {filter.provider >= 0 || filter.project >= 0 || filter.model >= 0 || filter.effort >= 0 ? <button className="field clearall" onClick={() => set({ provider: "", project: "", model: "", effort: "" })}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" /></svg>{t("reset")}</button> : null}
+          </div>
+  ) : null;
+
   const navigation = <>
           <div className="navlabel">{t("usage")}</div>
           <nav className="nav swipe" ref={navRef}>{VIEWS.map(nav)}</nav>
@@ -293,7 +306,7 @@ export function App({ extra }: { extra?: Extra }) {
     <DashContext.Provider value={dash}>
       <StyleColorsContext.Provider value={colors}>
       <div className="app" data-renderer={renderer}>
-          <Header brand={brand} navigation={renderer === "classic" ? undefined : <div className="shell-nav swipe">{navigation}</div>} status={scan.busy ? t("scanning") : <>{t("scanned")} {f.scanTime(M.scanned)}{scan.added?.sessions ? <span>{L.scanNew(scan.added.sessions)}</span> : null}</>}
+          <Header brand={brand} navigation={renderer === "classic" ? classicFilters : <div className="shell-nav swipe">{navigation}</div>} status={scan.busy ? t("scanning") : <>{t("scanned")} {f.scanTime(M.scanned)}{scan.added?.sessions ? <span>{L.scanNew(scan.added.sessions)}</span> : null}</>}
             refresh={refreshButton} lang={lang} theme={theme} themeLabel={t("theme")} settingsLabel={t("settings")}
             onLanguage={toggleLanguage} onTheme={toggleTheme} onSettings={showSettings} help={renderer === "donut" ? showHelp : undefined} helpLabel={t("shortcuts")} />
         {renderer === "classic" ? <aside className="side">
@@ -303,17 +316,7 @@ export function App({ extra }: { extra?: Extra }) {
         <main>
           <div className="wrap">
           <h1 className="sr">{ev ? labelOf(ev.label, lang) : t(view as Key)}</h1>
-          {ev?.filters === false ? null : renderer !== "classic" ? <ConsoleFilters variant={renderer} onPalette={showPalette} /> : (
-          <div className="filters">
-            <div className="seg" role="group">{([["1", "today"], ["7", "d7"], ["14", "d14"], ["30", "d30"], ["all", "all"]] as const).map(([k, l]) => <button key={k} aria-pressed={url.range === k} onClick={() => set({ range: k, from: "", to: "" })}>{t(l)}</button>)}</div>
-            <DateRange from={filter.from} to={filter.to} min={M.first} max={M.today} onChange={(from, to) => set({ range: "", from, to })}
-              locale={f.locale} weekdays={L.wdShort} label={t("dates")} prevLabel={t("prevMonth")} nextLabel={t("nextMonth")} />
-            {M.providers.length > 1 ? <Select label={t("provider")} value={filter.provider < 0 ? "" : url.provider} onChange={onProviderChange} options={[{ value: "", label: t("allProviders") }, ...M.providers.map((n) => ({ value: n, label: n }))]} /> : null}
-            <Select label={t("project")} value={filter.project < 0 ? "" : url.project} onChange={(v) => set({ project: v })} options={[{ value: "", label: t("allProjects") }, ...opts.projects.map((p) => ({ value: M.projects[p], label: M.projects[p] }))]} />
-            <Select label={t("model")} value={filter.model < 0 ? "" : url.model} onChange={(v) => set({ model: v })} options={[{ value: "", label: t("allModels") }, ...opts.models.map((m) => ({ value: M.models[m], label: M.models[m] }))]} />
-            <Select label={t("effort")} value={filter.effort < 0 ? "" : url.effort} onChange={(v) => set({ effort: v })} options={[{ value: "", label: t("allEfforts") }, ...opts.levels.map((e) => ({ value: M.efforts[e], label: M.efforts[e] }))]} />
-            {filter.provider >= 0 || filter.project >= 0 || filter.model >= 0 || filter.effort >= 0 ? <button className="field clearall" onClick={() => set({ provider: "", project: "", model: "", effort: "" })}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" /></svg>{t("reset")}</button> : null}
-          </div>)}
+          {renderer !== "classic" && ev?.filters !== false ? <ConsoleFilters variant={renderer} onPalette={showPalette} /> : null}
           {scan.error ? <ScanError error={scan.error} retry={refresh} busy={scan.busy} /> : null}
           {ev ? ev.render() : !payload?.transcripts ? <NoProviders refresh={refresh} busy={scan.busy} /> :
             renderer !== "classic" && !(view === "sessions" && url.q.trim()) && !(view === "projects" ? projectFacts : F).length ? <EmptyRange dropKey={dropKey} /> : body}

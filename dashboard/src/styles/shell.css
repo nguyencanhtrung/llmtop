@@ -25,6 +25,10 @@
   margin: 0;
 
 }
+.shell-header > .filters { flex: 1; min-width: 0; margin: 0; }
+@media (max-width: 639px) {
+  .shell-header > .filters { flex-basis: 100%; order: 1; }
+}
 .shell-header .brand { display: none; }
 @media (max-width: 880px) { .shell-header { padding: var(--space-3) var(--space-4); } }
 .shell-status, .shell-actions { display: flex; align-items: center; gap: var(--space-2); }
