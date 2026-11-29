@@ -15,10 +15,10 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/overview-dark.png">
-  <img src="docs/assets/overview-light.png" alt="Màn tổng quan llmtop với số token, chi phí, số phiên và chỉ số cache theo provider" width="900">
+  <img src="docs/assets/overview-light.png" alt="Tổng quan Console với token đầu ra, chi phí, số phiên, cache tiết kiệm và hoạt động theo ngày" width="900">
 </picture>
 
-<sub>Dữ liệu minh họa do <code>make demo</code> tạo.</sub>
+<sub>Giao diện Console mặc định với 14 ngày dữ liệu giả lập của Claude Code, Codex và Antigravity.</sub>
 
 </div>
 
@@ -39,9 +39,11 @@ Mở <http://localhost:4310>. Để chạy trong terminal, dùng `llmtop serve` 
 
 ## Dashboard
 
-Trong **Cài đặt**, chọn **Console** (mặc định), **Donut** hoặc **Cổ điển**. Cùng khoảng ngày và bộ lọc sẽ cho cùng số liệu ở cả ba kiểu. Console dùng thanh sọc, Donut dùng biểu đồ vòng và thanh đặc, còn Cổ điển giữ bố cục thanh bên. Đổi ngôn ngữ (VI/EN) và chủ đề ngay trên thanh tiêu đề. Trình duyệt lưu các lựa chọn này và danh sách provider bạn muốn hiển thị.
+Dashboard mở ở kiểu **Console** khi bạn truy cập lần đầu. Bạn có thể chuyển sang **Donut** hoặc **Cổ điển** trong **Cài đặt**. Cùng khoảng ngày và bộ lọc sẽ cho cùng số liệu ở cả ba kiểu. Console dùng thanh sọc, Donut dùng biểu đồ vòng và thanh đặc, còn Cổ điển giữ bố cục thanh bên. Đổi ngôn ngữ (VI/EN) và chủ đề ngay trên thanh tiêu đề. Trình duyệt lưu các lựa chọn này và danh sách provider bạn muốn hiển thị.
 
 Khoảng mặc định là **14 ngày**. Bạn có thể chọn hôm nay, 7, 14, 30 ngày, toàn bộ hoặc một khoảng tùy chỉnh. Lọc theo provider, dự án, model và effort. Trên điện thoại, mở **Bộ lọc**, chỉnh các lựa chọn rồi áp dụng. Đường dẫn lưu tab và bộ lọc đang dùng.
+
+Để thử dashboard bằng dữ liệu giả lập từ mã nguồn, chạy `make demo` rồi mở <http://localhost:4311>.
 
 Nhấn **⌘K** hoặc **Ctrl+K** để tìm phiên, áp dụng bộ lọc như `model:opus` hoặc chạy lệnh. Trên máy tính, nhấn **1–7** để chuyển tab, **/** để tìm và **?** hoặc **F1** để xem phím tắt.
 
@@ -53,13 +55,13 @@ Nhấn **⌘K** hoặc **Ctrl+K** để tìm phiên, áp dụng bộ lọc như 
 - **Context và Phiên.** So sánh chi phí context trước và sau khi nén, thử các ngưỡng nén, tìm kiếm và sắp xếp phiên.
 
 <details>
-<summary><strong>Ảnh minh họa sáng và tối</strong></summary>
+<summary><strong>Ảnh giao diện Console sáng và tối</strong></summary>
 
 | Tab | Sáng | Tối |
 | --- | --- | --- |
 | Tổng quan | [Ảnh](docs/assets/overview-light.png) | [Ảnh](docs/assets/overview-dark.png) |
 | Subagent | [Ảnh](docs/assets/models-light.png) | [Ảnh](docs/assets/models-dark.png) |
-| Dự án | [Ảnh](docs/assets/treemap-light.png) | [Ảnh](docs/assets/treemap-dark.png) |
+| Dự án theo tỷ trọng chi phí | [Ảnh](docs/assets/treemap-light.png) | [Ảnh](docs/assets/treemap-dark.png) |
 | Hoạt động | [Ảnh](docs/assets/cache-light.png) | [Ảnh](docs/assets/cache-dark.png) |
 | Context | [Ảnh](docs/assets/context-light.png) | [Ảnh](docs/assets/context-dark.png) |
 | Phiên | [Ảnh](docs/assets/sessions-light.png) | [Ảnh](docs/assets/sessions-dark.png) |

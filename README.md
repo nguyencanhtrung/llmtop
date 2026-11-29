@@ -15,10 +15,10 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/nguyencanhtrung/llmtop/main/docs/assets/overview-dark.png">
-  <img src="https://raw.githubusercontent.com/nguyencanhtrung/llmtop/main/docs/assets/overview-light.png" alt="llmtop overview dashboard showing multi-provider tokens, cost, sessions and cache metrics" width="900">
+  <img src="https://raw.githubusercontent.com/nguyencanhtrung/llmtop/main/docs/assets/overview-light.png" alt="Console overview with output tokens, cost, sessions, cache savings and daily activity" width="900">
 </picture>
 
-<sub>Synthetic multi-provider demo data served by <code>make demo</code>.</sub>
+<sub>Console, the default dashboard style, showing 14 days of synthetic Claude Code, Codex and Antigravity activity.</sub>
 
 </div>
 
@@ -37,9 +37,11 @@ Or run in the foreground with `llmtop serve`, or without installing via `npx llm
 
 ## Dashboard
 
-Choose **Console** (default), **Donut**, or **Classic** in Settings. All three styles show the same figures for a given date range and filters. Console uses striped meters, Donut uses rings and solid bars, and Classic keeps the sidebar layout. Change language (VI/EN) and theme in the header. The browser remembers these settings, including which providers you show.
+The dashboard opens in **Console** on a fresh browser profile. Switch to **Donut** or **Classic** in Settings. All three styles show the same figures for a given date range and filters. Console uses striped meters, Donut uses rings and solid bars, and Classic keeps the sidebar layout. Change language (VI/EN) and theme in the header. The browser remembers these settings, including which providers you show.
 
 The default range is **14 days**. Use the date picker for today, 7, 14 or 30 days, all time, or a custom range. Filter by provider, project, model and effort. On mobile, open Filters to edit your selection and apply it. A link keeps the current view and filters.
+
+To try the dashboard from a checkout with generated data, run `make demo` and open <http://localhost:4311>.
 
 Press **⌘K** or **Ctrl+K** to find sessions, apply filters such as `model:opus`, or run a command. On desktop, press **1–7** to switch tabs, **/** to search, and **?** or **F1** for shortcut help.
 
@@ -51,7 +53,7 @@ Press **⌘K** or **Ctrl+K** to find sessions, apply filters such as `model:opus
 - **Context & Sessions:** Pre/post-compaction context cost, counterfactual compaction replay, and sortable bilingual (EN/VI) session explorer.
 
 <details>
-<summary><strong>More screenshots (light &amp; dark)</strong></summary>
+<summary><strong>Console screenshots (light &amp; dark)</strong></summary>
 
 <p align="center">
   <picture>
@@ -66,7 +68,7 @@ Press **⌘K** or **Ctrl+K** to find sessions, apply filters such as `model:opus
     <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/nguyencanhtrung/llmtop/main/docs/assets/treemap-dark.png">
     <img src="https://raw.githubusercontent.com/nguyencanhtrung/llmtop/main/docs/assets/treemap-light.png" alt="Repository cost share treemap" width="880">
   </picture>
-  <br><sub>Repository cost share treemap.</sub>
+  <br><sub>Project cost share. Each rectangle is sized by its share of the selected range’s total cost.</sub>
 </p>
 
 <p align="center">
