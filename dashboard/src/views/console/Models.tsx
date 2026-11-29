@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { useDash } from "../../dash.ts";
 import type { Behavior, Fact } from "../../model.ts";
 import { useStyleColors } from "../../shell/styleColors.ts";
@@ -13,7 +14,6 @@ export function Models({ F }: { F: Fact[] }) {
   const { models: colors } = useStyleColors();
   const data = buildModelsVM(M, F);
   const { all, providerCosts, per } = data;
-  const kinds = useCostKinds();
   const max = Math.max(0, ...providerCosts.flatMap(({ models }) => models.map(({ cost }) => cost)));
   const modelLink = (m: number) => <button type="button" className="console-model-link" title={M.models[m]}
     onClick={() => set({ view: "overview", model: M.models[m] })}><ModelDot color={colors[m]} /><span>{M.models[m]}</span></button>;
@@ -40,43 +40,7 @@ export function Models({ F }: { F: Fact[] }) {
             </div>
           ))}
         </div>
-        {per.length > 0 && <Disclosure label={t("figures")}>
-          <table className="console-model-table">
-            <thead><tr>
-              {[t("model"), t("requests"), t("input"), t("out"), t("thinking"), t("cacheRead"), t("cacheWrite"), t("cost")].map((s) => <th key={s} scope="col">{s}</th>)}
-            </tr></thead>
-            <tbody>{per.map(({ m, tt }) => (
-              <tr key={m}>
-                <th scope="row">{modelLink(m)}</th>
-                <td className="num" data-label={t("requests")}>{f.int(tt.q)}</td>
-                <td className="num" data-label={t("input")}>{f.cmp(tt.i)}</td>
-                <td className="num" data-label={t("out")}>{f.cmp(tt.o)}</td>
-                <td className="num" data-label={t("thinking")}>{f.pct(tt.th / (tt.o || 1))}</td>
-                <td className="num" data-label={t("cacheRead")}>{f.cmp(tt.cr)}</td>
-                <td className="num" data-label={t("cacheWrite")}>{f.cmp(tt.cw)}</td>
-                <td className="num" data-label={t("cost")}>{f.usd(tt.c)}</td>
-              </tr>
-            ))}</tbody>
-          </table>
-          <table className="console-model-table">
-            <thead><tr>
-              {[t("model"), t("perM"), t("cache"), t("ctxPerReq"), t("costKinds")].map((s) => <th key={s} scope="col">{s}</th>)}
-            </tr></thead>
-            <tbody>{per.map(({ n, m, tt, parts }) => {
-              const tokens = tt.i + tt.cr + tt.cw + tt.o;
-              const sum = parts.reduce((a, b) => a + b, 0);
-              return <tr key={m}>
-                <th scope="row">{modelLink(m)}</th>
-                <td className="num" data-label={t("perM")}>{tokens ? f.usd((tt.c / tokens) * 1e6) : "—"}</td>
-                <td className="num" data-label={t("cache")}>{tt.q ? f.pct(tt.hit) : "—"}</td>
-                <td className="num" data-label={t("ctxPerReq")}>{tt.q ? f.cmp(tt.ctx) : "—"}</td>
-                <td data-label={t("costKinds")}>{sum ? <ModelBands label={`${n} · ${f.usd(tt.c)}`} bands={parts.map((part, i) => ({
-                  share: part / sum, color: partColors[i], label: kinds[i].n, value: `${f.usd(part)} · ${f.pct(part / sum)}`,
-                }))} /> : "—"}</td>
-              </tr>;
-            })}</tbody>
-          </table>
-        </Disclosure>}
+        <ModelFigures rows={per} modelLink={modelLink} />
       </section>
       <Behaviors rows={data.behaviors} />
       <Efforts data={data.efforts} />
@@ -84,7 +48,52 @@ export function Models({ F }: { F: Fact[] }) {
   );
 }
 
-function Behaviors({ rows }: { rows: Behavior[] }) {
+export function ModelFigures({ rows, modelLink }: { rows: ModelsVM["per"]; modelLink: (m: number) => ReactNode }) {
+  const { t, f } = useDash();
+  const kinds = useCostKinds();
+  if (!rows.length) return null;
+  return (
+    <Disclosure label={t("figures")}>
+      <table className="console-model-table">
+        <thead><tr>
+          {[t("model"), t("requests"), t("input"), t("out"), t("thinking"), t("cacheRead"), t("cacheWrite"), t("cost")].map((s) => <th key={s} scope="col">{s}</th>)}
+        </tr></thead>
+        <tbody>{rows.map(({ m, tt }) => (
+          <tr key={m}>
+            <th scope="row">{modelLink(m)}</th>
+            <td className="num" data-label={t("requests")}>{f.int(tt.q)}</td>
+            <td className="num" data-label={t("input")}>{f.cmp(tt.i)}</td>
+            <td className="num" data-label={t("out")}>{f.cmp(tt.o)}</td>
+            <td className="num" data-label={t("thinking")}>{f.pct(tt.th / (tt.o || 1))}</td>
+            <td className="num" data-label={t("cacheRead")}>{f.cmp(tt.cr)}</td>
+            <td className="num" data-label={t("cacheWrite")}>{f.cmp(tt.cw)}</td>
+            <td className="num" data-label={t("cost")}>{f.usd(tt.c)}</td>
+          </tr>
+        ))}</tbody>
+      </table>
+      <table className="console-model-table">
+        <thead><tr>
+          {[t("model"), t("perM"), t("cache"), t("ctxPerReq"), t("costKinds")].map((s) => <th key={s} scope="col">{s}</th>)}
+        </tr></thead>
+        <tbody>{rows.map(({ n, m, tt, parts }) => {
+          const tokens = tt.i + tt.cr + tt.cw + tt.o;
+          const sum = parts.reduce((a, b) => a + b, 0);
+          return <tr key={m}>
+            <th scope="row">{modelLink(m)}</th>
+            <td className="num" data-label={t("perM")}>{tokens ? f.usd((tt.c / tokens) * 1e6) : "—"}</td>
+            <td className="num" data-label={t("cache")}>{tt.q ? f.pct(tt.hit) : "—"}</td>
+            <td className="num" data-label={t("ctxPerReq")}>{tt.q ? f.cmp(tt.ctx) : "—"}</td>
+            <td data-label={t("costKinds")}>{sum ? <ModelBands label={`${n} · ${f.usd(tt.c)}`} bands={parts.map((part, i) => ({
+              share: part / sum, color: partColors[i], label: kinds[i].n, value: `${f.usd(part)} · ${f.pct(part / sum)}`,
+            }))} /> : "—"}</td>
+          </tr>;
+        })}</tbody>
+      </table>
+    </Disclosure>
+  );
+}
+
+export function Behaviors({ rows, panelClass = "console-panel" }: { rows: Behavior[]; panelClass?: string }) {
   const { M, t, L, f } = useDash();
   const { models: colors } = useStyleColors();
   if (!rows.length) return null;
@@ -97,7 +106,7 @@ function Behaviors({ rows }: { rows: Behavior[] }) {
     { label: t("bSpeed"), val: (b: Behavior) => b.tps, fmt: (v: number) => `${f.int(v)} ${t("tps")}`, base: (b: Behavior) => [t("oneModel"), f.int(b.timed)], why: (b: Behavior) => L.fewAlone(b.timed) },
   ];
   return (
-    <section className="console-panel">
+    <section className={panelClass}>
       <header><h2>{t("behave")}</h2><span className="hint">{t("onAverage")}</span></header>
       <table className="console-model-table">
         <thead><tr><th scope="col">{t("model")}</th>{fields.map((field) => <th key={field.label} scope="col">{field.label}</th>)}</tr></thead>
@@ -120,7 +129,7 @@ function Behaviors({ rows }: { rows: Behavior[] }) {
   );
 }
 
-function Efforts({ data }: { data: ModelsVM["efforts"] }) {
+export function Efforts({ data, panelClass = "console-panel" }: { data: ModelsVM["efforts"]; panelClass?: string }) {
   const { M, t, L, f } = useDash();
   const { models: colors } = useStyleColors();
   const { lv, q, o, th, c, sq, so, sth, sc, k, ss, sw, n, sn, price, allC } = data;
@@ -134,7 +143,7 @@ function Efforts({ data }: { data: ModelsVM["efforts"] }) {
   ];
   return (
     <div className="console-model-columns">
-      <section className="console-panel">
+      <section className={panelClass}>
         <header><h2>{t("effShare")}</h2><span className="hint">{f.int(sw.length)} / {f.int(ss.length)} {t("switches")}</span></header>
         {lv.length > 1 && <p>{(sc[k] >= sq[k] ? L.leadMore : L.leadLess)(M.efforts[lv[k]], f.pct(sq[k]), f.pct(sc[k]))}</p>}
         <ul className="console-model-legend">{lv.map((e) => <li key={e}><ModelDot color={effortColor(e)} />{M.efforts[e]}</li>)}</ul>
@@ -149,7 +158,7 @@ function Efforts({ data }: { data: ModelsVM["efforts"] }) {
           ))}
         </div>
       </section>
-      <section className="console-panel">
+      <section className={panelClass}>
         <header><h2>{t("price")}</h2><Info label={t("howToRead")}><p>{t("priceInfo")}</p></Info></header>
         <table className="console-model-table">
           <thead><tr><th scope="col">{t("model")}</th>{lv.map((e) => <th scope="col" key={e}><ModelDot color={effortColor(e)} />{M.efforts[e]}</th>)}</tr></thead>

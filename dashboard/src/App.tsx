@@ -17,21 +17,30 @@ import { readHiddenProviders, readStyle, visibleModel, visibleOptions, type Styl
 import { buildColorVM } from "./vm/colors.ts";
 import { Activity as ClassicActivity } from "./views/classic/Activity.tsx";
 import { Activity as ConsoleActivity } from "./views/console/Activity.tsx";
+import { Activity as DonutActivity } from "./views/donut/Activity.tsx";
 import { Context as ClassicContext } from "./views/classic/Context.tsx";
 import { Context as ConsoleContext } from "./views/console/Context.tsx";
+import { Context as DonutContext } from "./views/donut/Context.tsx";
 import { Models as ClassicModels } from "./views/classic/Models.tsx";
 import { Models as ConsoleModels } from "./views/console/Models.tsx";
+import { Models as DonutModels } from "./views/donut/Models.tsx";
 import { Overview as ClassicOverview } from "./views/classic/Overview.tsx";
 import { Overview as ConsoleOverview } from "./views/console/Overview.tsx";
+import { Overview as DonutOverview } from "./views/donut/Overview.tsx";
 import { Projects as ClassicProjects } from "./views/classic/Projects.tsx";
 import { Projects as ConsoleProjects } from "./views/console/Projects.tsx";
+import { Projects as DonutProjects } from "./views/donut/Projects.tsx";
 import { Sessions as ClassicSessions } from "./views/classic/Sessions.tsx";
 import { Sessions as ConsoleSessions } from "./views/console/Sessions.tsx";
+import { Sessions as DonutSessions } from "./views/donut/Sessions.tsx";
 import { Subagents as ClassicSubagents } from "./views/classic/Subagents.tsx";
 import { Subagents as ConsoleSubagents } from "./views/console/Subagents.tsx";
+import { Subagents as DonutSubagents } from "./views/donut/Subagents.tsx";
 
 const classicViews = { Activity: ClassicActivity, Context: ClassicContext, Models: ClassicModels, Overview: ClassicOverview, Projects: ClassicProjects, Sessions: ClassicSessions, Subagents: ClassicSubagents };
 const consoleViews = { Activity: ConsoleActivity, Context: ConsoleContext, Models: ConsoleModels, Overview: ConsoleOverview, Projects: ConsoleProjects, Sessions: ConsoleSessions, Subagents: ConsoleSubagents };
+
+const donutViews = { Activity: DonutActivity, Context: DonutContext, Models: DonutModels, Overview: DonutOverview, Projects: DonutProjects, Sessions: DonutSessions, Subagents: DonutSubagents };
 
 // Language and theme belong to this browser, not to a link; storage may be refused, and the page works without it.
 const store = {
@@ -168,7 +177,7 @@ export function App({ extra }: { extra?: Extra }) {
 
   const navRef = useRef<HTMLElement>(null);
   useEffect(() => {
-    if (style === "console" && matchMedia("(max-width: 639px)").matches) {
+    if (style !== "classic" && matchMedia("(max-width: 639px)").matches) {
       navRef.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ inline: "nearest", block: "nearest" });
     }
   }, [style, url.view, M]);
@@ -229,8 +238,8 @@ export function App({ extra }: { extra?: Extra }) {
   const list = days(filter.from, filter.to), F = slice(M, filter);
   const ev = extra?.views.find((v) => v.id === view);
   const nav = (k: View) => <button key={k} onClick={() => set({ view: k })} aria-current={view === k ? "page" : undefined}><Icon name={k} />{t(k as Key)}</button>;
-  const renderer = style === "console" ? "console" : "classic";
-  const { Activity, Context, Models, Overview, Projects, Sessions, Subagents } = renderer === "console" ? consoleViews : classicViews;
+  const renderer = style;
+  const { Activity, Context, Models, Overview, Projects, Sessions, Subagents } = renderer === "console" ? consoleViews : renderer === "donut" ? donutViews : classicViews;
   const body = ({ overview: () => <Overview F={F} list={list} />, projects: () => <Projects F={slice(M, { ...filter, project: -1 })} />, sessions: () => <Sessions F={F} />, models: () => <Models F={F} />, subagents: () => <Subagents F={F} />, activity: () => <Activity F={F} list={list} />, context: () => <Context F={F} list={list} /> } as Record<string, () => ReactNode>)[view]?.();
 
   return (
@@ -249,7 +258,7 @@ export function App({ extra }: { extra?: Extra }) {
         <main>
           <div className="wrap">
           <h1 className="sr">{ev ? labelOf(ev.label, lang) : t(view as Key)}</h1>
-          {ev?.filters === false ? null : renderer === "console" ? <ConsoleFilters /> : (
+          {ev?.filters === false ? null : renderer !== "classic" ? <ConsoleFilters variant={renderer} /> : (
           <div className="filters">
             <div className="seg" role="group">{([["1", "today"], ["7", "d7"], ["14", "d14"], ["30", "d30"], ["all", "all"]] as const).map(([k, l]) => <button key={k} aria-pressed={url.range === k} onClick={() => set({ range: k, from: "", to: "" })}>{t(l)}</button>)}</div>
             <DateRange from={filter.from} to={filter.to} min={M.first} max={M.today} onChange={(from, to) => set({ range: "", from, to })}

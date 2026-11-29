@@ -1,0 +1,171 @@
+:where([data-style="donut"]) :where(.dac-view, #tip) .dac-work { --dac-color: var(--work); }
+:where([data-style="donut"]) :where(.dac-view, #tip) .dac-cost { --dac-color: var(--cost); }
+:where([data-style="donut"]) :where(.dac-view, #tip) .dac-req { --dac-color: var(--req); }
+:where([data-style="donut"]) :where(.dac-view, #tip) .dac-bad { --dac-color: var(--bad); }
+
+[data-style="donut"] .dac-view .dac-idle { --dac-color: var(--req-weak); }
+[data-style="donut"] .dac-view .dac-kept { --dac-color: var(--work-strong); }
+[data-style="donut"] .dac-view .dac-room { --dac-color: var(--work-weak); }
+
+[data-style="donut"] .dac-view :is(.legend, .meter, .dot, .dac-time-legend) i,
+[data-style="donut"] .dac-view .dot:is(.dac-work, .dac-cost, .dac-req),
+[data-style="donut"] #tip :is(.dac-work, .dac-cost, .dac-req, .dac-bad) {
+  background-color: var(--dac-color);
+}
+.dac-view .plot polyline { stroke: var(--dac-color); }
+.dac-view .plot :is(.bands > i, .bars > i), .dac-inline-bar > i {
+  background: var(--dac-color);
+}
+.dac-view .plot .bars > i, .dac-inline-bar > i, .dac-view .gauge .track i { border-radius: var(--bar-radius); }
+.dac-inline-bar {
+  display: flex;
+  align-items: stretch;
+  height: var(--bar-height);
+  background: var(--track);
+  border-radius: var(--bar-radius);
+  overflow: hidden;
+}
+.dac-inline-bar > i { display: block; min-width: 0; }
+.dac-view .dac-window .track {
+  gap: 0;
+  height: var(--space-10);
+  overflow: hidden;
+  border-radius: var(--radius-md);
+}
+.dac-view .dac-window .track > i { background: var(--dac-color); border-radius: 0; }
+.dac-view .rank :is(.b, .t) { height: var(--bar-height); border-radius: var(--bar-radius); }
+.dac-view .rank .t { background: var(--track); }
+.dac-view .rank .b { background: var(--work); }
+.dac-view .rank .b.dac-bad, .dac-view .rank.tools .b > i { background: var(--bad); }
+.dac-view :is(.err, .worse) { color: var(--bad); }
+.dac-view .better { color: var(--good); }
+.dac-view .dac-status-legend, .dac-view .dac-heat-legend { margin: var(--space-3) 0; }
+.dac-view .dac-heat { grid-template-columns: var(--space-8) repeat(24, minmax(0, 1fr)); }
+.dac-view .dac-heat-cell { aspect-ratio: 1; width: 100%; border-radius: var(--heat-radius); }
+.dac-view .dac-heat-cell:is(:hover, :focus-visible) { outline: 1px solid var(--ink); }
+.dac-view .dac-heat-0 { background: var(--heat-0); }
+.dac-view .dac-heat-1 { background: var(--heat-1); }
+.dac-view .dac-heat-2 { background: var(--heat-2); }
+.dac-view .dac-heat-3 { background: var(--heat-3); }
+.dac-view .dac-heat-4 { background: var(--heat-4); }
+
+.dac-view .dac-table-wrap { min-width: 0; }
+.dac-view .dac-table { width: 100%; table-layout: fixed; }
+.dac-view .dac-table :is(th, td) { white-space: normal; overflow-wrap: anywhere; }
+.dac-view .dac-table tbody th:not(.lbl) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dac-view .dac-table .dac-bar-cell { width: 20%; }
+.dac-reading-graph {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-3);
+  margin-block: var(--space-4);
+}
+.dac-reading-row {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.dac-reading-row .num { text-align: inherit; }
+.dac-reading-bars {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: end;
+  gap: var(--space-1);
+  height: calc(var(--space-10) * 4);
+}
+.dac-reading-bars > i {
+  height: var(--share);
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  background: var(--dac-color);
+}
+.dac-reading-row small { color: var(--muted); }
+.dac-reading-total {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) 0;
+}
+.dac-view .dac-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.dac-view .dac-time-grid { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+.dac-time-ring {
+  position: relative;
+  display: grid;
+  place-items: center;
+  isolation: isolate;
+  width: min(100%, calc(var(--space-10) * 5));
+  aspect-ratio: 1;
+  margin: var(--space-4) auto;
+  border-radius: 50%;
+  background: conic-gradient(var(--work) 0 var(--model-stop), var(--cost) var(--model-stop) var(--tool-stop), var(--req-weak) var(--tool-stop) 100%);
+}
+.dac-time-ring::before {
+  position: absolute;
+  inset: 16%;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--panel);
+  content: "";
+}
+.dac-time-ring div { display: grid; justify-items: center; max-width: 60%; text-align: center; font-size: var(--fs-xs); }
+.dac-time-ring strong { font-size: var(--fs-xl); white-space: nowrap; }
+.dac-time-legend {
+  display: grid;
+  gap: var(--space-2);
+  list-style: none;
+  padding: 0;
+  margin: var(--space-4) 0;
+}
+.dac-time-legend li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--space-2);
+}
+.dac-time-legend i { width: var(--space-2); height: var(--space-2); border-radius: var(--radius-sm); }
+@media (max-width: 639px) {
+  .dac-view .dac-grid { grid-template-columns: minmax(0, 1fr); }
+  .dac-view .dac-table, .dac-view .dac-table :is(tbody, tr, th, td) { display: block; }
+  .dac-view .dac-table thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .dac-view .dac-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2);
+    padding: var(--space-3) 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .dac-view .dac-table :is(td, th) { border: 0; text-align: left; padding: 0; }
+  .dac-view .dac-table tbody th { grid-column: 1 / -1; }
+  .dac-view .dac-table td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--muted);
+    font: var(--fs-xs)/var(--lh-body) var(--font-sans);
+  }
+  .dac-view .dac-table .dac-bar-cell { display: none; }
+  .dac-reading-graph { grid-auto-flow: row; }
+  .dac-reading-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2);
+    text-align: left;
+    padding-block: var(--space-2);
+    border-bottom: 1px solid var(--line);
+  }
+  .dac-reading-row > :is(b, :last-child) { grid-column: 1 / -1; }
+  .dac-reading-bars {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: repeat(2, var(--bar-height));
+    height: auto;
+  }
+  .dac-reading-bars > i { width: var(--share); height: 100%; border-radius: var(--bar-radius); }
+  .dac-view .rank { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
+  .dac-view .rank .val { white-space: normal; }
+  .dac-view .rank .val small { display: block; margin-left: 0; }
+}

@@ -1,0 +1,171 @@
+.donut-model-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 3fr);
+  gap: var(--space-6);
+  align-items: center;
+}
+.donut-model-ring {
+  width: min(100%, calc(var(--space-10) * 5));
+  min-width: 0;
+  margin-inline: auto;
+}
+.donut-model-ring strong {
+  display: block;
+  font-size: var(--fs-xl);
+  color: var(--ink);
+}
+.donut-model-ring small { color: var(--muted); }
+.donut-model-providers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--space-10) * 4)), 1fr));
+  gap: var(--space-3);
+  min-width: 0;
+}
+.donut-model-provider {
+  min-width: 0;
+  border-radius: var(--radius-md);
+  background: var(--sunken);
+  padding: var(--space-3);
+}
+.donut-model-provider header, .donut-model-provider li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2);
+}
+.donut-model-provider li { grid-template-columns: minmax(0, 1fr) auto auto; }
+.donut-model-provider header {
+  padding-bottom: var(--space-2);
+  margin-bottom: var(--space-2);
+  border-bottom: 1px solid var(--line);
+}
+.donut-model-provider h3 {
+  margin: 0;
+  font: var(--fw-semibold) var(--fs-md) / var(--lh-body) var(--font-heading);
+  overflow-wrap: anywhere;
+}
+.donut-model-provider ul, .donut-sub-routes, .donut-sub-effort-summary ul {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.donut-model-provider .console-model-link {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.donut-model-provider .console-model-link > i { flex: none; }
+.donut-model-provider .console-model-link > span { overflow: hidden; text-overflow: ellipsis; }
+.donut-model-provider li > small { color: var(--muted); }
+
+.donut-model-view .console-model-table thead th {
+  font-family: var(--font-sans);
+  text-align: start;
+}
+.donut-model-view .console-model-table :is(th, td) { padding: var(--space-2); }
+.donut-model-view .console-model-table tbody tr:nth-child(odd) { background: var(--sunken); }
+.donut-model-view .console-model-bands { gap: var(--space-1); }
+.donut-model-view .disclosure { margin-top: var(--space-4); }
+
+.donut-model-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+.donut-sub-columns { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+.donut-model-meter-list { display: grid; gap: var(--space-2); }
+.donut-model-meter-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, max-content);
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--fs-sm);
+}
+.donut-model-meter-row > :first-child, .donut-sub-routes span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.donut-sub-kpis {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  margin: 0;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+.donut-sub-kpis > div {
+  min-width: 0;
+  border-inline-end: 1px solid var(--line);
+  padding: var(--space-4);
+}
+.donut-sub-kpis > div:last-child { border-inline-end: 0; }
+.donut-sub-kpis :is(dt, small) { color: var(--muted); font-size: var(--fs-sm); }
+.donut-sub-kpis dd {
+  margin: 0;
+  color: var(--ink);
+  font-size: var(--fs-kpi);
+  font-weight: var(--fw-heavy);
+  text-align: start;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.donut-sub-kpis .donut-sub-cost { color: var(--ink); }
+.donut-thread-cost-summary {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  font-size: var(--fs-sm);
+}
+.donut-thread-meter { margin-block: var(--space-2) var(--space-4); }
+.donut-thread-meter .console-model-bands { min-height: var(--space-6); border-radius: var(--radius-pill); }
+.donut-thread-meter .bar-fill { border-radius: var(--radius-pill); }
+.donut-sub-effort-summary ul { margin-top: var(--space-2); }
+.donut-sub-effort-summary li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-sm);
+}
+.donut-sub-routes li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2);
+  padding-block: var(--space-2);
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-sm);
+}
+.donut-sub-routes strong {
+  background: var(--sunken);
+  border-radius: var(--radius-pill);
+  padding: var(--space-1) var(--space-2);
+}
+
+@media (max-width: 880px) {
+  .donut-model-columns { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 639px) {
+  .donut-model-summary { grid-template-columns: minmax(0, 1fr); }
+  .donut-model-providers { grid-template-columns: minmax(0, 1fr); }
+  .donut-model-view .console-model-table tbody tr {
+    background: var(--sunken);
+    border-radius: var(--radius-md);
+    border: 0;
+    margin-bottom: var(--space-2);
+    padding: var(--space-2);
+  }
+  .donut-model-view .console-model-table :is(th, td) { padding: var(--space-1) var(--space-2); }
+  .donut-model-view button { min-width: var(--tap-min); min-height: var(--tap-min); }
+  .donut-sub-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .donut-sub-kpis > div { border-block-end: 1px solid var(--line); }
+  .donut-sub-kpis > div:first-child { grid-column: 1 / -1; }
+}
