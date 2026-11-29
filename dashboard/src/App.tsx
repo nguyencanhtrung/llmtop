@@ -283,19 +283,23 @@ export function App({ extra }: { extra?: Extra }) {
   const { Activity, Context, Models, Overview, Projects, Sessions, Subagents } = renderer === "console" ? consoleViews : renderer === "donut" ? donutViews : classicViews;
   const body = ({ overview: () => <Overview F={F} list={list} />, projects: () => <Projects F={projectFacts} />, sessions: () => <Sessions F={F} />, models: () => <Models F={F} />, subagents: () => <Subagents F={F} />, activity: () => <Activity F={F} list={list} />, context: () => <Context F={F} list={list} /> } as Record<string, () => ReactNode>)[view]?.();
 
+  const navigation = <>
+          <div className="navlabel">{t("usage")}</div>
+          <nav className="nav swipe" ref={navRef}>{VIEWS.map(nav)}</nav>
+          {extra ? <><div className="navlabel">{labelOf(extra.label, lang)}</div><nav className="nav quiet">{extra.views.map((v) => <button key={v.id} onClick={() => set({ view: v.id })} aria-current={view === v.id ? "page" : undefined}><Icon markup={v.icon} />{labelOf(v.label, lang)}</button>)}</nav></> : null}
+  </>;
+
   return (
     <DashContext.Provider value={dash}>
       <StyleColorsContext.Provider value={colors}>
       <div className="app" data-renderer={renderer}>
-          <Header brand={brand} status={scan.busy ? t("scanning") : <>{t("scanned")} {f.scanTime(M.scanned)}{scan.added?.sessions ? <span>{L.scanNew(scan.added.sessions)}</span> : null}</>}
+          <Header brand={brand} navigation={renderer === "classic" ? undefined : <div className="shell-nav swipe">{navigation}</div>} status={scan.busy ? t("scanning") : <>{t("scanned")} {f.scanTime(M.scanned)}{scan.added?.sessions ? <span>{L.scanNew(scan.added.sessions)}</span> : null}</>}
             refresh={refreshButton} lang={lang} theme={theme} themeLabel={t("theme")} settingsLabel={t("settings")}
-            onLanguage={chooseLanguage} onTheme={toggleTheme} onSettings={showSettings} help={renderer === "donut" ? showHelp : undefined} helpLabel={t("shortcuts")} />
-        <aside className="side">
+            onLanguage={toggleLanguage} onTheme={toggleTheme} onSettings={showSettings} help={renderer === "donut" ? showHelp : undefined} helpLabel={t("shortcuts")} />
+        {renderer === "classic" ? <aside className="side">
           {brand}
-          <div className="navlabel">{t("usage")}</div>
-          <nav className="nav swipe" ref={navRef}>{VIEWS.map(nav)}</nav>
-          {extra ? <><div className="navlabel">{labelOf(extra.label, lang)}</div><nav className="nav quiet">{extra.views.map((v) => <button key={v.id} onClick={() => set({ view: v.id })} aria-current={view === v.id ? "page" : undefined}><Icon markup={v.icon} />{labelOf(v.label, lang)}</button>)}</nav></> : null}
-        </aside>
+          {navigation}
+        </aside> : null}
         <main>
           <div className="wrap">
           <h1 className="sr">{ev ? labelOf(ev.label, lang) : t(view as Key)}</h1>

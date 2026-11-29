@@ -2,19 +2,17 @@ import type { ReactNode } from "react";
 import type { Lang } from "../i18n.tsx";
 import type { Theme } from "./preferences.ts";
 
-export function Header({ brand, status, refresh, lang, theme, themeLabel, settingsLabel, onLanguage, onTheme, onSettings, help, helpLabel }: {
-  brand?: ReactNode; status: ReactNode; refresh: ReactNode; lang: Lang; theme: Theme; themeLabel: string; settingsLabel: string;
-  onLanguage: (lang: Lang) => void; onTheme: () => void; onSettings: () => void; help?: () => void; helpLabel: string;
+export function Header({ brand, navigation, status, refresh, lang, theme, themeLabel, settingsLabel, onLanguage, onTheme, onSettings, help, helpLabel }: {
+  brand?: ReactNode; navigation?: ReactNode; status: ReactNode; refresh: ReactNode; lang: Lang; theme: Theme; themeLabel: string; settingsLabel: string;
+  onLanguage: () => void; onTheme: () => void; onSettings: () => void; help?: () => void; helpLabel: string;
 }) {
   return (
     <header className="shell-header">
       {brand}
-      <div className="shell-status">{status}{refresh}</div>
+      {navigation}
       <div className="shell-actions">
-        <div className="shell-languages">
-          <button type="button" className="shell-button" aria-pressed={lang === "vi"} aria-label="Tiếng Việt" onClick={() => onLanguage("vi")}>VI</button>
-          <button type="button" className="shell-button" aria-pressed={lang === "en"} aria-label="English" onClick={() => onLanguage("en")}>EN</button>
-        </div>
+        <div className="shell-status">{status}{refresh}</div>
+        <button type="button" className="shell-button" aria-label={lang === "vi" ? "English" : "Tiếng Việt"} onClick={onLanguage}>{lang.toUpperCase()}</button>
         <button type="button" className="shell-button" aria-label={themeLabel} title={themeLabel} onClick={onTheme}>
           <svg viewBox="0 0 24 24" aria-hidden="true">
             {theme === "dark" ? <><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></>
