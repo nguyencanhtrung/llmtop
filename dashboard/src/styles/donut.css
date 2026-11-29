@@ -47,9 +47,6 @@
   .donut-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (max-width: 639px) {
-  [data-renderer="donut"] > main { padding: var(--space-3); }
-  [data-renderer="donut"] .nav button, [data-renderer="donut"] .seg button, [data-renderer="donut"] .console-choice { min-height: var(--tap-min); }
-  [data-renderer="donut"] .shell-header .brand-lockup { width: min(26vw, 132px); }
   .donut-grid, .donut-provider-panel { grid-template-columns: minmax(0, 1fr); }
   .donut-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .donut-ring { width: min(100%, 15rem); }

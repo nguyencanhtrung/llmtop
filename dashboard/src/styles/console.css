@@ -110,15 +110,14 @@
   .console-overview-bottom { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 639px) {
-  [data-renderer="console"] > main { padding: var(--space-3); }
+  [data-renderer]:not([data-renderer="classic"]) > main { padding: var(--space-3); }
   [data-renderer]:not([data-renderer="classic"]) :is(.nav, main, .mobile-sheet) button:not(.console-project-tile, .record-project-tile) {
     min-inline-size: var(--tap-min);
     min-block-size: var(--tap-min);
   }
   [data-renderer]:not([data-renderer="classic"]) .cal-row { grid-template-columns: repeat(7, var(--tap-min)); }
   [data-renderer]:not([data-renderer="classic"]) .cal-cell { height: var(--tap-min); }
-  [data-renderer="console"] .shell-header .brand-lockup { width: min(26vw, 132px); }
-  [data-renderer="console"] .seg button, [data-renderer="console"] .console-choice { min-height: var(--tap-min); }
+  [data-renderer]:not([data-renderer="classic"]) .shell-header .brand-lockup { width: min(26vw, 132px); }
   .console-grid { grid-template-columns: minmax(0, 1fr); }
   .console-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .console-filter-bar { display: none; }
