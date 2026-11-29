@@ -6,3 +6,5 @@ llmtop.config.json
 /HUB.md
 llmtop-handoff/
 llmtop-boot-handoff/
+architecture-changes.md
+data-sources.md
