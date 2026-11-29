@@ -18,132 +18,121 @@
   <img src="https://raw.githubusercontent.com/nguyencanhtrung/llmtop/main/docs/assets/overview-light.png" alt="Console overview with output tokens, cost, sessions, cache savings and daily activity" width="900">
 </picture>
 
-<sub>Console, the default dashboard style, showing 14 days of synthetic Claude Code, Codex and Antigravity activity.</sub>
+<sub>Console overview with 30 days of synthetic data.</sub>
 
 </div>
 
 ## Quickstart
 
+Requires **Node.js 22.15+**.
+
 ```bash
 npm install -g llmtop
-llmtop start        # Run in background (survives closing the terminal); llmtop stop to end
+llmtop start
 ```
 
-Or run in the foreground with `llmtop serve`, or without installing via `npx llmtop serve`. Open <http://localhost:4310>.
+Open <http://localhost:4310>. Use `llmtop stop` to stop the server or `npx llmtop serve` to try it without installing.
 
-- **Local-only:** Binds `127.0.0.1` only; zero telemetry, zero background network requests (only `llmtop update` contacts npmjs when invoked), zero runtime npm dependencies.
-- **Zero setup:** Automatically reads `~/.claude/projects`, `~/.codex/sessions`, and `~/.gemini/antigravity-cli`, skipping absent tools.
-- **Persistent archive:** Copies transcripts into append-only `.jsonl.zst` frames and indexes them into SQLite (`node:sqlite`) under `~/.config/llmtop/data/`. Requires **Node.js 22.15+**.
+llmtop reads local transcripts, stores an append-only archive, and indexes usage in SQLite. The dashboard listens on loopback and sends no telemetry.
 
 ## Dashboard
 
-The dashboard opens in **Console** and English on a fresh browser profile. While data loads, Console shows a startup log and Donut shows a progress ring. The startup screen uses your saved style, theme and language. Switch to **Donut** or **Classic** in Settings. All three styles show the same figures for a given date range and filters. Console uses striped meters, Donut uses rings and solid bars, and Classic keeps the sidebar layout. Change language (VI/EN) and theme in the header. The browser remembers these settings, including which providers you show.
-
-The default range is **14 days**. Use the date picker for today, 7, 14 or 30 days, all time, or a custom range. Filter by provider, project, model and effort. On mobile, open Filters to edit your selection and apply it. A link keeps the current view and filters.
-
-To try the dashboard from a checkout with generated data, run `make demo` and open <http://localhost:4311>.
-
-Press **⌘K** or **Ctrl+K** to find sessions, apply filters such as `model:opus`, or run a command. On desktop, press **1–7** to switch tabs, **/** to search, and **?** or **F1** for shortcut help.
-
-From Overview, open the sessions for a day or the ranked sessions for the selected metric. Projects and Models have links to their matching sessions. Activity, Context and Subagents link to sessions with the corresponding activity when available. Select a session title or a command-palette result to open that session’s details. Use Back to return to the same list or chart.
+- **Startup.** A fresh profile uses Console and English. Console shows a scan log and Donut shows a progress ring while loading. Switch styles in **Settings**. The browser remembers style, theme, language, and visible providers.
+- **Filters.** The default range is 14 days. Filter by provider, project, model, or effort. On mobile, use **Filters**. Links retain the current view and filters.
+- **Sessions.** Open matching sessions from charts, project rows, and model rows. Select a title for details.
+- **Shortcuts.** Use **⌘K** or **Ctrl+K** for commands, **1–7** for tabs, **/** for search, and **?** or **F1** for help.
 
 ## Views
 
-- **Overview & Projects:** Cost, output tokens, cache savings, speed, daily splits (model / provider / project / effort), and a Git-aware project treemap. Console and Donut also show daily output trends by project.
-- **Models & Subagents:** Request behavior, effort comparisons, and main-thread vs. delegated subagent work across providers.
-- **Activity & Cache:** Working hours heatmap, tool calls, skill sources, and prompt cache rebuilds by cause (`start`, `compaction`, `idle`, `other`).
-- **Context & Sessions:** Pre/post-compaction context cost, counterfactual compaction replay, and sortable bilingual (EN/VI) session explorer.
+| View | Includes |
+| --- | --- |
+| Overview & Projects | Cost, output, cache savings, speed, trends, and project cost share |
+| Models & Subagents | Request behavior, effort, and delegated work |
+| Activity | Working hours, tools, skills, and cache rebuilds |
+| Context & Sessions | Compaction replay, context costs, and session details |
 
 <details>
-<summary><strong>Console screenshots (light &amp; dark)</strong></summary>
+<summary><strong>Console screenshots</strong></summary>
+
+| View | Light | Dark |
+| --- | --- | --- |
+| Overview | [Image](https://raw.githubusercontent.com/nguyencanhtrung/llmtop/main/docs/assets/overview-light.png) | [Image](https://raw.githubusercontent.com/nguyencanhtrung/llmtop/main/docs/assets/overview-dark.png) |
+| Subagents | [Image](https://raw.githubusercontent.com/nguyencanhtrung/llmtop/main/docs/assets/models-light.png) | [Image](https://raw.githubusercontent.com/nguyencanhtrung/llmtop/main/docs/assets/models-dark.png) |
+| Project cost share | [Image](https://raw.githubusercontent.com/nguyencanhtrung/llmtop/main/docs/assets/treemap-light.png) | [Image](https://raw.githubusercontent.com/nguyencanhtrung/llmtop/main/docs/assets/treemap-dark.png) |
+| Activity | [Image](https://raw.githubusercontent.com/nguyencanhtrung/llmtop/main/docs/assets/cache-light.png) | [Image](https://raw.githubusercontent.com/nguyencanhtrung/llmtop/main/docs/assets/cache-dark.png) |
+| Context | [Image](https://raw.githubusercontent.com/nguyencanhtrung/llmtop/main/docs/assets/context-light.png) | [Image](https://raw.githubusercontent.com/nguyencanhtrung/llmtop/main/docs/assets/context-dark.png) |
+| Sessions | [Image](https://raw.githubusercontent.com/nguyencanhtrung/llmtop/main/docs/assets/sessions-light.png) | [Image](https://raw.githubusercontent.com/nguyencanhtrung/llmtop/main/docs/assets/sessions-dark.png) |
+
+</details>
+
+<details>
+<summary><strong>Top projects in Console and Donut</strong></summary>
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/nguyencanhtrung/llmtop/main/docs/assets/models-dark.png">
-    <img src="https://raw.githubusercontent.com/nguyencanhtrung/llmtop/main/docs/assets/models-light.png" alt="Main thread and subagent output by model" width="880">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/nguyencanhtrung/llmtop/main/docs/assets/top-projects-console-dark.png">
+    <img src="https://raw.githubusercontent.com/nguyencanhtrung/llmtop/main/docs/assets/top-projects-console-light.png" alt="Top projects in Console" width="455">
   </picture>
-  <br><sub>Main thread and subagent breakdown across providers.</sub>
+  <br><sub>Console</sub>
 </p>
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/nguyencanhtrung/llmtop/main/docs/assets/treemap-dark.png">
-    <img src="https://raw.githubusercontent.com/nguyencanhtrung/llmtop/main/docs/assets/treemap-light.png" alt="Repository cost share treemap" width="880">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/nguyencanhtrung/llmtop/main/docs/assets/top-projects-donut-dark.png">
+    <img src="https://raw.githubusercontent.com/nguyencanhtrung/llmtop/main/docs/assets/top-projects-donut-light.png" alt="Top projects in Donut" width="455">
   </picture>
-  <br><sub>Project cost share. Each rectangle is sized by its share of the selected range’s total cost.</sub>
-</p>
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/nguyencanhtrung/llmtop/main/docs/assets/cache-dark.png">
-    <img src="https://raw.githubusercontent.com/nguyencanhtrung/llmtop/main/docs/assets/cache-light.png" alt="Prompt cache rebuilds by cause and extra cost" width="880">
-  </picture>
-  <br><sub>Prompt cache rebuilds by cause and extra cost.</sub>
-</p>
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/nguyencanhtrung/llmtop/main/docs/assets/context-dark.png">
-    <img src="https://raw.githubusercontent.com/nguyencanhtrung/llmtop/main/docs/assets/context-light.png" alt="Counterfactual compaction threshold replay" width="880">
-  </picture>
-  <br><sub>Compaction threshold replay.</sub>
-</p>
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/nguyencanhtrung/llmtop/main/docs/assets/sessions-dark.png">
-    <img src="https://raw.githubusercontent.com/nguyencanhtrung/llmtop/main/docs/assets/sessions-light.png" alt="Sortable sessions explorer" width="880">
-  </picture>
-  <br><sub>Sortable session explorer.</sub>
+  <br><sub>Donut</sub>
 </p>
 
 </details>
 
 ## CLI
 
-CLI and dashboard totals stay identical for the same window and filters (`--json` supported on listing commands).
+The CLI and dashboard give the same totals for the same date range and filters. Listing commands support `--json`.
 
 ```bash
-llmtop start [--port n]                   # Start dashboard in background (log ~/.config/llmtop/data/serve.log)
-llmtop serve [--port n] [--daemon]        # Dashboard at http://localhost:4310 (--daemon detaches like start)
-llmtop stop                               # Stop the running dashboard server
-llmtop scan                               # Archive new transcript lines into usage.db
-llmtop usage [--days n | --since d --until d] [--by day|model|provider|effort|project|session|hour|tool|skill|subagent]
-             [--provider name] [--project name] [--model family] [--effort level] [--json]
-llmtop prices [--json]                    # Verify prices.md against host cost records
-llmtop show <session>:<line>              # Print one archived record
-llmtop update [--check] [--json] [--force] # Check npmjs or upgrade to the latest release
-llmtop uninstall [--purge] [--dry-run] [--yes]
-                                          # Stop llmtop and remove the global installation
-llmtop --help | --version
+llmtop serve                       # Run the dashboard in the foreground
+llmtop scan                        # Archive and index new transcript lines
+llmtop usage --days 14 --by model  # Summarize usage by model
+llmtop prices                      # Check model pricing
+llmtop show <session>:<line>        # Print an archived record
+llmtop --help
 ```
 
 ## Update & Uninstall
 
 ```bash
-llmtop update --check          # Check npmjs for a newer release (supports --json)
-llmtop update                  # Upgrade the global installation to the latest release
-llmtop stop                    # Stop a running llmtop serve process
-llmtop uninstall --dry-run     # Preview what uninstall will stop, remove, or keep
-llmtop uninstall               # Stop llmtop and remove the global package (keeps ~/.config/llmtop)
-llmtop uninstall --purge       # Also remove ~/.config/llmtop (config, archive, and usage.db)
+llmtop update --check
+llmtop update
+llmtop uninstall --dry-run
+llmtop uninstall
 ```
 
-- **`llmtop start`** (or `llmtop serve --daemon`) detaches the dashboard from the terminal and writes logs to `~/.config/llmtop/data/serve.log` (using `systemd-run --user` on systemd Linux so closing the terminal will not stop it). Run `llmtop stop` to end it.
-- **`llmtop update`** queries `registry.npmjs.org` only when invoked (never in the background), detects your global package manager (`npm`, `pnpm`, `yarn`, or `bun`), automatically stops a running background daemon (`llmtop start` / `--daemon`) before upgrading and restarts it on the new version, and warns if a foreground `llmtop serve` is running so you can restart it afterward. From a local Git checkout or `npx`, it prints manual steps unless `--force` is passed.
-- **`llmtop uninstall`** stops running `llmtop serve` processes, removes the global package, and asks for confirmation in interactive terminals (pass `--yes` or `-y` in scripts). By default it keeps `~/.config/llmtop`; add `--purge` to delete local config, archive, and SQLite data. Original provider transcripts (`~/.claude`, `~/.codex`, `~/.gemini/antigravity-cli`) are never touched.
+Updates contact npm only when requested. Uninstall keeps the config, archive, and database unless you pass `--purge`. Original provider transcripts are preserved.
 
 ## Configuration
 
-Optional settings live in `~/.config/llmtop/config.json` (see [llmtop.config.example.json](https://github.com/nguyencanhtrung/llmtop/blob/main/llmtop.config.example.json)). Override paths with `XDG_CONFIG_HOME`, `LLMTOP_CONFIG`, or `LLMTOP_DATA`. Token rates come from [prices.md](https://github.com/nguyencanhtrung/llmtop/blob/main/prices.md).
+The optional config is `~/.config/llmtop/config.json`. Override paths with `XDG_CONFIG_HOME`, `LLMTOP_CONFIG`, or `LLMTOP_DATA`.
+
+| Documentation | Contents |
+| --- | --- |
+| [Example config](llmtop.config.example.json) | Data sources and server options |
+| [Pricing](prices.md) | Token rates by model |
+| [Contributing](CONTRIBUTING.md) | Development workflow |
+| [Brand assets](docs/brand/README.md) | Logos and icons |
 
 ## Development
 
 ```bash
-git clone https://github.com/nguyencanhtrung/llmtop.git && cd llmtop
-make start        # Build dashboard and serve at http://localhost:4310 (make stop to end)
-make demo         # Serve 10 weeks of synthetic data at http://localhost:4311
-make test         # Run node --test suite (make check / make build / make screenshots)
+git clone https://github.com/nguyencanhtrung/llmtop.git
+cd llmtop
+make demo         # Synthetic dashboard at http://localhost:4311
+make test
+make check
+make build
+make screenshots  # Refresh the Console gallery with Chrome
 ```
 
-See [CONTRIBUTING.md](https://github.com/nguyencanhtrung/llmtop/blob/main/CONTRIBUTING.md) and [docs/brand/README.md](https://github.com/nguyencanhtrung/llmtop/blob/main/docs/brand/README.md). [MIT License](https://github.com/nguyencanhtrung/llmtop/blob/main/LICENSE).
+## License
+
+[MIT](LICENSE).
