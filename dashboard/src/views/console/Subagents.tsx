@@ -14,7 +14,7 @@ export function Subagents({ F }: { F: Fact[] }) {
   const share = (value: number, total: number) => value / (total || 1);
   const kpis = [
     { label: t("subs"), value: f.int(count) },
-    { label: t("subCost"), value: f.usd(subCost), extra: L.ofAllCost(f.pct(share(subCost, all.c))), color: "--cost" },
+    { label: t("subCost"), value: f.usd(subCost), extra: L.ofAllCost(f.pct(share(subCost, all.c))) },
     { label: t("subRequests"), value: f.pct(share(subRequests, all.q)), extra: f.int(subRequests) },
     { label: t("otherModel"), value: count ? f.pct(share(moved, count)) : "—", extra: count ? f.int(moved) : undefined },
     { label: t("belowMain"), value: ranked ? f.pct(share(lo, ranked)) : "—", extra: ranked ? f.int(lo) : undefined },
@@ -40,8 +40,8 @@ export function Subagents({ F }: { F: Fact[] }) {
   return (
     <div className="console-view console-model-view">
       <dl className="console-sub-kpis">
-        {kpis.map(({ label, value, extra, color }) => <div key={label}>
-          <dt>{label}</dt><dd className="num" style={color ? { color: `var(${color})` } : undefined}>{value}</dd>
+        {kpis.map(({ label, value, extra }) => <div key={label}>
+          <dt>{label}</dt><dd className="num">{value}</dd>
           {extra && <small>{extra}</small>}
         </div>)}
       </dl>

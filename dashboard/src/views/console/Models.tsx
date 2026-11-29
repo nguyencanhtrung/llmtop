@@ -22,7 +22,7 @@ export function Models({ F }: { F: Fact[] }) {
   return (
     <div className="console-view console-model-view">
       <section className="console-panel">
-        <header><h2>{t("whereMoney")}</h2><strong className="num console-model-cost">{f.usd(all.c)}</strong></header>
+        <header><h2>{t("whereMoney")}</h2><strong className="num">{f.usd(all.c)}</strong></header>
         <div className="console-model-providers">
           {providerCosts.map(({ provider, models, cost }) => (
             <div className="console-model-provider" key={provider}>

@@ -87,7 +87,7 @@
   --ink: #141414; --ink-2: #3D3D3D; --muted: #666662; --track: #EAEAE7;
   --inverse-bg: #141414; --inverse-ink: #F6F6F4; --row-active: #ECECE8;
   --backdrop: rgba(20, 20, 20, .35); --shadow: 0 12px 32px rgba(20, 20, 20, .18);
-  --focus: #0B7A3B; --prompt: #0B7A3B;
+  --focus: #08642F; --prompt: #0B7A3B;
 }
 [data-style="donut"][data-theme="light"] {
   --bg: #F2F2F2; --panel: #FFFFFF; --sunken: #FAFAFA; --popover: #FFFFFF;
@@ -95,7 +95,7 @@
   --ink: #1A1A1A; --ink-2: #3F3F3F; --muted: #666666; --track: #EDEDED;
   --inverse-bg: #1A1A1A; --inverse-ink: #FFFFFF; --row-active: #F5F5F5;
   --backdrop: rgba(26, 26, 26, .45); --shadow: 0 16px 40px rgba(0, 0, 0, .14);
-  --focus: #2F6FD6; --prompt: #1A1A1A;
+  --focus: #245BB6; --prompt: #1A1A1A;
 }
 [data-style="donut"][data-theme="dark"] {
   --bg: #121317; --panel: #1B1C21; --sunken: #202127; --popover: #1B1C21;
@@ -109,38 +109,38 @@
 /* ---------- 3. data colours (per theme) ---------- */
 [data-theme="light"] {
   /* providers: one hue family each; model 1 = base, 2 = dark, 3 = light, 4 = mid-dark, 5 = pale */
-  --prov-claude: #D9622B;      --model-claude-1: #D9622B; --model-claude-2: #8A3A0F; --model-claude-3: #F7C3A2; --model-claude-4: #B04A18; --model-claude-5: #FBE3D4;
-  --prov-codex: #2F6FD6;       --model-codex-1: #2F6FD6;  --model-codex-2: #163E80;  --model-codex-3: #A9C6F5;  --model-codex-4: #2556A8;  --model-codex-5: #DCE8FB;
-  --prov-antigravity: #7A55E0; --model-antigravity-1: #7A55E0; --model-antigravity-2: #4A2BA8; --model-antigravity-3: #CDBDF8; --model-antigravity-4: #6340C4; --model-antigravity-5: #ECE5FD;
-  --prov-4: #0E7FA8;           --model-4-1: #0E7FA8; --model-4-2: #075673; --model-4-3: #9CD3E8;   /* a 4th provider (e.g. local) */
-  --prov-5: #7D8B1A;           --model-5-1: #7D8B1A; --model-5-2: #525C0E; --model-5-3: #D3DB94;
-  --prov-unknown: #9A9A9A;
+  --prov-claude: #D9622B;      --model-claude-1: #D5602A; --model-claude-2: #8A3A0F; --model-claude-3: #9C7B66; --model-claude-4: #B04A18; --model-claude-5: #8D7F77;
+  --prov-codex: #2F6FD6;       --model-codex-1: #2F6FD6;  --model-codex-2: #163E80;  --model-codex-3: #7083A2;  --model-codex-4: #2556A8;  --model-codex-5: #7D848F;
+  --prov-antigravity: #7A55E0; --model-antigravity-1: #7A55E0; --model-antigravity-2: #4A2BA8; --model-antigravity-3: #877DA4; --model-antigravity-4: #6340C4; --model-antigravity-5: #84808E;
+  --prov-4: #0E7FA8;           --model-4-1: #0E7FA8; --model-4-2: #075673; --model-4-3: #658997;   /* a 4th provider (e.g. local) */
+  --prov-5: #7D8B1A;           --model-5-1: #7D8B1A; --model-5-2: #525C0E; --model-5-3: #81865A;
+  --prov-unknown: #838383;
 
-  --proj-1: #0E9384; --proj-2: #C2417F; --proj-3: #D99A00; --proj-4: #4E9A2D; --proj-5: #5B6B8C; --proj-6: #9A6B3F; --proj-other: #B8B8B8;
+  --proj-1: #0E9384; --proj-2: #C2417F; --proj-3: #AB7A00; --proj-4: #4B962C; --proj-5: #5B6B8C; --proj-6: #9A6B3F; --proj-other: #838383;
   --proj-ink-1: #1A1A1A; --proj-ink-2: #FFFFFF; --proj-ink-3: #1A1A1A; --proj-ink-4: #1A1A1A; --proj-ink-5: #FFFFFF; --proj-ink-6: #FFFFFF; --proj-ink-other: #1A1A1A;
 
-  --work: #0E9384; --work-weak: #8FD3C9; --work-strong: #05514A;
-  --heat-0: #EEF2F1; --heat-1: #B8E0DA; --heat-2: #5FBDB0; --heat-3: #0E9384; --heat-4: #05514A;
-  --cost: #D99A00; --cost-ink: #1A1A1A;
-  --req: #5B6B8C; --req-weak: #B8C1D3;
+  --work: #0E9384; --work-weak: #5E8B85; --work-strong: #05514A;
+  --heat-0: #EEF2F1; --heat-1: #6E8683; --heat-2: #478E84; --heat-3: #0E9384; --heat-4: #05514A;
+  --cost: #AB7A00; --cost-ink: #1A1A1A;
+  --req: #5B6B8C; --req-weak: #7D838F;
   --effort-1: #647B22; --effort-2: #097D6D; --effort-3: #8B6907; --effort-4: #B33643; --effort-5: #8C246E;
   --good: #0B7A3B; --bad: #B3261E;
 }
 [data-theme="dark"] {
-  --prov-claude: #F08A4B;      --model-claude-1: #F08A4B; --model-claude-2: #A3470F; --model-claude-3: #FFD3B5; --model-claude-4: #C96A30; --model-claude-5: #FFE9DA;
-  --prov-codex: #5B9BF0;       --model-codex-1: #5B9BF0;  --model-codex-2: #2557A6;  --model-codex-3: #C4DCFC;  --model-codex-4: #3F7BD0;  --model-codex-5: #E2EDFD;
-  --prov-antigravity: #A98BF5; --model-antigravity-1: #A98BF5; --model-antigravity-2: #6A4BC9; --model-antigravity-3: #E4DAFE; --model-antigravity-4: #8C6CE6; --model-antigravity-5: #F2EDFF;
+  --prov-claude: #F08A4B;      --model-claude-1: #F08A4B; --model-claude-2: #AF5F2E; --model-claude-3: #FFD3B5; --model-claude-4: #C96A30; --model-claude-5: #FFE9DA;
+  --prov-codex: #5B9BF0;       --model-codex-1: #5B9BF0;  --model-codex-2: #4A74B5;  --model-codex-3: #C4DCFC;  --model-codex-4: #3F7BD0;  --model-codex-5: #E2EDFD;
+  --prov-antigravity: #A98BF5; --model-antigravity-1: #A98BF5; --model-antigravity-2: #7C61CF; --model-antigravity-3: #E4DAFE; --model-antigravity-4: #8C6CE6; --model-antigravity-5: #F2EDFF;
   --prov-4: #3FB6DE;           --model-4-1: #3FB6DE; --model-4-2: #1C7FA3; --model-4-3: #B5E6F6;
   --prov-5: #B4C440;           --model-5-1: #B4C440; --model-5-2: #7A8622; --model-5-3: #E3EBA8;
-  --prov-unknown: #6E6E6E;
+  --prov-unknown: #747474;
 
-  --proj-1: #2BB5A3; --proj-2: #E0679E; --proj-3: #F2B630; --proj-4: #7CC456; --proj-5: #8FA0C0; --proj-6: #C99561; --proj-other: #6E6E6E;
-  --proj-ink-1: #0E0E0E; --proj-ink-2: #0E0E0E; --proj-ink-3: #0E0E0E; --proj-ink-4: #0E0E0E; --proj-ink-5: #0E0E0E; --proj-ink-6: #0E0E0E; --proj-ink-other: #F2F2F2;
+  --proj-1: #2BB5A3; --proj-2: #E0679E; --proj-3: #F2B630; --proj-4: #7CC456; --proj-5: #8FA0C0; --proj-6: #C99561; --proj-other: #7C7C7C;
+  --proj-ink-1: #0E0E0E; --proj-ink-2: #0E0E0E; --proj-ink-3: #0E0E0E; --proj-ink-4: #0E0E0E; --proj-ink-5: #0E0E0E; --proj-ink-6: #0E0E0E; --proj-ink-other: #0E0E0E;
 
-  --work: #2BB5A3; --work-weak: #13786C; --work-strong: #9BE6DA;
-  --heat-0: #1E2423; --heat-1: #0F4A43; --heat-2: #13786C; --heat-3: #2BB5A3; --heat-4: #9BE6DA;
+  --work: #2BB5A3; --work-weak: #218075; --work-strong: #9BE6DA;
+  --heat-0: #1E2423; --heat-1: #507B76; --heat-2: #218075; --heat-3: #2BB5A3; --heat-4: #9BE6DA;
   --cost: #F2B630; --cost-ink: #0E0E0E;
-  --req: #8FA0C0; --req-weak: #4F5B73;
+  --req: #8FA0C0; --req-weak: #697488;
   --effort-1: #ABC768; --effort-2: #4BC9A5; --effort-3: #E0BC55; --effort-4: #F57978; --effort-5: #F3A9D5;
   --good: #6BD48A; --bad: #F07A6B;
 }

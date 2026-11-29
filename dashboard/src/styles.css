@@ -221,7 +221,7 @@ button.field:focus-visible, .disc:focus-visible, .clear:focus-visible, .cal-step
 .pick .chev { color: var(--muted); transition: transform .15s; }
 /* a filter set to anything but its "all" choice is tinted, so the narrowed view is visible at a glance */
 .field.pick.on { border-color: color-mix(in srgb, var(--accent) 45%, transparent); background: color-mix(in srgb, var(--accent) 9%, var(--surface)); color: var(--accent-ink); }
-.field.pick.on .chev { color: var(--accent-ink); }
+.field.pick.on .chev { color: inherit; }
 .pick[aria-expanded="true"] .chev { transform: rotate(180deg); }
 .pick .cal { color: var(--ink2); }
 .pop { position: absolute; z-index: 8; top: calc(100% + 6px); left: 0; min-width: 100%; padding: 6px; border: 1px solid var(--base); border-radius: 12px; background: var(--raised); box-shadow: var(--shadow); outline: none; }
