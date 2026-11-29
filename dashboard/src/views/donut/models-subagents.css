@@ -80,6 +80,9 @@
   gap: var(--space-2);
   font-size: var(--fs-sm);
 }
+.donut-model-meter-row:has(> .console-model-bands:last-child) {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+}
 .donut-model-meter-row > :first-child, .donut-sub-routes span {
   min-width: 0;
   overflow: hidden;

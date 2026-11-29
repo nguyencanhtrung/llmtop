@@ -92,7 +92,6 @@ export function Subagents({ F }: { F: Fact[] }) {
                     label: M.efforts[subLv[i]], share: share(value, sum), color: effortColor(subLv[i]),
                     value: `${f.int(value)} · ${f.pct(share(value, sum))}`,
                   }))} />
-                  <small className="hint">{subLv.filter((_, i) => c[i] > 0).map((e) => M.efforts[e]).join(" · ")}</small>
                 </div>;
               })}
             </div>
