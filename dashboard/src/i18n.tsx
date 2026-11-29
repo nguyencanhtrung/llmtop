@@ -31,6 +31,10 @@ export const T = {
     otherPoints: "Nén ở mốc khác", estimate: "Ước tính", estNotes: ["Mỗi phiên được chạy lại với mốc nén đó", "Chưa tính phần đọc lại file sau mỗi lần nén, nên mốc thấp hơn hiện tại thực tế tốn hơn số hiện", "Giá niêm yết"],
     allSessions: "Mọi phiên", long4: "Nén từ 4 lần", rebuildIdle: "Dựng lại sau khi nghỉ", compactsAtCol: "Nén ở", sessCompacted: "Phiên có nén", againstNow: "So với hiện tại", now: "hiện tại", byDefault: "mặc định", recorded: "Thực tế",
     recordedVal: (n: string, usd: string) => `${n} lần nén · chi phí nén ước tính ${usd}`,
+    bootHint: "Lần đầu mất khoảng một phút. Những lần sau chỉ đọc phần mới.",
+    bootStepFind: "tìm transcript", bootStepRead: "đọc transcript", bootStepTotal: "tổng hợp số liệu",
+    bootChipFind: "Tìm", bootChipRead: "Đọc", bootChipTotal: "Tổng hợp",
+    bootFiles: "file", bootLoadData: "tải dữ liệu", bootFinding: "đang tìm", bootTotalling: "tổng hợp",
     refresh: "Làm mới", scanning: "Đang quét…", bootFind: "Đang tìm transcript…", bootFirst: "Đang đọc transcript lần đầu", bootRebuild: "Đang dựng lại dữ liệu sau khi cập nhật", bootUpdate: "Đang quét transcript mới", bootFinish: "Đang tổng hợp số liệu…", transcripts: "transcript", retry: "Thử lại", scanNew: (n: number) => `${n} phiên mới`, scanFail: "Quét lỗi", loadFail: "Không đọc được dữ liệu", loading: "Đang tải…" },
   en: {
     sessionsByCost: "View sessions by cost", sessionsByOutput: "View sessions by output tokens",
@@ -63,6 +67,10 @@ export const T = {
     otherPoints: "Compacting at other points", estimate: "Estimate", estNotes: ["Each session replayed with compaction at that point", "Files read again after a compaction are not counted, so points below now cost more than shown", "List prices"],
     allSessions: "All sessions", long4: "Compacted 4+ times", rebuildIdle: "Rebuild after idle", compactsAtCol: "Compacts at", sessCompacted: "Sessions compacted", againstNow: "Against now", now: "now", byDefault: "default", recorded: "Recorded",
     recordedVal: (n: string, usd: string) => `${n} compactions · estimated compaction cost ${usd}`,
+    bootHint: "The first scan takes about a minute. Later scans only read what is new.",
+    bootStepFind: "find transcripts", bootStepRead: "read transcripts", bootStepTotal: "put the figures together",
+    bootChipFind: "Find", bootChipRead: "Read", bootChipTotal: "Total",
+    bootFiles: "files", bootLoadData: "load data", bootFinding: "finding", bootTotalling: "totalling",
     refresh: "Refresh", scanning: "Scanning…", bootFind: "Finding transcripts…", bootFirst: "Reading your transcripts for the first time", bootRebuild: "Rebuilding the data after an update", bootUpdate: "Scanning new transcripts", bootFinish: "Putting the figures together…", transcripts: "transcripts", retry: "Try again", scanNew: (n: number) => `${n} new sessions`, scanFail: "Scan failed", loadFail: "Cannot read the data", loading: "Loading…" },
 };
 

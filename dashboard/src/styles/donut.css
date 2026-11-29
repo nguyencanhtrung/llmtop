@@ -8,11 +8,15 @@
 [data-renderer="donut"] > main { grid-area: 2 / 1 / 3 / 2; padding: var(--space-5) var(--space-8) var(--space-8); }
 [data-renderer="donut"] h2 { font: var(--fw-bold) var(--fs-lg)/var(--lh-body) var(--font-heading); }
 [data-renderer="donut"] .seg, [data-renderer="donut"] .seg button { border-radius: var(--radius-pill); }
-[data-renderer="donut"] .seg button[aria-pressed="true"] { color: var(--inverse-ink); background: var(--inverse-bg); box-shadow: none; }
+[data-renderer="donut"] .seg button[aria-pressed="true"] {
+  color: var(--ink);
+  background: var(--selected-bg);
+  box-shadow: inset 0 0 0 1px var(--selected-line);
+}
 [data-renderer="donut"] .bar-fill { background: var(--c); border-radius: var(--bar-radius); }
 [data-renderer="donut"] .console-filter-bar { padding: 0; background: transparent; border: 0; }
 [data-renderer="donut"] .console-segment .field { border: 1px solid var(--line); border-radius: var(--radius-pill); }
-[data-renderer="donut"] .console-segment > .field.on { border-color: var(--inverse-bg); }
+[data-renderer="donut"] .console-segment > .field.on { border-color: var(--selected-line); }
 [data-renderer="donut"] .console-filter-pop { border-radius: var(--radius-md); }
 .donut-view, .donut-grid, .donut-kpis { display: grid; gap: var(--space-4); min-width: 0; }
 .donut-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }

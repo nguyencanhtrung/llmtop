@@ -18,7 +18,7 @@ import { FILTER_KEYS, type FilterKey } from "./vm/filterChoices.ts";
 import { Header } from "./shell/Header.tsx";
 import { Settings } from "./shell/Settings.tsx";
 import { SessionDetail } from "./views/SessionDetail.tsx";
-import { readHiddenProviders, readStyle, visibleModel, visibleOptions, type Style, type Theme } from "./shell/preferences.ts";
+import { readHiddenProviders, readLanguage, readStyle, readTheme, store, visibleModel, visibleOptions, type Style } from "./shell/preferences.ts";
 import { buildColorVM } from "./vm/colors.ts";
 import { Activity as ClassicActivity } from "./views/classic/Activity.tsx";
 import { Activity as ConsoleActivity } from "./views/console/Activity.tsx";
@@ -46,12 +46,6 @@ const classicViews = { Activity: ClassicActivity, Context: ClassicContext, Model
 const consoleViews = { Activity: ConsoleActivity, Context: ConsoleContext, Models: ConsoleModels, Overview: ConsoleOverview, Projects: ConsoleProjects, Sessions: ConsoleSessions, Subagents: ConsoleSubagents };
 
 const donutViews = { Activity: DonutActivity, Context: DonutContext, Models: DonutModels, Overview: DonutOverview, Projects: DonutProjects, Sessions: DonutSessions, Subagents: DonutSubagents };
-
-// Language and theme belong to this browser, not to a link; storage may be refused, and the page works without it.
-const store = {
-  get: (k: string) => { try { return localStorage.getItem(k); } catch { return null; } },
-  set: (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* not remembered */ } },
-};
 
 const ICON: Record<string, string> = {
   overview: '<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>',
@@ -82,14 +76,8 @@ export function App({ extra }: { extra?: Extra }) {
   const extraIds = useMemo(() => extra?.views.map((v) => v.id) ?? [], [extra]);
   const [url, setUrl] = useState(() => parseUrl(location.pathname, location.search, extraIds));
   const currentUrl = useRef(url);
-  const [lang, setLang] = useState<Lang>(() => {
-    const saved = store.get("llmtop.lang");
-    return saved === "en" || saved === "vi" ? saved : navigator.language.toLowerCase().startsWith("vi") ? "vi" : "en";
-  });
-  const [theme, setTheme] = useState<Theme>(() => {
-    const saved = store.get("llmtop.theme");
-    return saved === "dark" || saved === "light" ? saved : matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-  });
+  const [lang, setLang] = useState(readLanguage);
+  const [theme, setTheme] = useState(readTheme);
   const [style, setStyle] = useState(() => readStyle(store.get("llmtop.style")));
   const [hidden, setHidden] = useState(() => readHiddenProviders(store.get("llmtop.hiddenProviders")));
   const [settingsOpen, setSettingsOpen] = useState(false);
