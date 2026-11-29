@@ -84,9 +84,8 @@
 
 @media (max-width: 639px) {
   .shell-help { display: none; }
-  .shell-nav {
-    mask-image: linear-gradient(to right, var(--classic-mask-solid) calc(100% - var(--space-4)), transparent);
-  }
+  .shell-nav { mask-image: linear-gradient(to right, var(--classic-mask-solid) calc(100% - var(--space-4)), transparent); }
+  .shell-nav .swipe { max-width: 100%; padding-inline-end: var(--space-4); scroll-padding-inline-end: var(--space-4); }
 }
 [data-renderer]:not([data-renderer="classic"]) .title {
   display: block;

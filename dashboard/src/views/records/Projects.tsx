@@ -2,7 +2,7 @@ import { Fragment, useLayoutEffect, useRef, useState } from "react";
 import { useDash } from "../../dash.ts";
 import { days, type Fact } from "../../model.ts";
 import { useStyleColors } from "../../shell/styleColors.ts";
-import { squarify } from "../../treemap.ts";
+import { projectMapHeight, squarify } from "../../treemap.ts";
 import { Empty, MetricSeg, Spark, tip } from "../../ui.tsx";
 import { buildProjectsVM, projectValues, type ProjectColumn, type ProjectOrder, type ProjectSum, type ProjectsVM } from "../../vm/projects.ts";
 import "./records.css";
@@ -102,31 +102,34 @@ function ProjectMap({ items, total, open, variant }: Pick<ProjectsVM, "items" | 
     return () => observer.disconnect();
   }, []);
 
-  const leading = items.filter(({ p }) => colors.projects[p] !== "--proj-other");
-  const others = items.filter(({ p }) => colors.projects[p] === "--proj-other");
+  const mobile = innerWidth < 640;
+  const grid = mobile && variant === "donut";
+  const others = mobile ? items.filter(({ p }) => colors.projects[p] === "--proj-other") : [];
   const blocks = others.length
-    ? [...leading, { p: -1, v: others.reduce((sum, item) => sum + item.v, 0) }]
-    : leading;
-  const height = width * (width < 640 ? 0.72 : variant === "donut" ? 0.28 : 0.24);
+    ? [...items.filter(({ p }) => colors.projects[p] !== "--proj-other"), { p: -1, v: others.reduce((sum, item) => sum + item.v, 0) }]
+    : items;
+  const height = mobile ? width * 0.72 : projectMapHeight(width);
   const bounds = squarify(blocks.map(({ v }) => v), { x: 0, y: 0, w: width, h: height });
 
   return (
-    <div className="record-project-map" ref={box} style={{ height }}>
+    <div className="record-project-map" ref={box} style={grid ? undefined : { height }}>
       {blocks.map(({ p, v }, i) => {
-        const active = p >= 0;
         const rect = bounds[i];
-        if (!rect.w || !rect.h) return null;
-        const name = active ? M.projects[p] : `${t("other")} (${f.int(others.length)})`;
+        if (!grid && (rect.w <= 8 || rect.h <= 8)) return null;
+        const name = p >= 0 ? M.projects[p] : `${t("other")} (${f.int(others.length)})`;
         const percent = f.pct(v / total);
-        const label = `${f.fmt(S.metric, v)} · ${percent}`;
-        const style = { left: rect.x, top: rect.y, width: rect.w, height: rect.h,
-          background: `var(${active ? colors.projects[p] : "--proj-other"})`,
-          color: `var(${active ? colors.projectInk[p] : "--proj-ink-other"})` };
-        const content = <><strong>{name}</strong><span className="num">{percent}</span></>;
-        const about = tip(name, [["", t(S.metric), label]]);
-        return active && (variant === "donut" || width >= 640 || (rect.w >= 44 && rect.h >= 44))
-          ? <button type="button" key={p} className="record-project-tile" style={style} title={name} data-tip={about} onClick={() => open(p)}>{content}</button>
-          : <div key={p} className="record-project-tile" style={style} tabIndex={0} title={name} data-tip={about}>{content}</div>;
+        const value = `${f.fmt(S.metric, v)} · ${percent}`;
+        const token = colors.projects[p] ?? "--proj-other";
+        const style = { ...(!grid && { left: rect.x, top: rect.y, width: rect.w, height: rect.h }),
+          background: `var(${token})`, color: `var(${colors.projectInk[p] ?? "--proj-ink-other"})` };
+        const Tile = p >= 0 && (!mobile || grid || (rect.w >= 44 && rect.h >= 44)) ? "button" : "div";
+        return (
+          <Tile key={p} className="record-project-tile" style={style} aria-label={`${name}: ${value}`}
+            data-tip={tip(name, [[token, t(S.metric), value]])}
+            type={Tile === "button" ? "button" : undefined} onClick={Tile === "button" ? () => open(p) : undefined} tabIndex={Tile === "div" ? 0 : undefined}>
+            {(grid || (rect.w > 84 && rect.h >= 60)) && <><strong>{name}</strong><span className="num">{percent}</span></>}
+          </Tile>
+        );
       })}
     </div>
   );

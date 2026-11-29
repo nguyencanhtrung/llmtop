@@ -10,7 +10,6 @@
   font: var(--fw-semibold) var(--fs-md) / var(--lh-body) var(--font-heading);
   overflow-wrap: anywhere;
 }
-.console-model-cost { color: var(--cost); }
 .console-model-providers { display: grid; gap: var(--space-4); }
 .console-model-provider + .console-model-provider {
   padding-top: var(--space-3);

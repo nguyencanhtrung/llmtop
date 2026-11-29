@@ -6,16 +6,16 @@
   gap: var(--space-1);
   min-width: 0;
   overflow: hidden;
-  padding: var(--space-2);
-  border: var(--radius-sm) solid var(--panel);
+  padding: 0;
+  border: var(--space-1) solid var(--panel);
   border-radius: var(--radius-md);
   text-align: start;
   font: inherit;
 }
+.record-project-tile:not(:empty) { padding: var(--space-2); }
 button.record-project-tile { cursor: pointer; }
-.record-project-tile strong, .record-table .rowlink, .record-table-value,
+.record-project-tile > *, .record-table .rowlink, .record-table-value,
 .record-title small { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.record-project-tile .num { text-align: start; }
 .record-project-tile:focus-visible, .record-table button:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--focus); }
 .record-table { table-layout: fixed; width: 100%; }
 .record-table td { overflow: hidden; text-overflow: ellipsis; }
@@ -78,8 +78,7 @@ button.record-project-tile { cursor: pointer; }
     white-space: normal;
   }
   .record-project-name { text-align: end; }
-  .record-sessions .search { min-height: var(--tap-min); }
-  .record-sessions .search { max-width: 100%; }
+  .record-sessions .search { min-height: var(--tap-min); max-width: 100%; }
   .record-sessions .search input { width: 100%; }
 }
 
@@ -106,11 +105,6 @@ button.record-project-tile { cursor: pointer; }
   outline: none;
   box-shadow: var(--focus-ring);
 }
-.donut-view .record-project-tile {
-  align-content: space-between;
-  padding: var(--space-2) var(--space-3);
-}
-.donut-view .record-project-tile .num { font-size: var(--fs-kpi); font-weight: var(--fw-heavy); }
 .donut-view .record-table tbody tr:hover { background: var(--row-active); }
 .donut-view .record-table th button:not(.rowlink) { cursor: pointer; padding: 0; border: 0; background: none; }
 .donut-view .record-table th, .donut-view .record-table td { padding: var(--space-2); }
@@ -118,8 +112,8 @@ button.record-project-tile { cursor: pointer; }
 @media (max-width: 639px) {
   .donut-view .record-table td { padding: var(--space-1) 0; }
   .donut-view .record-table .record-title { padding: 0 0 var(--space-2); }
-  .donut-view .record-project-map { display: grid; grid-template-columns: 1fr 1fr; }
-  .donut-view :is(.record-project-map, .record-project-tile) { height: auto !important; }
-  .donut-view .record-project-tile { position: static; width: auto !important; }
+  .donut-view .record-project-map { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .donut-view .record-project-tile { position: static; align-content: space-between; }
+  .donut-view .record-project-tile .num { font-size: var(--fs-kpi); font-weight: var(--fw-heavy); }
   .donut-view .record-project-tile strong { white-space: normal; overflow-wrap: anywhere; }
 }

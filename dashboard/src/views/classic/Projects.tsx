@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useDash } from "../../dash.ts";
 import { type Fact } from "../../model.ts";
 import { buildProjectsVM, projectValues, type ProjectColumn, type ProjectOrder, type ProjectSum, type ProjectsVM } from "../../vm/projects.ts";
-import { squarify } from "../../treemap.ts";
+import { projectMapHeight, squarify } from "../../treemap.ts";
 import { Mag, MetricSeg, Swatch, tip } from "../../ui.tsx";
 
 // Projects side by side: the share each takes of the chosen metric and how they compare.
@@ -73,8 +73,7 @@ function Treemap({ items, total, open }: Pick<ProjectsVM, "items" | "total"> & {
     ro.observe(el); setW(el.clientWidth);
     return () => ro.disconnect();
   }, []);
-  // Tall enough that mid-sized projects get a labelled tile: about 0.55 of the width, kept between 300 and 700 px.
-  const h = w < 640 ? 300 : Math.round(Math.min(700, Math.max(340, w * 0.55)));
+  const h = projectMapHeight(w);
   const rects = squarify(items.map((x) => x.v), { x: 0, y: 0, w, h });
   return (
     <div className="tree" ref={box} style={{ height: items.length ? h : "auto" }}>

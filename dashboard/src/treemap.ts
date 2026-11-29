@@ -2,6 +2,9 @@
 // as close to square as the order allows. Values are laid out in the order given, largest first reads best.
 export type Rect = { x: number; y: number; w: number; h: number };
 
+// Give desktop tiles enough room for both the project name and its value.
+export const projectMapHeight = (width: number) => width < 640 ? 300 : Math.round(Math.min(700, Math.max(340, width * 0.55)));
+
 export function squarify(values: number[], box: Rect): Rect[] {
   const total = values.reduce((a, b) => a + b, 0);
   if (!total || !box.w || !box.h) return values.map(() => ({ x: box.x, y: box.y, w: 0, h: 0 }));
