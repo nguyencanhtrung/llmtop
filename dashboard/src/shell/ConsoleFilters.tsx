@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { DateRange } from "../controls/DateRange.tsx";
 import { Search } from "../controls/Search.tsx";
 import { Chevron, usePopover } from "../controls/popover.tsx";
@@ -82,7 +82,7 @@ function FilterSegment({ field, choose }: { field: FilterKey; choose: (field: Fi
   const label = useId();
   useEffect(() => { if (p.open) p.pop.current?.querySelector("input")?.focus(); }, [p.open]);
   return (
-    <div className="ctl console-segment" ref={p.root}>
+    <div className="ctl console-segment" data-filter-key={field} ref={p.root}>
       <button type="button" ref={p.trigger} className={`field pick${S[field] ? " on" : ""}`} aria-haspopup="dialog" aria-expanded={p.open}
         aria-label={t(field)} aria-controls={p.open ? label : undefined} onClick={() => p.setOpen(!p.open)}
         onKeyDown={(event) => { if (event.key === "ArrowDown") { event.preventDefault(); p.setOpen(true); } }}>
@@ -114,8 +114,31 @@ function DateSegment() {
   );
 }
 
-export function ConsoleFilters() {
+function AddFilter({ select }: { select: (field: FilterKey, value: string) => void }) {
+  const { S, t } = useDash();
+  const p = usePopover(true);
+  const [field, setField] = useState<"model" | "effort">();
+  const available = (["model", "effort"] as const).filter((key) => !S[key]);
+  useEffect(() => {
+    if (p.open) p.pop.current?.querySelector<HTMLElement>(field ? "input" : "button")?.focus();
+  }, [p.open, field]);
+  if (!available.length) return null;
+  return (
+    <div className="ctl console-segment" ref={p.root}>
+      <button ref={p.trigger} type="button" className="field pick" aria-haspopup="dialog" aria-expanded={p.open}
+        onClick={() => { setField(undefined); p.setOpen(!p.open); }}>{t("addFilter")}</button>
+      {p.open ? <div ref={p.pop} className="pop console-filter-pop" style={p.place} role="dialog" aria-label={t("addFilter")}>
+        {field ? <><button type="button" className="console-choice" onClick={() => setField(undefined)}>{t("back")}</button>
+          <ChoiceList field={field} draft={S} pick={(value) => { select(field, value); p.close(!value); }} /></> :
+          available.map((key) => <button type="button" key={key} className="console-choice" onClick={() => setField(key)}>{t(key)}</button>)}
+      </div> : null}
+    </div>
+  );
+}
+
+export function ConsoleFilters({ variant = "console" }: { variant?: "console" | "donut" }) {
   const { M, S, t, L, f, set } = useDash();
+  const bar = useRef<HTMLDivElement>(null);
   const [draft, setDraft] = useState<UrlState>();
   const [page, setPage] = useState<FilterKey | "dates" | "search">();
   const keys = FILTER_KEYS.filter((key) => key !== "provider" || M.providers.length > 1);
@@ -137,9 +160,16 @@ export function ConsoleFilters() {
 
   return (
     <>
-      <div className="console-filter-bar">
-        <span className="console-prompt" aria-hidden="true">❯</span><DateSegment />
-        {keys.map((key) => <div className="console-filter-slot" key={key}><span aria-hidden="true">›</span><FilterSegment field={key} choose={(field, value) => set(choicePatch(field, value))} /></div>)}
+      <div ref={bar} className="console-filter-bar">
+        {variant === "console" ? <span className="console-prompt" aria-hidden="true">❯</span> : null}<DateSegment />
+        {keys.filter((key) => variant === "console" || key === "provider" || key === "project" || S[key]).map((key) =>
+          <div className="console-filter-slot" key={key}>{variant === "console" ? <span aria-hidden="true">›</span> : null}
+            <FilterSegment field={key} choose={(field, value) => set(choicePatch(field, value))} />
+          </div>)}
+        {variant === "donut" ? <AddFilter select={(field, value) => {
+          set(choicePatch(field, value));
+          if (value) requestAnimationFrame(() => bar.current?.querySelector<HTMLButtonElement>(`[data-filter-key="${field}"] .pick`)?.focus());
+        }} /> : null}
         {count ? <button type="button" className="field clearall" onClick={() => set(empty)}>{t("reset")}</button> : null}
       </div>
       <div className="console-filter-mobile">

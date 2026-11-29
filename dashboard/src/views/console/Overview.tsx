@@ -7,7 +7,7 @@ import { ProviderMeters } from "./ProviderMeters.tsx";
 import { Disclosure } from "../../controls/Disclosure.tsx";
 import { ChartSeg, Columns, CostCell, Delta, Empty, Kpi, Legend, MetricSeg, SessionMix, SplitSeg, Title, tip, useCostFlags, useCostKinds, type Side } from "../../ui.tsx";
 
-export function Overview({ F, list }: { F: Fact[]; list: string[] }) {
+export function Overview({ F, list, hero }: { F: Fact[]; list: string[]; hero?: (output: number, prior?: number) => ReactNode }) {
   const { M, S, filter, t, L, f, set } = useDash();
   const colors = useStyleColors();
   const { now, prev, rereadNow, rereadPrev, series, slots, hourly, split, groupIds, rows, sums, rowTotals, peak, average, activeCols: active, projects: ranked, top } = buildOverviewVM(M, F, list, filter, S,
@@ -28,11 +28,11 @@ export function Overview({ F, list }: { F: Fact[]; list: string[] }) {
   const activeCols = active.map((k) => ({ g: groups[k], k }));
   const projectMax = ranked[0]?.v || 1;
   return (
-    <div className="console-view">
-      <ProviderMeters F={F} />
-      <div className="console-kpis">
+    <div className={hero ? "console-view donut-view" : "console-view"}>
+      {hero ? hero(now.o, prev?.o) : <ProviderMeters F={F} />}
+      <div className={hero ? "console-kpis donut-kpis donut-overview-kpis" : "console-kpis"}>
         {tile(t("costList"), <>{f.usd(now.c)}{flags.length ? <sup className="flag" tabIndex={0} data-tip={tip(t("costNotes"), flags)}>*</sup> : null}</>, delta(now.c, prev?.c, "none"), series.cost)}
-        {tile(t("out"), f.cmp(now.o), delta(now.o, prev?.o, "none"), series.out)}
+        {hero ? null : tile(t("out"), f.cmp(now.o), delta(now.o, prev?.o, "none"), series.out)}
         {tile(t("sess"), f.int(now.n), delta(now.n, prev?.n, "none"), series.sessions)}
         {tile(t("cache"), f.pct(now.hit), delta(now.hit, prev?.hit, "up", true), series.hit)}
         {tile(t("saved"), <span tabIndex={0} data-tip={tip(t("savedTip"), [])}>{f.usd(now.sv)}</span>, <>{L.reread(f.pct(rereadNow))} <Delta a={rereadNow} b={rereadPrev} side="down" points bare /></>, series.saved)}
