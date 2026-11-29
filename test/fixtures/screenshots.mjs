@@ -12,9 +12,11 @@ const PORT = 4312, BASE = `http://127.0.0.1:${PORT}`;
 const WIDTH = 1440, HEIGHT = 900, SCALE = 2, MARGIN = 14;
 
 // Each image: the page, and the card it shows by its heading; whole: the heading's row of cards; height: a cap in CSS
-// pixels with the margin included. No heading: the whole window.
+// pixels with the margin included. No heading: the whole window. cardContent fits a crop to the named element.
 const SHOTS = [
   { name: "overview", path: "/?range=30" },
+  { name: "top-projects-console", path: "/?range=30", heading: "Top projects", cardContent: ".console-project-rank" },
+  { name: "top-projects-donut", path: "/?range=30", heading: "Top projects", cardContent: ".console-project-rank", style: "donut" },
   { name: "cache", path: "/activity?range=30", heading: "Cache rebuilt", whole: true },
   { name: "context", path: "/context?range=30", heading: "Compacting at other points" },
   { name: "treemap", path: "/projects?range=30", heading: "Each project's share" },
@@ -69,24 +71,39 @@ try {
   const evaluate = async (expression) => (await send("Runtime.evaluate", { expression, returnByValue: true })).result.value;
 
   await until("the demo server", async () => (await fetch(`${BASE}/api/data`)).ok, 300);
+  await send("Page.enable");
+  await send("Page.addScriptToEvaluateOnNewDocument", { source: `
+    if (location.origin === ${JSON.stringify(BASE)}) {
+      localStorage.setItem("llmtop.style", new URLSearchParams(location.search).get("capture-style"));
+    }
+  ` });
   await send("Emulation.setDeviceMetricsOverride", { width: WIDTH, height: HEIGHT, deviceScaleFactor: SCALE, mobile: false });
   for (const theme of ["light", "dark"]) {
     await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }] });
     for (const shot of SHOTS) {
-      await send("Page.navigate", { url: BASE + shot.path });
+      const style = shot.style ?? "console";
+      const url = new URL(shot.path, BASE);
+      url.searchParams.set("capture-style", style);
+      await send("Page.navigate", { url: url.href });
       // The cards' box once the page has drawn its data and any scan settled: the heading's card, or that card's row.
       const rect = await until(`${shot.name} to draw`, () => evaluate(`(() => {
+        if (location.href !== ${JSON.stringify(url.href)} || document.documentElement.dataset.theme !== ${JSON.stringify(theme)}
+          || document.querySelector("[data-renderer]")?.dataset.renderer !== ${JSON.stringify(style)}) return null;
         if (!document.querySelector(".card h2") || document.querySelector(".refresh.busy")) return null;
         const h = ${JSON.stringify(shot.heading ?? "")};
         if (!h) return { x: 0, y: 0, width: ${WIDTH}, height: ${HEIGHT} };
         const h2 = [...document.querySelectorAll(".card h2")].find((e) => e.textContent.trim().startsWith(h));
         if (!h2) return null;
         const card = h2.closest(".card"), box = (${Boolean(shot.whole)} ? card.parentElement : card).getBoundingClientRect();
-        return { x: box.left + scrollX, y: box.top + scrollY, width: box.width, height: box.height };
+        const contentSelector = ${JSON.stringify(shot.cardContent ?? "")};
+        const content = contentSelector ? card.querySelector(contentSelector)?.getBoundingClientRect() : null;
+        const height = content ? Math.min(box.height, content.bottom - box.top + 12) : box.height;
+        return { x: box.left + scrollX, y: box.top + scrollY, width: box.width, height };
       })()`), 30);
       await sleep(400);
+      const margin = shot.cardContent ? 0 : MARGIN;
       const clip = shot.heading
-        ? { x: rect.x - MARGIN, y: rect.y - MARGIN, width: rect.width + 2 * MARGIN, height: Math.min(rect.height + 2 * MARGIN, shot.height ?? Infinity), scale: 1 }
+        ? { x: rect.x - margin, y: rect.y - margin, width: rect.width + 2 * margin, height: Math.min(rect.height + 2 * margin, shot.height ?? Infinity), scale: 1 }
         : { ...rect, scale: 1 };
       const { data } = await send("Page.captureScreenshot", { format: "png", clip, captureBeyondViewport: true });
       const out = join(ROOT, "docs", "assets", `${shot.name}-${theme}.png`);

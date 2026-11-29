@@ -7,15 +7,15 @@
 
 **Local usage and cost analytics for Claude Code, Codex and Antigravity**
 
-[Tiếng Việt](README_VI.md) · [Quickstart](#quickstart) · [Dashboard](#dashboard) · [CLI](#cli)
+[Tiếng Việt](README_VI.md) · [Quickstart](#quickstart) · [Features](#features) · [Dashboard](#dashboard) · [CLI](#cli)
 
 [![npm](https://img.shields.io/npm/v/llmtop?color=blue)](https://www.npmjs.com/package/llmtop)
 [![Node.js](https://img.shields.io/badge/node-%3E%3D22.15-blue)](https://github.com/nguyencanhtrung/llmtop/blob/main/package.json)
 [![License](https://img.shields.io/badge/license-MIT-blue)](https://github.com/nguyencanhtrung/llmtop/blob/main/LICENSE)
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/nguyencanhtrung/llmtop/main/docs/assets/overview-dark.png">
-  <img src="https://raw.githubusercontent.com/nguyencanhtrung/llmtop/main/docs/assets/overview-light.png" alt="Console overview with output tokens, cost, sessions, cache savings and daily activity" width="900">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/overview-dark.png">
+  <img src="docs/assets/overview-light.png" alt="Console overview with output tokens, cost, sessions, cache savings and daily activity" width="900">
 </picture>
 
 <sub>Console overview with 30 days of synthetic data.</sub>
@@ -42,26 +42,24 @@ llmtop reads local transcripts, stores an append-only archive, and indexes usage
 - **Sessions.** Open matching sessions from charts, project rows, and model rows. Select a title for details.
 - **Shortcuts.** Use **⌘K** or **Ctrl+K** for commands, **1–7** for tabs, **/** for search, and **?** or **F1** for help.
 
-## Views
+## Features
 
-| View | Includes |
-| --- | --- |
-| Overview & Projects | Cost, output, cache savings, speed, trends, and project cost share |
-| Models & Subagents | Request behavior, effort, and delegated work |
-| Activity | Working hours, tools, skills, and cache rebuilds |
-| Context & Sessions | Compaction replay, context costs, and session details |
+- **Usage and cost.** Track tokens, spending, cache savings, and speed across providers.
+- **Project trends.** Compare daily output and cost by project or model.
+- **Session details.** Inspect session totals, effort, and delegated work.
+- **Context analysis.** Compare cache rebuilds and test compaction thresholds.
 
 <details>
 <summary><strong>Console screenshots</strong></summary>
 
 | View | Light | Dark |
 | --- | --- | --- |
-| Overview | [Image](https://raw.githubusercontent.com/nguyencanhtrung/llmtop/main/docs/assets/overview-light.png) | [Image](https://raw.githubusercontent.com/nguyencanhtrung/llmtop/main/docs/assets/overview-dark.png) |
-| Subagents | [Image](https://raw.githubusercontent.com/nguyencanhtrung/llmtop/main/docs/assets/models-light.png) | [Image](https://raw.githubusercontent.com/nguyencanhtrung/llmtop/main/docs/assets/models-dark.png) |
-| Project cost share | [Image](https://raw.githubusercontent.com/nguyencanhtrung/llmtop/main/docs/assets/treemap-light.png) | [Image](https://raw.githubusercontent.com/nguyencanhtrung/llmtop/main/docs/assets/treemap-dark.png) |
-| Activity | [Image](https://raw.githubusercontent.com/nguyencanhtrung/llmtop/main/docs/assets/cache-light.png) | [Image](https://raw.githubusercontent.com/nguyencanhtrung/llmtop/main/docs/assets/cache-dark.png) |
-| Context | [Image](https://raw.githubusercontent.com/nguyencanhtrung/llmtop/main/docs/assets/context-light.png) | [Image](https://raw.githubusercontent.com/nguyencanhtrung/llmtop/main/docs/assets/context-dark.png) |
-| Sessions | [Image](https://raw.githubusercontent.com/nguyencanhtrung/llmtop/main/docs/assets/sessions-light.png) | [Image](https://raw.githubusercontent.com/nguyencanhtrung/llmtop/main/docs/assets/sessions-dark.png) |
+| Overview | [Image](docs/assets/overview-light.png) | [Image](docs/assets/overview-dark.png) |
+| Subagents | [Image](docs/assets/models-light.png) | [Image](docs/assets/models-dark.png) |
+| Project cost share | [Image](docs/assets/treemap-light.png) | [Image](docs/assets/treemap-dark.png) |
+| Activity | [Image](docs/assets/cache-light.png) | [Image](docs/assets/cache-dark.png) |
+| Context | [Image](docs/assets/context-light.png) | [Image](docs/assets/context-dark.png) |
+| Sessions | [Image](docs/assets/sessions-light.png) | [Image](docs/assets/sessions-dark.png) |
 
 </details>
 
@@ -70,16 +68,16 @@ llmtop reads local transcripts, stores an append-only archive, and indexes usage
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/nguyencanhtrung/llmtop/main/docs/assets/top-projects-console-dark.png">
-    <img src="https://raw.githubusercontent.com/nguyencanhtrung/llmtop/main/docs/assets/top-projects-console-light.png" alt="Top projects in Console" width="455">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/top-projects-console-dark.png">
+    <img src="docs/assets/top-projects-console-light.png" alt="Top projects in Console" width="455">
   </picture>
   <br><sub>Console</sub>
 </p>
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/nguyencanhtrung/llmtop/main/docs/assets/top-projects-donut-dark.png">
-    <img src="https://raw.githubusercontent.com/nguyencanhtrung/llmtop/main/docs/assets/top-projects-donut-light.png" alt="Top projects in Donut" width="455">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/top-projects-donut-dark.png">
+    <img src="docs/assets/top-projects-donut-light.png" alt="Top projects in Donut" width="455">
   </picture>
   <br><sub>Donut</sub>
 </p>
@@ -130,7 +128,7 @@ make demo         # Synthetic dashboard at http://localhost:4311
 make test
 make check
 make build
-make screenshots  # Refresh the Console gallery with Chrome
+make screenshots  # Refresh README screenshots with Chrome
 ```
 
 ## License

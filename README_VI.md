@@ -7,7 +7,7 @@
 
 **Theo dõi mức sử dụng và chi phí Claude Code, Codex và Antigravity ngay trên máy**
 
-[English](README.md) · [Bắt đầu](#bắt-đầu) · [Dashboard](#dashboard) · [CLI](#cli)
+[English](README.md) · [Bắt đầu](#bắt-đầu) · [Tính năng](#tính-năng) · [Dashboard](#dashboard) · [CLI](#cli)
 
 [![npm](https://img.shields.io/npm/v/llmtop?color=blue)](https://www.npmjs.com/package/llmtop)
 [![Node.js](https://img.shields.io/badge/node-%3E%3D22.15-blue)](package.json)
@@ -42,14 +42,12 @@ llmtop đọc transcript trên máy, lưu vào kho chỉ ghi thêm và lập ch�
 - **Phiên.** Mở các phiên liên quan từ biểu đồ, dòng dự án hoặc model. Chọn tiêu đề phiên để xem chi tiết.
 - **Phím tắt.** **⌘K** hoặc **Ctrl+K** mở bảng lệnh, **1–7** đổi tab, **/** tìm kiếm, **?** hoặc **F1** mở trợ giúp.
 
-## Các tab
+## Tính năng
 
-| Tab | Nội dung |
-| --- | --- |
-| Tổng quan và Dự án | Chi phí, token đầu ra, cache tiết kiệm, tốc độ, xu hướng và tỷ trọng chi phí |
-| Model và Subagent | Đặc điểm request, effort và công việc giao cho subagent |
-| Hoạt động | Giờ làm việc, công cụ, skill và số lần dựng lại cache |
-| Context và Phiên | Mô phỏng nén, chi phí context và chi tiết phiên |
+- **Mức sử dụng và chi phí.** Theo dõi token, chi phí, cache tiết kiệm và tốc độ theo provider.
+- **Xu hướng dự án.** So sánh token đầu ra và chi phí theo ngày, dự án hoặc model.
+- **Chi tiết phiên.** Xem tổng số liệu, effort và công việc giao cho subagent.
+- **Phân tích context.** So sánh các lần dựng lại cache và thử ngưỡng nén.
 
 <details>
 <summary><strong>Ảnh giao diện Console sáng và tối</strong></summary>
@@ -130,7 +128,7 @@ make demo         # Phục vụ dữ liệu minh họa ở http://localhost:4311
 make test
 make check
 make build
-make screenshots  # Chụp lại bộ ảnh Console bằng Chrome
+make screenshots  # Chụp lại ảnh README bằng Chrome
 ```
 
 ## Giấy phép
