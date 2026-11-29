@@ -18,9 +18,15 @@
   <img src="docs/assets/overview-light.png" alt="Console overview with output tokens, cost, sessions, cache savings and daily activity" width="900">
 </picture>
 
-<sub>Console overview with 30 days of synthetic data.</sub>
-
 </div>
+
+_Console overview with 30 days of synthetic data._
+
+## Why llmtop?
+
+- **Local by default.** Read existing transcripts with zero setup. No API keys, proxy, or telemetry.
+- **Cache efficiency.** Estimate what prompt caching saves and compare the cost of different context compaction thresholds.
+- **Web and CLI.** Explore charts in the browser or pipe `--json` into scripts and status lines.
 
 ## Quickstart
 
@@ -33,7 +39,10 @@ llmtop start
 
 Open <http://localhost:4310>. Use `llmtop stop` to stop the server or `npx llmtop serve` to try it without installing.
 
-llmtop reads local transcripts, stores an append-only archive, and indexes usage in SQLite. The dashboard listens on loopback and sends no telemetry.
+## How it works
+
+llmtop scans `~/.claude/projects`, `~/.codex/sessions`, and `~/.gemini/antigravity-cli` by default. Claude Code, Codex, and Antigravity need no changes.
+It copies new records into a local append-only archive and indexes them in SQLite. The dashboard and CLI query the same local data. [Data sources and storage](docs/data-sources.md)
 
 ## Dashboard
 
@@ -49,17 +58,31 @@ llmtop reads local transcripts, stores an append-only archive, and indexes usage
 - **Session details.** Inspect session totals, effort, and delegated work.
 - **Context analysis.** Compare cache rebuilds and test compaction thresholds.
 
-<details>
-<summary><strong>Console screenshots</strong></summary>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/context-dark.png">
+  <img src="docs/assets/context-light.png" alt="Estimated context costs at different compaction thresholds" width="760">
+</picture>
 
-| View | Light | Dark |
-| --- | --- | --- |
-| Overview | [Image](docs/assets/overview-light.png) | [Image](docs/assets/overview-dark.png) |
-| Subagents | [Image](docs/assets/models-light.png) | [Image](docs/assets/models-dark.png) |
-| Project cost share | [Image](docs/assets/treemap-light.png) | [Image](docs/assets/treemap-dark.png) |
-| Activity | [Image](docs/assets/cache-light.png) | [Image](docs/assets/cache-dark.png) |
-| Context | [Image](docs/assets/context-light.png) | [Image](docs/assets/context-dark.png) |
-| Sessions | [Image](docs/assets/sessions-light.png) | [Image](docs/assets/sessions-dark.png) |
+_Context costs by compaction threshold._
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/models-dark.png">
+  <img src="docs/assets/models-light.png" alt="Main thread and subagent output by model" width="760">
+</picture>
+
+_Main thread and subagent output by model._
+
+<details>
+<summary><strong>View all Light &amp; Dark screenshots</strong></summary>
+
+| Light | Dark |
+| --- | --- |
+| [Overview](docs/assets/overview-light.png) | [Overview](docs/assets/overview-dark.png) |
+| [Subagents](docs/assets/models-light.png) | [Subagents](docs/assets/models-dark.png) |
+| [Project cost share](docs/assets/treemap-light.png) | [Project cost share](docs/assets/treemap-dark.png) |
+| [Activity](docs/assets/cache-light.png) | [Activity](docs/assets/cache-dark.png) |
+| [Context](docs/assets/context-light.png) | [Context](docs/assets/context-dark.png) |
+| [Sessions](docs/assets/sessions-light.png) | [Sessions](docs/assets/sessions-dark.png) |
 
 </details>
 
@@ -86,16 +109,18 @@ llmtop reads local transcripts, stores an append-only archive, and indexes usage
 
 ## CLI
 
-The CLI and dashboard give the same totals for the same date range and filters. Listing commands support `--json`.
+Run `llmtop` in a terminal after installation. From a source checkout, use `node bin/llmtop.mjs` instead. Both require Node.js 22.15+.
 
 ```bash
 llmtop serve                       # Run the dashboard in the foreground
 llmtop scan                        # Archive and index new transcript lines
-llmtop usage --days 14 --by model  # Summarize usage by model
+llmtop usage --days 14 --by model --json
 llmtop prices                      # Check model pricing
 llmtop show <session>:<line>        # Print an archived record
 llmtop --help
 ```
+
+The CLI and dashboard give the same totals for the same date range and filters.
 
 ## Update & Uninstall
 
@@ -114,6 +139,7 @@ The optional config is `~/.config/llmtop/config.json`. Override paths with `XDG_
 
 | Documentation | Contents |
 | --- | --- |
+| [Data sources](docs/data-sources.md) | Transcript paths and local storage |
 | [Example config](llmtop.config.example.json) | Data sources and server options |
 | [Pricing](prices.md) | Token rates by model |
 | [Contributing](CONTRIBUTING.md) | Development workflow |

@@ -18,9 +18,15 @@
   <img src="docs/assets/overview-light.png" alt="Tổng quan Console với token đầu ra, chi phí, số phiên, cache tiết kiệm và hoạt động theo ngày" width="900">
 </picture>
 
-<sub>Tổng quan Console với 30 ngày dữ liệu giả lập.</sub>
-
 </div>
+
+_Tổng quan Console với 30 ngày dữ liệu giả lập._
+
+## Vì sao dùng llmtop?
+
+- **Chạy ngay trên máy.** Đọc transcript có sẵn, không cần cấu hình, khóa API hay proxy. Không gửi telemetry.
+- **Hiệu quả của cache.** Ước tính chi phí tiết kiệm nhờ prompt caching và so sánh chi phí ở các ngưỡng nén context.
+- **Web và CLI.** Xem biểu đồ trong trình duyệt hoặc xuất `--json` cho script và thanh trạng thái.
 
 ## Bắt đầu
 
@@ -33,7 +39,10 @@ llmtop start
 
 Mở <http://localhost:4310>. Dùng `llmtop stop` để dừng hoặc `npx llmtop serve` để dùng thử ngay.
 
-llmtop đọc transcript trên máy, lưu vào kho chỉ ghi thêm và lập chỉ mục bằng SQLite. Dashboard chỉ lắng nghe trên loopback và không gửi telemetry.
+## Cách hoạt động
+
+Theo mặc định, llmtop quét `~/.claude/projects`, `~/.codex/sessions` và `~/.gemini/antigravity-cli`. Bạn không cần đổi cấu hình Claude Code, Codex hay Antigravity.
+llmtop sao chép bản ghi mới vào kho cục bộ chỉ ghi thêm và lập chỉ mục bằng SQLite. Dashboard và CLI dùng chung dữ liệu này. [Nguồn dữ liệu và lưu trữ](docs/data-sources.md#tiếng-việt)
 
 ## Dashboard
 
@@ -49,17 +58,31 @@ llmtop đọc transcript trên máy, lưu vào kho chỉ ghi thêm và lập ch�
 - **Chi tiết phiên.** Xem tổng số liệu, effort và công việc giao cho subagent.
 - **Phân tích context.** So sánh các lần dựng lại cache và thử ngưỡng nén.
 
-<details>
-<summary><strong>Ảnh giao diện Console sáng và tối</strong></summary>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/context-dark.png">
+  <img src="docs/assets/context-light.png" alt="Chi phí context ước tính ở các ngưỡng nén khác nhau" width="760">
+</picture>
 
-| Tab | Sáng | Tối |
-| --- | --- | --- |
-| Tổng quan | [Ảnh](docs/assets/overview-light.png) | [Ảnh](docs/assets/overview-dark.png) |
-| Subagent | [Ảnh](docs/assets/models-light.png) | [Ảnh](docs/assets/models-dark.png) |
-| Dự án theo tỷ trọng chi phí | [Ảnh](docs/assets/treemap-light.png) | [Ảnh](docs/assets/treemap-dark.png) |
-| Hoạt động | [Ảnh](docs/assets/cache-light.png) | [Ảnh](docs/assets/cache-dark.png) |
-| Context | [Ảnh](docs/assets/context-light.png) | [Ảnh](docs/assets/context-dark.png) |
-| Phiên | [Ảnh](docs/assets/sessions-light.png) | [Ảnh](docs/assets/sessions-dark.png) |
+_Chi phí context theo ngưỡng nén._
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/models-dark.png">
+  <img src="docs/assets/models-light.png" alt="Token đầu ra của luồng chính và subagent theo model" width="760">
+</picture>
+
+_Token đầu ra của luồng chính và subagent theo model._
+
+<details>
+<summary><strong>Xem tất cả ảnh giao diện sáng và tối</strong></summary>
+
+| Sáng | Tối |
+| --- | --- |
+| [Tổng quan](docs/assets/overview-light.png) | [Tổng quan](docs/assets/overview-dark.png) |
+| [Subagent](docs/assets/models-light.png) | [Subagent](docs/assets/models-dark.png) |
+| [Tỷ trọng chi phí dự án](docs/assets/treemap-light.png) | [Tỷ trọng chi phí dự án](docs/assets/treemap-dark.png) |
+| [Hoạt động](docs/assets/cache-light.png) | [Hoạt động](docs/assets/cache-dark.png) |
+| [Context](docs/assets/context-light.png) | [Context](docs/assets/context-dark.png) |
+| [Phiên](docs/assets/sessions-light.png) | [Phiên](docs/assets/sessions-dark.png) |
 
 </details>
 
@@ -86,16 +109,18 @@ llmtop đọc transcript trên máy, lưu vào kho chỉ ghi thêm và lập ch�
 
 ## CLI
 
-CLI và dashboard cho cùng tổng số khi dùng chung khoảng ngày và bộ lọc. Các lệnh liệt kê hỗ trợ `--json`.
+Sau khi cài, chạy `llmtop` trong terminal. Nếu đang ở thư mục mã nguồn, dùng `node bin/llmtop.mjs`. Cả hai cách cần Node.js 22.15 trở lên.
 
 ```bash
 llmtop serve                       # Chạy dashboard trong terminal
 llmtop scan                        # Lưu và lập chỉ mục transcript mới
-llmtop usage --days 14 --by model  # Tổng hợp mức sử dụng theo model
+llmtop usage --days 14 --by model --json
 llmtop prices                      # Kiểm tra giá theo model
 llmtop show <session>:<line>        # In một bản ghi lưu trữ
 llmtop --help
 ```
+
+CLI và dashboard cho cùng tổng số khi dùng chung khoảng ngày và bộ lọc.
 
 ## Cập nhật và gỡ cài đặt
 
@@ -114,6 +139,7 @@ Cấu hình tùy chọn nằm trong `~/.config/llmtop/config.json`. Bạn có th
 
 | Tài liệu | Nội dung |
 | --- | --- |
+| [Nguồn dữ liệu](docs/data-sources.md#tiếng-việt) | Đường dẫn transcript và lưu trữ cục bộ |
 | [Cấu hình mẫu](llmtop.config.example.json) | Các tùy chọn đọc dữ liệu và chạy dashboard |
 | [Bảng giá](prices.md) | Giá token theo model và thời điểm |
 | [Hướng dẫn đóng góp](CONTRIBUTING.md) | Quy trình phát triển và kiểm tra |

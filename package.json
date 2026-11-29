@@ -1,8 +1,8 @@
 {
   "name": "llmtop",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "type": "module",
-  "description": "Local usage and cost analytics dashboard and CLI for Claude Code, Codex and Antigravity",
+  "description": "Local token usage, cache savings, and cost analytics dashboard and CLI for Claude Code, Codex, and Antigravity.",
   "author": "Trung Nguyen",
   "license": "MIT",
   "repository": {
@@ -14,17 +14,19 @@
     "url": "https://github.com/nguyencanhtrung/llmtop/issues"
   },
   "keywords": [
-    "llm",
     "claude-code",
+    "claude",
     "codex",
+    "openai-codex",
     "antigravity",
-    "ai",
-    "usage",
-    "cost",
-    "analytics",
+    "token-usage",
+    "cache-savings",
+    "cost-tracker",
+    "llm-analytics",
+    "ai-agent",
     "dashboard",
     "cli",
-    "sqlite"
+    "local-first"
   ],
   "publishConfig": {
     "access": "public"
