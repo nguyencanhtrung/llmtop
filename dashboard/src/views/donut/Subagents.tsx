@@ -20,7 +20,7 @@ export function Subagents({ F }: { F: Fact[] }) {
   ];
   const kpis = [
     { label: t("subs"), value: f.int(count) },
-    { label: t("subCost"), value: f.usd(subCost), detail: L.ofAllCost(f.pct(share(subCost, all.c))), cost: true },
+    { label: t("subCost"), value: f.usd(subCost), detail: L.ofAllCost(f.pct(share(subCost, all.c))) },
     { label: t("subRequests"), value: f.pct(share(subRequests, all.q)), detail: f.int(subRequests) },
     { label: t("otherModel"), value: count ? f.pct(share(moved, count)) : "—", detail: count ? f.int(moved) : undefined },
     { label: t("belowMain"), value: ranked ? f.pct(share(lo, ranked)) : "—", detail: ranked ? f.int(lo) : undefined },
@@ -34,9 +34,9 @@ export function Subagents({ F }: { F: Fact[] }) {
   return (
     <div className="donut-view donut-model-view">
       <dl className="donut-sub-kpis">
-        {kpis.map(({ label, value, detail, cost }) => (
+        {kpis.map(({ label, value, detail }) => (
           <div key={label}>
-            <dt>{label}</dt><dd className={cost ? "num donut-sub-cost" : "num"}>{value}</dd>
+            <dt>{label}</dt><dd className="num">{value}</dd>
             {detail && <small>{detail}</small>}
           </div>
         ))}

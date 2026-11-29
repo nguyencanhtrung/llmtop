@@ -114,7 +114,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.donut-sub-kpis .donut-sub-cost { color: var(--ink); }
 .donut-thread-cost-summary {
   display: flex;
   justify-content: space-between;
@@ -163,7 +162,6 @@
     padding: var(--space-2);
   }
   .donut-model-view .console-model-table :is(th, td) { padding: var(--space-1) var(--space-2); }
-  .donut-model-view button { min-width: var(--tap-min); min-height: var(--tap-min); }
   .donut-sub-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .donut-sub-kpis > div { border-block-end: 1px solid var(--line); }
   .donut-sub-kpis > div:first-child { grid-column: 1 / -1; }

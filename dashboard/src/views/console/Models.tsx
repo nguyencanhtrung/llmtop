@@ -108,7 +108,7 @@ export function Behaviors({ rows, panelClass = "console-panel" }: { rows: Behavi
   return (
     <section className={panelClass}>
       <header><h2>{t("behave")}</h2><span className="hint">{t("onAverage")}</span></header>
-      <table className="console-model-table">
+      <table className="console-model-table compact-metrics">
         <thead><tr><th scope="col">{t("model")}</th>{fields.map((field) => <th key={field.label} scope="col">{field.label}</th>)}</tr></thead>
         <tbody>{rows.map((b) => (
           <tr key={b.m}>
@@ -160,7 +160,7 @@ export function Efforts({ data, panelClass = "console-panel" }: { data: ModelsVM
       </section>
       <section className={panelClass}>
         <header><h2>{t("price")}</h2><Info label={t("howToRead")}><p>{t("priceInfo")}</p></Info></header>
-        <table className="console-model-table">
+        <table className="console-model-table compact-metrics">
           <thead><tr><th scope="col">{t("model")}</th>{lv.map((e) => <th scope="col" key={e}><ModelDot color={effortColor(e)} />{M.efforts[e]}</th>)}</tr></thead>
           <tbody>{price.map(({ n, m, cells }) => (
             <tr key={m}>
