@@ -37,7 +37,7 @@ Or run in the foreground with `llmtop serve`, or without installing via `npx llm
 
 ## Dashboard
 
-The dashboard opens in **Console** on a fresh browser profile. Switch to **Donut** or **Classic** in Settings. All three styles show the same figures for a given date range and filters. Console uses striped meters, Donut uses rings and solid bars, and Classic keeps the sidebar layout. Change language (VI/EN) and theme in the header. The browser remembers these settings, including which providers you show.
+The dashboard opens in **Console** and English on a fresh browser profile. While data loads, Console shows a startup log and Donut shows a progress ring. The startup screen uses your saved style, theme and language. Switch to **Donut** or **Classic** in Settings. All three styles show the same figures for a given date range and filters. Console uses striped meters, Donut uses rings and solid bars, and Classic keeps the sidebar layout. Change language (VI/EN) and theme in the header. The browser remembers these settings, including which providers you show.
 
 The default range is **14 days**. Use the date picker for today, 7, 14 or 30 days, all time, or a custom range. Filter by provider, project, model and effort. On mobile, open Filters to edit your selection and apply it. A link keeps the current view and filters.
 

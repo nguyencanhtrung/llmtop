@@ -18,6 +18,23 @@ export function scanShare(progress: ScanProgress | null) {
   return share === null ? null : Math.max(0, Math.min(1, share));
 }
 
+export function bootVM(progress: ScanProgress | null, busy: boolean, error?: string) {
+  const phase: ScanProgress["step"] | "loading" | "error" = error ? "error" : busy ? progress?.step ?? "find" : "loading";
+  const scan = phase === "find" || phase === "read" || phase === "finish" ? progress : null;
+  return {
+    phase,
+    reason: scan?.reason ?? "first",
+    share: scanShare(scan),
+    done: scan?.done ?? null,
+    total: scan?.total ?? null,
+    mb: scan ? Math.round(scan.bytes / 1e6) : null,
+    mbTotal: scan ? Math.round(scan.totalBytes / 1e6) : null,
+    status: error ? errorInfo(error).status : undefined,
+  };
+}
+
+export type BootVM = ReturnType<typeof bootVM>;
+
 export function emptyRangeInfo(M: Model, filter: Filter) {
   const dates = slice(M, filter, M.first, M.today).map((fact) => fact.d);
   const last = dates.reduce((last, day) => day > last ? day : last, "");

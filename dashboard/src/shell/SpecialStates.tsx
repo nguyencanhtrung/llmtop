@@ -1,19 +1,49 @@
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { useDash } from "../dash.ts";
 import type { Fmt } from "../format.ts";
 import type { Key } from "../i18n.tsx";
 import type { Fact } from "../model.ts";
 import { FILTER_KEYS, type FilterKey } from "../vm/filterChoices.ts";
-import { emptyRangeInfo, errorInfo, scanShare, searchScope, type ScanProgress } from "../vm/specialStates.ts";
+import { ConsoleBoot } from "../views/console/ConsoleBoot.tsx";
+import { DonutBoot } from "../views/donut/DonutBoot.tsx";
+import { bootVM, emptyRangeInfo, errorInfo, scanShare, searchScope, type ScanProgress } from "../vm/specialStates.ts";
 import "../styles/states.css";
 
 const reason = { first: "bootFirst", rebuild: "bootRebuild", update: "bootUpdate" } as const;
 const reset = { provider: "", project: "", model: "", effort: "" };
 
-export function Boot({ brand, progress, busy, error, retry, t, f }: {
+type BootProps = {
   brand: ReactNode; progress: ScanProgress | null; busy: boolean; error?: string; retry: () => void;
   t: (key: Key) => string; f: Fmt;
-}) {
+};
+
+export function Boot(props: BootProps) {
+  const { busy, error, retry, progress, brand, t, f } = props;
+  const style = document.documentElement.dataset.style;
+  const failed = style !== "classic" && Boolean(error) && !busy;
+  useEffect(() => {
+    if (!failed) return;
+    const keydown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.repeat || event.isComposing
+        || event.ctrlKey || event.altKey || event.metaKey || event.key.toLowerCase() !== "r") return;
+      const target = event.target;
+      if (target instanceof HTMLElement && (target.isContentEditable || target.closest("input, textarea, select"))) return;
+      event.preventDefault();
+      retry();
+    };
+    document.addEventListener("keydown", keydown);
+    return () => document.removeEventListener("keydown", keydown);
+  }, [failed, retry]);
+
+  if (style === "classic") return <ClassicBoot {...props} />;
+
+  const vm = bootVM(progress, busy, error);
+  const title = t(vm.phase === "error" ? "loadFail" : vm.phase === "loading" ? "loading" : reason[vm.reason]);
+  const View = style === "donut" ? DonutBoot : ConsoleBoot;
+  return <View {...{ vm, title, brand, retry, t, f }} />;
+}
+
+function ClassicBoot({ brand, progress, busy, error, retry, t, f }: BootProps) {
   const share = scanShare(progress);
   const status = error ? errorInfo(error).status : undefined;
   const message = !busy ? t("loading") : !progress || progress.step === "find" ? t("bootFind")

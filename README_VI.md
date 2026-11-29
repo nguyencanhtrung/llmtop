@@ -39,7 +39,7 @@ Mở <http://localhost:4310>. Để chạy trong terminal, dùng `llmtop serve` 
 
 ## Dashboard
 
-Dashboard mở ở kiểu **Console** khi bạn truy cập lần đầu. Bạn có thể chuyển sang **Donut** hoặc **Cổ điển** trong **Cài đặt**. Cùng khoảng ngày và bộ lọc sẽ cho cùng số liệu ở cả ba kiểu. Console dùng thanh sọc, Donut dùng biểu đồ vòng và thanh đặc, còn Cổ điển giữ bố cục thanh bên. Đổi ngôn ngữ (VI/EN) và chủ đề ngay trên thanh tiêu đề. Trình duyệt lưu các lựa chọn này và danh sách provider bạn muốn hiển thị.
+Khi truy cập lần đầu, dashboard mở ở kiểu **Console** và dùng tiếng Anh. Trong lúc tải dữ liệu, Console hiển thị nhật ký khởi động, còn Donut hiển thị vòng tiến độ. Màn hình khởi động dùng kiểu, chủ đề và ngôn ngữ đã lưu. Bạn có thể chuyển sang **Donut** hoặc **Cổ điển** trong **Cài đặt**. Cùng khoảng ngày và bộ lọc sẽ cho cùng số liệu ở cả ba kiểu. Console dùng thanh sọc, Donut dùng biểu đồ vòng và thanh đặc, còn Cổ điển giữ bố cục thanh bên. Đổi ngôn ngữ (VI/EN) và chủ đề ngay trên thanh tiêu đề. Trình duyệt lưu các lựa chọn này và danh sách provider bạn muốn hiển thị.
 
 Khoảng mặc định là **14 ngày**. Bạn có thể chọn hôm nay, 7, 14, 30 ngày, toàn bộ hoặc một khoảng tùy chỉnh. Lọc theo provider, dự án, model và effort. Trên điện thoại, mở **Bộ lọc**, chỉnh các lựa chọn rồi áp dụng. Đường dẫn lưu tab và bộ lọc đang dùng.
 

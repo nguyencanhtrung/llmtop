@@ -1,0 +1,165 @@
+.donut-boot {
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: var(--space-8);
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-sans);
+}
+.donut-boot-content {
+  display: grid;
+  gap: var(--space-5);
+  width: min(480px, 100%);
+}
+.donut-boot .brand {
+  justify-content: center;
+  padding: 0;
+}
+.donut-boot-card {
+  display: grid;
+  justify-items: center;
+  gap: 18px;
+  min-width: 0;
+  padding: var(--space-8);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--panel);
+  text-align: center;
+}
+.donut-boot-ring {
+  position: relative;
+  width: min(240px, 100%);
+  aspect-ratio: 1;
+}
+.donut-boot-ring svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke-width: 22;
+}
+.donut-boot-track { stroke: var(--wash); }
+.donut-boot-arc {
+  stroke: var(--work);
+  stroke-linecap: round;
+  transform: rotate(-90deg);
+  transform-origin: center;
+}
+.donut-boot-arc[data-wait] { animation: donut-boot-spin 1.2s linear infinite; }
+@keyframes donut-boot-spin {
+  to { transform: rotate(270deg); }
+}
+.donut-boot-ring-text {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+}
+.donut-boot-label { color: var(--muted); font-size: 13px; }
+.donut-boot-percent {
+  font: var(--fw-heavy) 44px/1.1 var(--font-mono);
+  letter-spacing: -.04em;
+}
+.donut-boot-count {
+  max-width: 150px;
+  color: var(--ink-2);
+  font: 13px/var(--lh-body) var(--font-mono);
+}
+.donut-boot h1 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 22px;
+  font-weight: var(--fw-heavy);
+}
+.donut-boot-steps {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.donut-boot-steps li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.donut-boot-steps li + li::before {
+  content: "";
+  width: 16px;
+  height: 2px;
+  background: var(--line);
+}
+.donut-boot-steps span {
+  display: flex;
+  align-items: center;
+  height: 32px;
+  padding-inline: 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 16px;
+  color: var(--muted);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.donut-boot-steps [data-done] {
+  border-color: transparent;
+  background: var(--wash);
+  color: var(--ink-2);
+}
+.donut-boot-steps [aria-current="step"] {
+  border-color: transparent;
+  background: var(--ink);
+  color: var(--bg);
+  font-weight: var(--fw-semibold);
+}
+.donut-boot :is(p, .donut-boot-retry) { margin: 0; }
+.donut-boot-bytes {
+  color: var(--muted);
+  font: var(--fs-sm)/var(--lh-body) var(--font-mono);
+}
+.donut-boot-hint { color: var(--muted); font-size: 13px; }
+.donut-boot [data-phase="error"] { --boot-error-ink: var(--bad); }
+.donut-boot [data-phase="error"] .donut-boot-arc { stroke: var(--boot-error-ink); }
+.donut-boot [data-phase="error"] h1,
+.donut-boot-error-mark { color: var(--boot-error-ink); }
+.donut-boot-error-mark {
+  font-size: 44px;
+  font-weight: var(--fw-heavy);
+  line-height: 1;
+}
+.donut-boot-error-mark + .donut-boot-count { margin-top: 6px; }
+.donut-boot-help { color: var(--ink-2); font-size: var(--fs-md); }
+.donut-boot-retry {
+  min-height: var(--tap-min);
+  padding-inline: 22px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--ink);
+  color: var(--inverse-ink);
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semibold);
+  cursor: pointer;
+}
+.donut-boot-retry:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+
+@media (max-width: 639px) {
+  .donut-boot { padding: var(--space-4); }
+  .donut-boot-card { padding: var(--space-6) 18px; }
+  .donut-boot-ring { width: min(220px, 100%); }
+  .donut-boot h1 { font-size: 19px; }
+}
+@media (max-width: 350px) {
+  .donut-boot-steps span { padding-inline: var(--space-2); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .donut-boot-arc[data-wait] {
+    animation: none;
+    stroke-dasharray: none;
+    opacity: .35;
+  }
+}

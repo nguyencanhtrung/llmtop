@@ -1,8 +1,26 @@
+import type { Lang } from "../i18n.tsx";
 import { providerOptions, type Model } from "../model.ts";
 
 export const STYLES = ["classic", "console", "donut"] as const;
 export type Style = (typeof STYLES)[number];
 export type Theme = "light" | "dark";
+
+// Preferences belong to this browser. Storage can be unavailable.
+export const store = {
+  get: (key: string) => { try { return localStorage.getItem(key); } catch { return null; } },
+  set: (key: string, value: string) => { try { localStorage.setItem(key, value); } catch { /* not remembered */ } },
+};
+
+export function readLanguage(): Lang {
+  const saved = store.get("llmtop.lang");
+  return saved === "en" || saved === "vi" ? saved : "en";
+}
+
+export function readTheme(): Theme {
+  const saved = store.get("llmtop.theme");
+  return saved === "dark" || saved === "light" ? saved
+    : matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+}
 
 export function readStyle(value: string | null): Style {
   return value === "classic" || value === "donut" ? value : "console";

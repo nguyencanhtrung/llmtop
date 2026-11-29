@@ -4,7 +4,7 @@ import { buildModel, slice, type Filter, type Payload, type Session } from "./mo
 import { DEFAULTS } from "./state.ts";
 import { makeFmt } from "./format.ts";
 import { paletteFilters, suggestFilters } from "./vm/palette.ts";
-import { emptyRangeInfo, errorInfo, scanShare } from "./vm/specialStates.ts";
+import { bootVM, emptyRangeInfo, errorInfo, scanShare } from "./vm/specialStates.ts";
 import { buildActivityVM } from "./vm/activity.ts";
 import { buildColorVM } from "./vm/colors.ts";
 import { buildContextVM } from "./vm/context.ts";
@@ -154,4 +154,30 @@ test("related sessions match the selected event scope without dropping other dat
   assert.deepEqual(buildSessionsVM(model, facts, { ...S, sessionsBy: "subagent" }, 10, filter).rows.map(({ s, o }) => [s, o]), [[0, 40]]);
   assert.deepEqual(buildSessionsVM(model, facts, { ...S, sessionsBy: "compaction" }, 10, filter).rows.map(({ s }) => s), [0]);
   assert.equal(buildSessionsVM(model, facts, { ...S, sessionsBy: "compaction" }, 10, { ...filter, model: 1 }).total, 0);
+});
+
+test("bootVM maps loading, find, read, finish and error", () => {
+  const reading = {
+    reason: "rebuild", step: "read", done: 1563, total: 2441, bytes: 181600000, totalBytes: 284000000,
+  } as const;
+  const waiting = {
+    reason: "first", share: null, done: null, total: null, mb: null, mbTotal: null, status: undefined,
+  } as const;
+  assert.deepEqual(bootVM(reading, false), { phase: "loading", ...waiting });
+  assert.deepEqual(bootVM(null, true), { phase: "find", ...waiting });
+  assert.deepEqual(bootVM({ ...reading, step: "find", done: 10, bytes: 0, totalBytes: 0 }, true), {
+    phase: "find", reason: "rebuild", share: null, done: 10, total: 2441, mb: 0, mbTotal: 0, status: undefined,
+  });
+  assert.deepEqual(bootVM(reading, true), {
+    phase: "read", reason: "rebuild", share: 181600000 / 284000000, done: 1563, total: 2441, mb: 182, mbTotal: 284, status: undefined,
+  });
+  assert.deepEqual(bootVM({ ...reading, reason: "update", step: "finish", done: 2441 }, true), {
+    phase: "finish", reason: "update", share: 1, done: 2441, total: 2441, mb: 182, mbTotal: 284, status: undefined,
+  });
+  assert.deepEqual(bootVM(reading, false, "HTTP 500 synthetic failure at /fixtures/demo.jsonl"), {
+    phase: "error", ...waiting, status: "500",
+  });
+  assert.deepEqual(bootVM(null, false, "offline"), { phase: "error", ...waiting });
+  assert.equal(bootVM({ ...reading, totalBytes: 0 }, true).share, 1563 / 2441);
+  assert.equal(bootVM({ ...reading, totalBytes: 0, total: 0 }, true).share, null);
 });
