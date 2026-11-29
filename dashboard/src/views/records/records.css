@@ -97,9 +97,9 @@ button.record-project-tile { cursor: pointer; }
   font-weight: var(--fw-medium);
 }
 .record-quick-sort .field[aria-pressed="true"] {
-  background: var(--inverse-bg);
-  border-color: var(--inverse-bg);
-  color: var(--inverse-ink);
+  background: var(--selected-bg);
+  border-color: var(--selected-line);
+  font-weight: var(--fw-semibold);
 }
 .record-quick-sort .field:focus-visible, .donut-view .record-session-more:focus-visible {
   outline: none;
