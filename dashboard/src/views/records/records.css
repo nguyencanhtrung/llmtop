@@ -1,4 +1,4 @@
-.record-project-map { position: relative; min-width: 0; }
+.record-project-map { position: relative; }
 .record-project-tile {
   position: absolute;
   display: grid;
@@ -77,10 +77,8 @@ button.record-project-tile { cursor: pointer; }
     text-align: start;
     white-space: normal;
   }
-  .record-project-share { grid-column: 2; }
   .record-project-name { text-align: end; }
-  .record-table .rowlink, .record-session-more, .record-sessions .search,
-  .record-sessions .search .clear { min-height: var(--tap-min); min-width: var(--tap-min); }
+  .record-sessions .search { min-height: var(--tap-min); }
   .record-sessions .search { max-width: 100%; }
   .record-sessions .search input { width: 100%; }
 }
@@ -111,7 +109,6 @@ button.record-project-tile { cursor: pointer; }
 .donut-view .record-project-tile {
   align-content: space-between;
   padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-md);
 }
 .donut-view .record-project-tile .num { font-size: var(--fs-kpi); font-weight: var(--fw-heavy); }
 .donut-view .record-table tbody tr:hover { background: var(--row-active); }
@@ -119,8 +116,10 @@ button.record-project-tile { cursor: pointer; }
 .donut-view .record-table th, .donut-view .record-table td { padding: var(--space-2); }
 
 @media (max-width: 639px) {
-  .record-quick-sort .field { min-height: var(--tap-min); min-width: var(--tap-min); }
   .donut-view .record-table td { padding: var(--space-1) 0; }
   .donut-view .record-table .record-title { padding: 0 0 var(--space-2); }
-  .donut-view .record-project-tile .num { font-size: var(--fs-xl); }
+  .donut-view .record-project-map { display: grid; grid-template-columns: 1fr 1fr; }
+  .donut-view :is(.record-project-map, .record-project-tile) { height: auto !important; }
+  .donut-view .record-project-tile { position: static; width: auto !important; }
+  .donut-view .record-project-tile strong { white-space: normal; overflow-wrap: anywhere; }
 }

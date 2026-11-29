@@ -117,14 +117,15 @@ function ProjectMap({ items, total, open, variant }: Pick<ProjectsVM, "items" | 
         const rect = bounds[i];
         if (!rect.w || !rect.h) return null;
         const name = active ? M.projects[p] : `${t("other")} (${f.int(others.length)})`;
-        const label = `${f.fmt(S.metric, v)} · ${f.pct(v / total)}`;
+        const percent = f.pct(v / total);
+        const label = `${f.fmt(S.metric, v)} · ${percent}`;
         const style = { left: rect.x, top: rect.y, width: rect.w, height: rect.h,
           background: `var(${active ? colors.projects[p] : "--proj-other"})`,
           color: `var(${active ? colors.projectInk[p] : "--proj-ink-other"})` };
-        const content = <><strong>{name}</strong><span className="num">{f.pct(v / total)}</span></>;
+        const content = <><strong>{name}</strong><span className="num">{percent}</span></>;
         const about = tip(name, [["", t(S.metric), label]]);
-        return active && (width >= 640 || (rect.w >= 44 && rect.h >= 44))
-          ? <button type="button" key={p} className="record-project-tile" style={style} title={name} aria-label={`${name}: ${label}`} data-tip={about} onClick={() => open(p)}>{content}</button>
+        return active && (variant === "donut" || width >= 640 || (rect.w >= 44 && rect.h >= 44))
+          ? <button type="button" key={p} className="record-project-tile" style={style} title={name} data-tip={about} onClick={() => open(p)}>{content}</button>
           : <div key={p} className="record-project-tile" style={style} tabIndex={0} title={name} data-tip={about}>{content}</div>;
       })}
     </div>
