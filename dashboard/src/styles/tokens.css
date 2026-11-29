@@ -126,6 +126,6 @@
 /* Console bars are striped; Donut bars are solid and rounded. Use one class and let the style decide. */
 [data-style="console"] .bar-fill { background: repeating-linear-gradient(90deg, var(--c) 0 3px, transparent 3px 5px); }
 [data-style="donut"]   .bar-fill { background: var(--c); border-radius: var(--bar-radius); }
-.num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+[data-renderer="console"] .num, [data-renderer="donut"] .num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 .swipe { overflow-x: auto; scrollbar-width: none; scroll-snap-type: x proximity; }
 .swipe::-webkit-scrollbar { display: none; }

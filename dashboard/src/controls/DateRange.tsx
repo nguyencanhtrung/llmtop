@@ -20,11 +20,11 @@ function weeks(m: string) {
 
 type Props = {
   from: string; to: string; min: string; max: string; onChange: (from: string, to: string) => void;
-  locale: string; weekdays: readonly string[]; label: string; prevLabel: string; nextLabel: string;
+  locale: string; weekdays: readonly string[]; label: string; prevLabel: string; nextLabel: string; containFocus?: boolean;
 };
 
-export function DateRange({ from, to, min, max, onChange, locale, weekdays, label, prevLabel, nextLabel }: Props) {
-  const p = usePopover();
+export function DateRange({ from, to, min, max, onChange, locale, weekdays, label, prevLabel, nextLabel, containFocus }: Props) {
+  const p = usePopover(containFocus);
   const [count, setCount] = useState(2);
   const [start, setStart] = useState(monthOf(to)); // the first month shown
   const [anchor, setAnchor] = useState<string | null>(null);

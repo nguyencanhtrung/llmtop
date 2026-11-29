@@ -9,17 +9,29 @@ import { makeFmt } from "./format.ts";
 import { T, type Key, type Lang } from "./i18n.tsx";
 import { buildModel, dayAdd, days, slice, type Filter, type Payload } from "./model.ts";
 import { parseUrl, toUrl, VIEWS, type UrlState, type View } from "./state.ts";
+import { ConsoleFilters } from "./shell/ConsoleFilters.tsx";
+import { StyleColorsContext } from "./shell/styleColors.ts";
 import { Header } from "./shell/Header.tsx";
 import { Settings } from "./shell/Settings.tsx";
 import { readHiddenProviders, readStyle, visibleModel, visibleOptions, type Style, type Theme } from "./shell/preferences.ts";
 import { buildColorVM } from "./vm/colors.ts";
-import { Activity } from "./views/classic/Activity.tsx";
-import { Context } from "./views/classic/Context.tsx";
-import { Models } from "./views/classic/Models.tsx";
-import { Overview } from "./views/classic/Overview.tsx";
-import { Projects } from "./views/classic/Projects.tsx";
-import { Sessions } from "./views/classic/Sessions.tsx";
-import { Subagents } from "./views/classic/Subagents.tsx";
+import { Activity as ClassicActivity } from "./views/classic/Activity.tsx";
+import { Activity as ConsoleActivity } from "./views/console/Activity.tsx";
+import { Context as ClassicContext } from "./views/classic/Context.tsx";
+import { Context as ConsoleContext } from "./views/console/Context.tsx";
+import { Models as ClassicModels } from "./views/classic/Models.tsx";
+import { Models as ConsoleModels } from "./views/console/Models.tsx";
+import { Overview as ClassicOverview } from "./views/classic/Overview.tsx";
+import { Overview as ConsoleOverview } from "./views/console/Overview.tsx";
+import { Projects as ClassicProjects } from "./views/classic/Projects.tsx";
+import { Projects as ConsoleProjects } from "./views/console/Projects.tsx";
+import { Sessions as ClassicSessions } from "./views/classic/Sessions.tsx";
+import { Sessions as ConsoleSessions } from "./views/console/Sessions.tsx";
+import { Subagents as ClassicSubagents } from "./views/classic/Subagents.tsx";
+import { Subagents as ConsoleSubagents } from "./views/console/Subagents.tsx";
+
+const classicViews = { Activity: ClassicActivity, Context: ClassicContext, Models: ClassicModels, Overview: ClassicOverview, Projects: ClassicProjects, Sessions: ClassicSessions, Subagents: ClassicSubagents };
+const consoleViews = { Activity: ConsoleActivity, Context: ConsoleContext, Models: ConsoleModels, Overview: ConsoleOverview, Projects: ConsoleProjects, Sessions: ConsoleSessions, Subagents: ConsoleSubagents };
 
 // Language and theme belong to this browser, not to a link; storage may be refused, and the page works without it.
 const store = {
@@ -106,16 +118,16 @@ export function App({ extra }: { extra?: Extra }) {
 
   const full = useMemo(() => payload ? buildModel(payload) : null, [payload]);
   const M = useMemo(() => full && visibleModel(full, hidden), [full, hidden]);
+  const colors = useMemo(() => full && { ...buildColorVM(full), providerNames: full.providers }, [full]);
   const providers = useMemo(() => {
-    if (!full) return [];
+    if (!full || !colors) return [];
     const counts = full.providers.map(() => 0);
-    const colors = buildColorVM(full);
     for (const session of full.sessions) {
       if (session.pr !== undefined && session.pr >= 0 && session.pr < counts.length) counts[session.pr]++;
     }
     return full.providers.map((name, index) => ({ name, sessions: counts[index], color: colors.providers[index] }))
       .filter(({ sessions }) => sessions > 0);
-  }, [full]);
+  }, [full, colors]);
   const f = useMemo(() => makeFmt(lang), [lang]);
 
   // While a scan runs with nothing to show yet, follow its progress over the transcripts.
@@ -153,6 +165,13 @@ export function App({ extra }: { extra?: Extra }) {
     setHidden(next);
     store.set("llmtop.hiddenProviders", JSON.stringify(next));
   };
+
+  const navRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (style === "console" && matchMedia("(max-width: 639px)").matches) {
+      navRef.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ inline: "nearest", block: "nearest" });
+    }
+  }, [style, url.view, M]);
 
   const refreshButton = (
     <button className={`icon refresh${scan.busy ? " busy" : ""}`} onClick={refresh} disabled={scan.busy} aria-label={scan.busy ? t("scanning") : t("refresh")}>
@@ -210,24 +229,27 @@ export function App({ extra }: { extra?: Extra }) {
   const list = days(filter.from, filter.to), F = slice(M, filter);
   const ev = extra?.views.find((v) => v.id === view);
   const nav = (k: View) => <button key={k} onClick={() => set({ view: k })} aria-current={view === k ? "page" : undefined}><Icon name={k} />{t(k as Key)}</button>;
+  const renderer = style === "console" ? "console" : "classic";
+  const { Activity, Context, Models, Overview, Projects, Sessions, Subagents } = renderer === "console" ? consoleViews : classicViews;
   const body = ({ overview: () => <Overview F={F} list={list} />, projects: () => <Projects F={slice(M, { ...filter, project: -1 })} />, sessions: () => <Sessions F={F} />, models: () => <Models F={F} />, subagents: () => <Subagents F={F} />, activity: () => <Activity F={F} list={list} />, context: () => <Context F={F} list={list} /> } as Record<string, () => ReactNode>)[view]?.();
 
   return (
     <DashContext.Provider value={dash}>
-      <div className="app">
+      <StyleColorsContext.Provider value={colors}>
+      <div className="app" data-renderer={renderer}>
           <Header brand={brand} status={scan.busy ? t("scanning") : <>{t("scanned")} {f.scanTime(M.scanned)}{scan.added?.sessions ? <span>{L.scanNew(scan.added.sessions)}</span> : null}</>}
             refresh={refreshButton} lang={lang} theme={theme} themeLabel={t("theme")} settingsLabel={t("settings")}
             onLanguage={chooseLanguage} onTheme={toggleTheme} onSettings={() => setSettingsOpen(true)} />
         <aside className="side">
           {brand}
           <div className="navlabel">{t("usage")}</div>
-          <nav className="nav">{VIEWS.map(nav)}</nav>
+          <nav className="nav swipe" ref={navRef}>{VIEWS.map(nav)}</nav>
           {extra ? <><div className="navlabel">{labelOf(extra.label, lang)}</div><nav className="nav quiet">{extra.views.map((v) => <button key={v.id} onClick={() => set({ view: v.id })} aria-current={view === v.id ? "page" : undefined}><Icon markup={v.icon} />{labelOf(v.label, lang)}</button>)}</nav></> : null}
         </aside>
         <main>
           <div className="wrap">
           <h1 className="sr">{ev ? labelOf(ev.label, lang) : t(view as Key)}</h1>
-          {ev?.filters === false ? null : (
+          {ev?.filters === false ? null : renderer === "console" ? <ConsoleFilters /> : (
           <div className="filters">
             <div className="seg" role="group">{([["1", "today"], ["7", "d7"], ["14", "d14"], ["30", "d30"], ["all", "all"]] as const).map(([k, l]) => <button key={k} aria-pressed={url.range === k} onClick={() => set({ range: k, from: "", to: "" })}>{t(l)}</button>)}</div>
             <DateRange from={filter.from} to={filter.to} min={M.first} max={M.today} onChange={(from, to) => set({ range: "", from, to })}
@@ -245,6 +267,7 @@ export function App({ extra }: { extra?: Extra }) {
             onToggle={toggleProvider} onClose={() => setSettingsOpen(false)} /> : null}
         </main>
       </div>
+      </StyleColorsContext.Provider>
     </DashContext.Provider>
   );
 }

@@ -27,7 +27,7 @@ export const projectValues = {
 export type ProjectColumn = keyof typeof projectValues;
 export type ProjectOrder = { k: ProjectColumn | "project"; dir: 1 | -1 };
 
-export function buildProjectsVM(M: Model, F: Fact[], metric: Metric, order: ProjectOrder) {
+export function buildProjectsVM(M: Model, F: Fact[], metric: Metric, order: ProjectOrder, trendDays?: readonly string[]) {
   const by = new Map<number, Fact[]>();
   for (const x of F) {
     const p = M.sessions[x.s].p;
@@ -45,7 +45,19 @@ export function buildProjectsVM(M: Model, F: Fact[], metric: Metric, order: Proj
   const value = (r: ProjectSum) => (metric === "cost" ? r.tt.c : metric === "sess" ? r.n : r.tt.o);
   const items = rows.map((r) => ({ p: r.p, v: value(r) })).filter((x) => x.v > 0).sort((a, b) => b.v - a.v);
   const total = items.reduce((n, x) => n + x.v, 0);
-  return { rows, all, most, items, total };
+  const trends = new Map<number, number[]>();
+  if (trendDays) {
+    const dayIndex = new Map(trendDays.map((day, index) => [day, index]));
+    for (const [project, facts] of by) {
+      const series = trendDays.map(() => 0);
+      for (const fact of facts) {
+        const index = dayIndex.get(fact.d);
+        if (index !== undefined) series[index] += fact.o;
+      }
+      trends.set(project, series);
+    }
+  }
+  return { rows, all, most, items, total, trends };
 }
 
 export type ProjectsVM = ReturnType<typeof buildProjectsVM>;
