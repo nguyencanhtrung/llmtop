@@ -157,6 +157,11 @@ make build
 make screenshots  # Chụp lại ảnh README bằng Chrome
 ```
 
+## Lời cảm ơn
+
+llmtop được phát triển từ [claudart-insights](https://github.com/vankhaivn/claudart-insights).
+Cảm ơn [vankhaivn](https://github.com/vankhaivn) đã tạo dự án gốc.
+
 ## Giấy phép
 
 llmtop dùng [giấy phép MIT](LICENSE).

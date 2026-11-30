@@ -157,6 +157,11 @@ make build
 make screenshots  # Refresh README screenshots with Chrome
 ```
 
+## Acknowledgments
+
+llmtop is based on [claudart-insights](https://github.com/vankhaivn/claudart-insights).
+Thanks for creating the original project, [vankhaivn](https://github.com/vankhaivn)!
+
 ## License
 
 [MIT](LICENSE).
