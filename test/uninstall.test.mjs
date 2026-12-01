@@ -343,7 +343,8 @@ test("corrupt config.json does not block llmtop uninstall --dry-run or llmtop st
   assert.equal(dry.status, 0);
   assert.match(dry.stdout, /llmtop uninstall plan:/);
 
-  const stop = await runCli(["stop"], { LLMTOP_CONFIG: home.config, XDG_CONFIG_HOME: join(home.dir, "xdg") });
+  // Own data dir: with the default one, stop scans every `llmtop serve` and can catch servers other test files run.
+  const stop = await runCli(["stop"], { LLMTOP_CONFIG: home.config, XDG_CONFIG_HOME: join(home.dir, "xdg"), LLMTOP_DATA: join(home.dir, "data") });
   assert.equal(stop.status, 0);
   assert.match(stop.stdout, /not running/);
 });
