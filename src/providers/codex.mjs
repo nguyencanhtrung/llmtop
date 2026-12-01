@@ -1,12 +1,13 @@
 // Everything that knows the Codex CLI/IDE rollout format under ~/.codex/sessions and session_index.jsonl.
 // Token counts in Codex include cached_input_tokens inside input_tokens, so uncached input is input - cached - write.
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
-import { basename, dirname, join, relative, sep } from "node:path";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { copyOther } from "../archive.mjs";
 import { createPathTracker, extractCommandDirs, isAbsPath } from "../paths.mjs";
 import { zoner } from "../zone.mjs";
 
-export const defaultPath = "~/.codex/sessions";
+// Codex keeps its data under CODEX_HOME when set, else ~/.codex.
+export const defaultPath = (env = process.env) => (env.CODEX_HOME ? join(resolve(env.CODEX_HOME), "sessions") : "~/.codex/sessions");
 export const label = "Codex";
 
 const isDir = (p) => {

@@ -108,6 +108,7 @@ function readProcEnv(pid, readFile = readFileSync) {
   }
 }
 
+// ponytail: no /proc on macOS, so any llmtop serve counts as ours there; read env via `ps -E` if instances must be told apart.
 function belongsToConfig(pid, config, env, readFile) {
   const procEnv = readProcEnv(pid, readFile);
   if (!procEnv) return true;

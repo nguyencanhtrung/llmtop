@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { createPathTracker, extractCommandDirs } from "../paths.mjs";
 import { zoner } from "../zone.mjs";
 
-export const defaultPath = "~/.gemini/antigravity-cli";
+export const defaultPath = () => "~/.gemini/antigravity-cli";
 export const label = "Antigravity";
 
 const isDir = (p) => {

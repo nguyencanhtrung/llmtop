@@ -41,7 +41,7 @@ Mở <http://localhost:4310>. Dùng `llmtop stop` để dừng hoặc `npx llmto
 
 ## Cách hoạt động
 
-Theo mặc định, llmtop quét `~/.claude/projects`, `~/.codex/sessions` và `~/.gemini/antigravity-cli`. Bạn không cần đổi cấu hình Claude Code, Codex hay Antigravity.
+Theo mặc định, llmtop quét `~/.claude/projects`, `~/.codex/sessions` và `~/.gemini/antigravity-cli`, trên Linux và macOS. Nếu đặt `CLAUDE_CONFIG_DIR` hoặc `CODEX_HOME`, llmtop dùng các thư mục đó. Bạn không cần đổi cấu hình Claude Code, Codex hay Antigravity.
 llmtop sao chép bản ghi mới vào kho cục bộ chỉ ghi thêm và lập chỉ mục bằng SQLite. Dashboard và CLI dùng chung dữ liệu này. [Nguồn dữ liệu và lưu trữ](docs/data-sources.md#tiếng-việt)
 
 ## Dashboard

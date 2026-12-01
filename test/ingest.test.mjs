@@ -175,9 +175,12 @@ test("skills the agent called and the owner typed, with the folder each was load
 
 test("a skill's source follows the folder the host loaded it from", () => {
   const home = "/home/u";
-  assert.equal(skillSource("/home/u/.claude/skills/notes", home), "personal");
-  assert.equal(skillSource("/home/u/code/app/.claude/skills/deploy", home), "project");
-  assert.equal(skillSource("/home/u/.claude/plugins/cache/x/skills/pdf", home), "plugin");
-  assert.equal(skillSource("/var/folders/t/bundled-skills/2.1.0/abc", home), "builtin");
-  assert.equal(skillSource("/home/u/code/app", home), "other");
+  assert.equal(skillSource("/home/u/.claude/skills/notes", home, {}), "personal");
+  assert.equal(skillSource("/home/u/code/app/.claude/skills/deploy", home, {}), "project");
+  assert.equal(skillSource("/home/u/.claude/plugins/cache/x/skills/pdf", home, {}), "plugin");
+  assert.equal(skillSource("/var/folders/t/bundled-skills/2.1.0/abc", home, {}), "builtin");
+  assert.equal(skillSource("/home/u/code/app", home, {}), "other");
+  const cfg = { CLAUDE_CONFIG_DIR: "/home/u/.claude-work" };
+  assert.equal(skillSource("/home/u/.claude-work/skills/notes", home, cfg), "personal");
+  assert.equal(skillSource("/home/u/.claude-work/plugins/cache/x/skills/pdf", home, cfg), "plugin");
 });

@@ -41,7 +41,7 @@ Open <http://localhost:4310>. Use `llmtop stop` to stop the server or `npx llmto
 
 ## How it works
 
-llmtop scans `~/.claude/projects`, `~/.codex/sessions`, and `~/.gemini/antigravity-cli` by default. Claude Code, Codex, and Antigravity need no changes.
+llmtop scans `~/.claude/projects`, `~/.codex/sessions`, and `~/.gemini/antigravity-cli` by default, on Linux and macOS. It follows `CLAUDE_CONFIG_DIR` and `CODEX_HOME` when set. Claude Code, Codex, and Antigravity need no changes.
 It copies new records into a local append-only archive and indexes them in SQLite. The dashboard and CLI query the same local data. [Data sources and storage](docs/data-sources.md)
 
 ## Dashboard
