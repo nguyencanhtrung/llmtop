@@ -10,7 +10,7 @@
 [Tiếng Việt](README_VI.md) · [Quickstart](#quickstart) · [Features](#features) · [Dashboard](#dashboard) · [CLI](#cli)
 
 [![npm](https://img.shields.io/npm/v/llmtop?color=blue)](https://www.npmjs.com/package/llmtop)
-[![Node.js](https://img.shields.io/badge/node-%3E%3D22.15-blue)](https://github.com/nguyencanhtrung/llmtop/blob/main/package.json)
+[![Node.js](https://img.shields.io/badge/node-22.18%2B%20%7C%2024%2B-blue)](https://github.com/nguyencanhtrung/llmtop/blob/main/package.json)
 [![License](https://img.shields.io/badge/license-MIT-blue)](https://github.com/nguyencanhtrung/llmtop/blob/main/LICENSE)
 
 <picture>
@@ -30,7 +30,7 @@ _Console overview with 30 days of synthetic data._
 
 ## Quickstart
 
-Requires **Node.js 22.15+**.
+Requires **Node.js 22.18+ or 24+** (Node 23 lacks the SQLite FTS5 module).
 
 ```bash
 npm install -g llmtop
@@ -109,7 +109,7 @@ _Main thread and subagent output by model._
 
 ## CLI
 
-Run `llmtop` in a terminal after installation. From a source checkout, use `node bin/llmtop.mjs` instead. Both require Node.js 22.15+.
+Run `llmtop` in a terminal after installation. From a source checkout, use `node bin/llmtop.mjs` instead. Both require Node.js 22.18+ or 24+.
 
 ```bash
 llmtop serve                       # Run the dashboard in the foreground

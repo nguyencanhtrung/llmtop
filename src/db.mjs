@@ -106,7 +106,12 @@ export function openDb(path) {
   }
   const db = new DatabaseSync(path);
   configureDb(db);
-  db.exec(SCHEMA);
+  try {
+    db.exec(SCHEMA);
+  } catch (err) {
+    if (/no such module: fts5/.test(err.message)) throw new Error(`Node ${process.version} has no SQLite FTS5 module: use Node 22.18+ or 24+`);
+    throw err;
+  }
   db.prepare("INSERT INTO meta(key, value) VALUES ('schema', ?)").run(String(SCHEMA_VERSION));
   return db;
 }

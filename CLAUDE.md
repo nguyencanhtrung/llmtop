@@ -1,6 +1,6 @@
 # llmtop
 
-A local dashboard and CLI that reads the AI coding agent transcripts on this machine (Claude Code, Codex and Antigravity CLI) and shows usage and cost. Node 22.15+, zero runtime dependencies (dashboard assets bundled at build time); SQLite through `node:sqlite`.
+A local dashboard and CLI that reads the AI coding agent transcripts on this machine (Claude Code, Codex and Antigravity CLI) and shows usage and cost. Node 22.18+ or 24+ (`node:sqlite` with FTS5; not 23), zero runtime dependencies (dashboard assets bundled at build time); SQLite through `node:sqlite`.
 
 ## Commands
 
