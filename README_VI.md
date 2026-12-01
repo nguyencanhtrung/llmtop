@@ -10,7 +10,7 @@
 [English](README.md) · [Bắt đầu](#bắt-đầu) · [Tính năng](#tính-năng) · [Dashboard](#dashboard) · [CLI](#cli)
 
 [![npm](https://img.shields.io/npm/v/llmtop?color=blue)](https://www.npmjs.com/package/llmtop)
-[![Node.js](https://img.shields.io/badge/node-%3E%3D22.15-blue)](package.json)
+[![Node.js](https://img.shields.io/badge/node-22.18%2B%20%7C%2024%2B-blue)](package.json)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 <picture>
@@ -30,7 +30,7 @@ _Tổng quan Console với 30 ngày dữ liệu giả lập._
 
 ## Bắt đầu
 
-Cần **Node.js 22.15 trở lên**.
+Cần **Node.js 22.18+ hoặc 24+** (Node 23 thiếu module SQLite FTS5).
 
 ```bash
 npm install -g llmtop
@@ -109,7 +109,7 @@ _Token đầu ra của luồng chính và subagent theo model._
 
 ## CLI
 
-Sau khi cài, chạy `llmtop` trong terminal. Nếu đang ở thư mục mã nguồn, dùng `node bin/llmtop.mjs`. Cả hai cách cần Node.js 22.15 trở lên.
+Sau khi cài, chạy `llmtop` trong terminal. Nếu đang ở thư mục mã nguồn, dùng `node bin/llmtop.mjs`. Cả hai cách cần Node.js 22.18+ hoặc 24+.
 
 ```bash
 llmtop serve                       # Chạy dashboard trong terminal
