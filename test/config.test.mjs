@@ -97,11 +97,14 @@ test("providers default to claude, codex and agy and expand their transcripts pa
     codex: { transcripts: join(homedir(), "y") },
     agy: { transcripts: join(homedir(), "z") },
   });
-  const defaults = loadConfig(join(dir, "none.json")).providers;
+  const defaults = loadConfig(join(dir, "none.json"), {}).providers;
   assert.deepEqual(Object.keys(defaults), ["claude", "codex", "agy"]);
   assert.equal(defaults.claude.transcripts, join(homedir(), ".claude", "projects"));
   assert.equal(defaults.codex.transcripts, join(homedir(), ".codex", "sessions"));
   assert.equal(defaults.agy.transcripts, join(homedir(), ".gemini", "antigravity-cli"));
+  const fromEnv = loadConfig(join(dir, "none.json"), { CLAUDE_CONFIG_DIR: "/opt/claude-cfg", CODEX_HOME: "/opt/codex-home" }).providers;
+  assert.equal(fromEnv.claude.transcripts, join("/opt/claude-cfg", "projects"));
+  assert.equal(fromEnv.codex.transcripts, join("/opt/codex-home", "sessions"));
   writeFileSync(file, JSON.stringify({ providers: { claude: {}, mystery: {} } }));
   assert.throws(() => loadConfig(file), /unknown provider "mystery"/);
 });

@@ -2,7 +2,7 @@
 // the shapes of their records, and the subagent meta files. Tool output is never stored.
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, relative, sep } from "node:path";
+import { join, relative, resolve, sep } from "node:path";
 import { createPathTracker, extractCommandDirs } from "../paths.mjs";
 import { zoner } from "../zone.mjs";
 
@@ -53,7 +53,8 @@ export function listHost(root) {
 }
 
 const FAMILIES = ["opus", "sonnet", "haiku", "fable"];
-export const defaultPath = "~/.claude/projects";
+// Claude Code keeps its data under CLAUDE_CONFIG_DIR when set, else ~/.claude.
+export const defaultPath = (env = process.env) => (env.CLAUDE_CONFIG_DIR ? join(resolve(env.CLAUDE_CONFIG_DIR), "projects") : "~/.claude/projects");
 export const label = "Claude";
 const FAMILY_NAMES = { opus: "Opus", sonnet: "Sonnet", haiku: "Haiku", fable: "Fable" };
 export const familyOf = (model) => FAMILIES.find((f) => model.includes(f)) ?? model;
@@ -89,10 +90,11 @@ export function ownerText(rec) {
 
 // Where a skill was loaded from, by the folder the host names when it loads one: the host's own bundled skills,
 // a plugin's, the user's own under ~/.claude/skills, or a project's .claude/skills.
-export function skillSource(dir, home = homedir()) {
+export function skillSource(dir, home = homedir(), env = process.env) {
+  const personal = env.CLAUDE_CONFIG_DIR ? resolve(env.CLAUDE_CONFIG_DIR) : join(home, ".claude");
   if (dir.includes("/bundled-skills/")) return "builtin";
-  if (dir.includes("/skills-plugin/") || dir.includes("/.claude/plugins/")) return "plugin";
-  if (dir.startsWith(join(home, ".claude", "skills") + sep)) return "personal";
+  if (dir.includes("/skills-plugin/") || dir.includes("/.claude/plugins/") || dir.startsWith(join(personal, "plugins") + sep)) return "plugin";
+  if (dir.startsWith(join(home, ".claude", "skills") + sep) || dir.startsWith(join(personal, "skills") + sep)) return "personal";
   if (dir.includes(`${sep}.claude${sep}skills${sep}`)) return "project";
   return "other";
 }

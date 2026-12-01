@@ -38,7 +38,7 @@ export function loadConfig(path, env = process.env) {
   const configured = raw.providers ?? Object.fromEntries(Object.keys(PROVIDERS).map((k) => [k, {}]));
   const providers = Object.fromEntries(Object.entries(configured).map(([name, p]) => {
     if (!Object.hasOwn(PROVIDERS, name)) throw new Error(`unknown provider "${name}" in ${file}; known: ${Object.keys(PROVIDERS).join(", ")}`);
-    return [name, { ...p, transcripts: expand(p?.transcripts ?? PROVIDERS[name].defaultPath, base) }];
+    return [name, { ...p, transcripts: expand(p?.transcripts ?? PROVIDERS[name].defaultPath(env), base) }];
   }));
   return {
     ...raw,
