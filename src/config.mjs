@@ -59,6 +59,17 @@ function normalizeMachine(name, m, where) {
   return { ...m, host, command, archive };
 }
 
+// Host names the API answers besides localhost (a reverse proxy's): exact names, no scheme, port, path or wildcard.
+const ALLOWED_HOST = /^(?:[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?|\[[0-9a-f:.]+\])$/i;
+
+function normalizeAllowedHosts(raw, where) {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw) || !raw.every((h) => typeof h === "string" && ALLOWED_HOST.test(h))) {
+    throw new Error(`allowedHosts in ${where} must be a list of host names, each without scheme, port, path or wildcard, got ${JSON.stringify(raw)}`);
+  }
+  return raw.map((h) => h.toLowerCase());
+}
+
 // Reads the optional config file (~/.config/llmtop/config.json by default; LLMTOP_CONFIG points elsewhere).
 // A missing file means all defaults; relative paths resolve against the config's folder. An unknown
 // provider name is an error. Keys this module does not know are returned untouched. tolerantMachines keeps invalid
@@ -80,6 +91,7 @@ export function loadConfig(path, env = process.env, { tolerantMachines = false }
   }));
   return {
     ...raw,
+    allowedHosts: normalizeAllowedHosts(raw.allowedHosts, file),
     machines: normalizeMachines(raw.machines, file, { tolerant: tolerantMachines }),
     remotes: join(data, "remotes"),
     configPath: file,

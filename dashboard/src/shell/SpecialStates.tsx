@@ -45,7 +45,7 @@ export function Boot(props: BootProps) {
 
 function ClassicBoot({ brand, progress, busy, error, retry, t, f }: BootProps) {
   const share = scanShare(progress);
-  const status = error ? errorInfo(error).status : undefined;
+  const { status, reason: detail } = errorInfo(error ?? "");
   const message = !busy ? t("loading") : !progress || progress.step === "find" ? t("bootFind")
     : progress.step === "sync" ? t("bootSync") : progress.step === "finish" ? t("bootFinish") : t(reason[progress.reason]);
 
@@ -56,6 +56,7 @@ function ClassicBoot({ brand, progress, busy, error, retry, t, f }: BootProps) {
         {error ? <div role="alert" className="special-state">
           <h1>{t("loadFail")}</h1>
           {status ? <p className="num">HTTP {status}</p> : null}
+          {detail ? <p>{detail}</p> : null}
           <p>{t("loadFailHelp")}</p>
           <button type="button" className="shell-button" onClick={retry}>{t("retry")}</button>
         </div> : <div role="status" className="special-state">
@@ -110,14 +111,14 @@ export function EmptyRange({ dropKey }: { dropKey?: FilterKey } = {}) {
 
 export function ScanError({ error, retry, busy }: { error: string; retry: () => void; busy: boolean }) {
   const { M, t, f } = useDash();
-  const { file, status } = errorInfo(error);
+  const { file, status, reason } = errorInfo(error);
   return (
     <div className="special-scan-error">
-      <div role="alert"><strong>{t("scanFail")}</strong>{file ? ` · ${file}` : ""}
+      <div role="alert"><strong>{t("scanFail")}</strong>{file ? ` · ${file}` : ""}{reason ? <small>{reason}</small> : null}
         {M.scanned ? <small>{t("scanned")} {f.scanTime(M.scanned)}</small> : null}
       </div>
       <button type="button" className="shell-button" onClick={retry} disabled={busy}>{t("retry")}</button>
-      <details><summary>{t("scanDetails")}</summary><p>{status ? `HTTP ${status} · ` : ""}{file ?? t("scanFail")}</p></details>
+      <details><summary>{t("scanDetails")}</summary><p>{status ? `HTTP ${status} · ` : ""}{file ?? reason ?? t("scanFail")}</p></details>
     </div>
   );
 }

@@ -154,3 +154,19 @@ test("machines are validated, get their defaults, and their mirrors live under <
   assert.equal(tolerant.worse.host, "");
   assert.match(tolerant.worse.invalid, /must be an object with a host/);
 });
+
+test("allowedHosts defaults to none, is lowercased, and a malformed list is a clear error", () => {
+  const dir = mkdtempSync(join(tmpdir(), "llmtop-test-"));
+  const file = join(dir, "c.json");
+  const load = (allowedHosts) => {
+    writeFileSync(file, JSON.stringify({ allowedHosts }));
+    return loadConfig(file, {}).allowedHosts;
+  };
+  assert.deepEqual(loadConfig(join(dir, "none.json"), {}).allowedHosts, []);
+  assert.deepEqual(load(undefined), []);
+  assert.deepEqual(load([]), []);
+  assert.deepEqual(load(["Llmtop.Example.com", "10.0.0.5", "[::1]", "box"]), ["llmtop.example.com", "10.0.0.5", "[::1]", "box"]);
+  for (const bad of ["llmtop.example.com", [1], ["https://a.example"], ["a.example:4310"], ["a.example/x"], ["*.example.com"], [""], [" a.example"], null]) {
+    assert.throws(() => load(bad), /allowedHosts in .*c\.json must be a list of host names/, JSON.stringify(bad));
+  }
+});

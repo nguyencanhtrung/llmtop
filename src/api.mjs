@@ -6,33 +6,37 @@
 //   GET  /api/scan/progress  the running scan's or sync's progress (see scan in scan.mjs), or null; answered at once, outside the queue
 // Other requests run one at a time, so a read never sees a scan half done and two scans never overlap. The sync of the
 // machines runs before its scan enters that queue: reads are answered while a slow machine is still copying.
-// A POST is answered only to the page itself (see foreign).
+// A POST is answered only to the page itself (see foreign). Every answer carries x-llmtop-version, so a page left open
+// across an upgrade can tell. Hosts other than localhost are answered only when the config's allowedHosts lists them.
 import { buildUsageRows } from "./dashboard.mjs";
-import { machineStatus, syncMachines, withScanErrors } from "./machines.mjs";
+import { machineStatus, syncMachines, VERSION, withScanErrors } from "./machines.mjs";
 import { scan } from "./scan.mjs";
 
-const JSON_TYPE = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
+const JSON_TYPE = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-llmtop-version": VERSION };
 
 // True for a POST another web site could have sent. A page elsewhere can make the browser POST here, but only as a
 // "simple" request: x-llmtop is not allowed on one without a CORS preflight, which this server never approves (OPTIONS
 // has no route and no access-control header). The browser's own account of the sender is checked as well.
-function foreign(req) {
+// The Origin must be the Host, or an allowed host: a proxy may rewrite the Host.
+function foreign(req, allowed) {
   if (req.headers["x-llmtop"] !== "1") return true;
   const site = req.headers["sec-fetch-site"];
   if (site && site !== "same-origin" && site !== "none") return true;
   if (!req.headers.origin) return false;
   try {
-    return new URL(req.headers.origin).host !== req.headers.host;
+    const origin = new URL(req.headers.origin);
+    return origin.host !== req.headers.host && !allowed.includes(origin.hostname);
   } catch {
     return true;
   }
 }
 
 // The server listens on this machine only, so a request naming any other host reached it through a domain rebound to
-// 127.0.0.1: to the browser that page is same-origin and may send any header.
-function rebound(req) {
+// 127.0.0.1: to the browser that page is same-origin and may send any header. A host the user allows (a reverse proxy)
+// is the exception.
+function rebound(req, allowed) {
   try {
-    return !["localhost", "127.0.0.1", "[::1]"].includes(new URL(`http://${req.headers.host}`).hostname);
+    return !["localhost", "127.0.0.1", "[::1]", ...allowed].includes(new URL(`http://${req.headers.host}`).hostname);
   } catch {
     return true;
   }
@@ -42,6 +46,7 @@ function rebound(req) {
 // onScan receives each scan's totals and the machines it synced. `extra` adds handlers, "METHOD /api/path": () => value, that run in the
 // same queue; a built-in route wins over an extra one of the same name.
 export function createApi(config, { onScan = () => {}, routes: extra = {} } = {}) {
+  const allowed = config.allowedHosts ?? [];
   let queue = Promise.resolve();
   let progress = null;
   let syncProgress = null;
@@ -76,11 +81,11 @@ export function createApi(config, { onScan = () => {}, routes: extra = {} } = {}
     }
     const path = url.pathname;
     if (!path.startsWith("/api/")) return Promise.resolve(false);
-    if (rebound(req)) {
-      res.writeHead(403, JSON_TYPE).end(JSON.stringify({ error: "the llmtop API answers only on localhost" }));
+    if (rebound(req, allowed)) {
+      res.writeHead(403, JSON_TYPE).end(JSON.stringify({ error: "the llmtop API answers only on localhost and the hosts in allowedHosts; to reach it through another host, add that host to allowedHosts in the llmtop config and restart llmtop" }));
       return Promise.resolve(true);
     }
-    if (req.method === "POST" && foreign(req)) {
+    if (req.method === "POST" && foreign(req, allowed)) {
       res.writeHead(403, JSON_TYPE).end(JSON.stringify({ error: "POST is answered only to the llmtop page" }));
       return Promise.resolve(true);
     }

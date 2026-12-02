@@ -133,7 +133,7 @@
   line-height: 1;
 }
 .donut-boot-error-mark + .donut-boot-count { margin-top: 6px; }
-.donut-boot-help { color: var(--ink-2); font-size: var(--fs-md); }
+.donut-boot-help { color: var(--ink-2); font-size: var(--fs-md); overflow-wrap: anywhere; }
 .donut-boot-retry {
   min-height: var(--tap-min);
   padding-inline: 22px;

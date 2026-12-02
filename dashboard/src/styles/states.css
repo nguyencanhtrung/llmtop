@@ -7,7 +7,7 @@
   overflow-wrap: anywhere;
 }
 .special-state :is(h1,h2,h3,p) { margin: 0 0 var(--space-2); }
-.special-state p, .special-scan-error small { color: var(--ink-2); }
+.special-state p, .special-scan-error small { color: var(--ink-2); overflow-wrap: anywhere; }
 .special-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-2); }
 .special-state details { margin-top: var(--space-2); }
 .special-state summary, .special-scan-error summary { cursor: pointer; }

@@ -192,10 +192,23 @@ The optional config is `~/.config/llmtop/config.json`. Override paths with `XDG_
 | Documentation | Contents |
 | --- | --- |
 | [Example config](llmtop.config.example.json) | Data sources and server options |
+| [Reverse proxy](#reverse-proxy) | The `allowedHosts` key |
 | [Multiple machines](#multiple-machines) | The `machines` key |
 | [Pricing](prices.md) | Token rates by model |
 | [Contributing](CONTRIBUTING.md) | Development workflow |
 | [Brand assets](docs/brand/README.md) | Logos and icons |
+
+### Reverse proxy
+
+The server binds `127.0.0.1` and refuses an `/api/*` request whose `Host` is not `localhost`, `127.0.0.1` or `[::1]`, and a POST whose `Origin` differs from its `Host`. This protects against DNS rebinding and cross-site posts. To reach the dashboard through a reverse proxy or a tunnel, list the host names it serves in `allowedHosts`:
+
+```json
+{ "allowedHosts": ["llmtop.example.com"] }
+```
+
+Each entry is an exact host name, without scheme, port, path or wildcard; the default is none. A listed host passes the `Host` check, and a POST whose `Origin` names a listed host passes when the proxy rewrites the `Host`. The `x-llmtop` header and same-site checks still apply.
+
+llmtop has no login, so the proxy must authenticate every request before it reaches llmtop. Restart llmtop after changing the config.
 
 ## Development
 
