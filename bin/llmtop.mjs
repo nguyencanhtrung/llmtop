@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { defaultConfigDir, defaultConfigPath, loadConfig, ROOT } from "../src/config.mjs";
 import { localTime } from "../src/format.mjs";
+import { machineCommand, machineReport, syncMachines } from "../src/machines.mjs";
 import { pricesCommand } from "../src/prices-command.mjs";
 import { startCommand, stopCommand, writeServerState } from "../src/process.mjs";
 import { scan, scanReport } from "../src/scan.mjs";
@@ -16,7 +17,11 @@ const { version: VERSION } = JSON.parse(readFileSync(join(ROOT, "package.json"),
 
 const USAGE = `usage: llmtop <command> [options]
 
-  scan                                  archive new transcript lines and ingest them
+  scan                                  sync the registered machines, archive new transcript lines and ingest them
+  machine add <name> <host> [--command <cmd>] [--archive <path>]
+                                        register another machine of yours, read over ssh by scan
+  machine list                          the registered machines with their last sync
+  machine remove <name>                 forget a machine and delete its copied archive
   show <session>:<line>                 print one archived record
   usage [--days n | --since d --until d] [--by day|model|provider|effort|project|session|hour|tool|skill|subagent]
         [--provider name] [--project name] [--model family] [--effort level]
@@ -33,7 +38,7 @@ Options:
   -v, --version                         show version (${VERSION})
 
 Listing commands and update --check accept --json. Config and data default to ~/.config/llmtop
-(override with LLMTOP_CONFIG and LLMTOP_DATA).`;
+(override with LLMTOP_CONFIG and LLMTOP_DATA). LLMTOP_NO_SYNC=1 keeps scan on this machine.`;
 
 function loadConfigOrDefault() {
   try {
@@ -72,6 +77,9 @@ function rebuildingIfStale(run) {
 
 const COMMANDS = {
   async scan({ config, out }) {
+    const names = process.env.LLMTOP_NO_SYNC === "1" ? [] : Object.keys(config.machines);
+    if (names.length) out.write(`syncing ${names.join(", ")}…\n`);
+    reportMachines(await syncMachines(config), config, out);
     const t = await scan(config);
     reportScan(t, out);
     return t.prices.errors.length ? 1 : 0;
@@ -89,7 +97,14 @@ const COMMANDS = {
       process.on("SIGHUP", () => {});
     }
     const at = localTime(config.timeZone);
-    const server = await serve(config, { port, onScan: (t) => reportScan(t, out, `${at(new Date().toISOString())}  `) });
+    const server = await serve(config, {
+      port,
+      onScan: (t, machines = []) => {
+        const prefix = `${at(new Date().toISOString())}  `;
+        reportMachines(machines, config, out, prefix);
+        reportScan(t, out, prefix);
+      },
+    });
     const cleanup = writeServerState(config, {
       pid: process.pid,
       port: server.address().port,
@@ -115,6 +130,7 @@ const COMMANDS = {
     return startCommand({ config, options: { ...options, port }, out });
   },
   prices: rebuildingIfStale(pricesCommand),
+  machine: machineCommand,
   stop: stopCommand,
   update: updateCommand,
   uninstall: uninstallCommand,
@@ -152,6 +168,12 @@ class UsageError extends Error {}
 
 function reportScan(t, out, prefix = "") {
   const { lines, errors } = scanReport(t);
+  for (const l of lines) out.write(`${prefix}${l}\n`);
+  for (const e of errors) process.stderr.write(`${prefix}${e}\n`);
+}
+
+function reportMachines(results, config, out, prefix = "") {
+  const { lines, errors } = machineReport(results, config.timeZone);
   for (const l of lines) out.write(`${prefix}${l}\n`);
   for (const e of errors) process.stderr.write(`${prefix}${e}\n`);
 }

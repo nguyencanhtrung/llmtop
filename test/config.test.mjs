@@ -118,3 +118,29 @@ test("a host package's own keys pass through the loader untouched", () => {
   assert.deepEqual({ sources: c.sources, nested: c.nested, flag: c.flag }, own);
   assert.equal(c.port, 5001);
 });
+
+test("machines are validated, get their defaults, and their mirrors live under <data>/remotes", () => {
+  const dir = mkdtempSync(join(tmpdir(), "llmtop-test-"));
+  const file = join(dir, "c.json");
+  const load = (machines) => {
+    writeFileSync(file, JSON.stringify({ machines }));
+    return loadConfig(file, {});
+  };
+  const none = loadConfig(join(dir, "none.json"), {});
+  assert.deepEqual(none.machines, {});
+  assert.equal(none.remotes, join(dir, "data", "remotes"));
+
+  assert.deepEqual(load({ box: { host: "me@box.lan" }, "srv-2.eu": { host: "srv", command: "/opt/node/bin/node /opt/llmtop/bin/llmtop.mjs", archive: "/srv/llmtop/archive", note: "kept" } }).machines, {
+    box: { host: "me@box.lan", command: "llmtop", archive: ".config/llmtop/data/archive" },
+    "srv-2.eu": { host: "srv", command: "/opt/node/bin/node /opt/llmtop/bin/llmtop.mjs", archive: "/srv/llmtop/archive", note: "kept" },
+  });
+
+  for (const name of ["Box", "-box", ".box", "a/b", "a b", "..", ""]) assert.throws(() => load({ [name]: { host: "h" } }), /the name must be/, JSON.stringify(name));
+  assert.throws(() => load({ local: { host: "h" } }), /machine "local" in .*c\.json: "local" names this machine/);
+  for (const host of ["-oProxyCommand=touch pwned", "-oProxyCommand=evil", "a;rm -rf x", "a b", "h$(id)", "h`id`", "h|x", "h&x", "h>x", "h'x", "h\nx", "host:path", "", 5, undefined]) {
+    assert.throws(() => load({ box: { host } }), /machine "box" in .*: host must be/, JSON.stringify(host));
+  }
+  for (const command of ["llmtop\nrm -rf x", "", "  ", 7]) assert.throws(() => load({ box: { host: "h", command } }), /command must be one line/, JSON.stringify(command));
+  for (const archive of ["a\nb", "-e sh", "my archive", "a;b", "$(id)", "", 7]) assert.throws(() => load({ box: { host: "h", archive } }), /archive must be a path/, JSON.stringify(archive));
+  for (const machines of [[], "box", 3, { box: "host" }, { box: null }]) assert.throws(() => load(machines), /machines? /, JSON.stringify(machines));
+});
