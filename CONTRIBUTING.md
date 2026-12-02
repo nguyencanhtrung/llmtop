@@ -67,6 +67,8 @@ make build
 
 Without `make`, use `npm test`, `npm run check` and `npm run build`.
 
+CI also runs `node scripts/upgrade-check.mjs`: it installs `llmtop@latest` from npm into a temp folder, lets it build archive and database from the synthetic `make demo` transcripts, scans that data with the checkout and requires `usage --json` to equal a fresh build by the checkout. A failure means existing users' data reads differently after upgrading: bump `SCHEMA_VERSION` so the database is rebuilt, or fix the scan. It needs network access to npmjs.
+
 ### 5. Merge and clean up
 
 A merge commit is the default; squash only when the branch history is not worth keeping. After merge, delete the branch, update `main` and start the next change on a new branch.

@@ -31,6 +31,7 @@ Run `make test` and `make check` after every change; `make build` when the dashb
 | `dashboard/` | Vite + React + TypeScript app; one file per view in `dashboard/src/views/`, strings in `i18n.tsx` (English and Vietnamese) |
 | `dashboard/src/extra.ts`, `dashboard/src/index.ts` | How another app embeds the dashboard with views of its own |
 | `test/` | `node --test` suites; `test/fixtures/` builds synthetic transcripts in temp folders, `demo.mjs` the `make demo` data |
+| `scripts/upgrade-check.mjs` | CI upgrade check: data built by `llmtop@latest` from the demo transcripts, then scanned by the checkout, must give the same `usage --json` as a fresh build |
 | `docs/brand/` | llmtop brand kit (`brand.json`, `README.md`, SVGs, PNGs, favicon) |
 | `docs/assets/` | README screenshots, light and dark, taken by `make screenshots` |
 

@@ -1,5 +1,6 @@
 // `make demo`: ten weeks of made-up multi-provider use (Claude Code, Codex and Antigravity) in a temp folder,
 // scanned and served, for screenshots and trying the dashboard without real transcripts. The same seed gives the same data, dated back from today.
+// `--out <dir>` only writes the transcripts (projects/, codex/, agy/) and llmtop.config.json into <dir> and exits, for scripts/upgrade-check.mjs.
 import { spawnSync, spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -10,7 +11,9 @@ import { priceAt, readPrices, requestCost } from "../../src/prices.mjs";
 import { assistant, compaction, cost, sid, user, writeTranscript } from "./build.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const PORT = Number(process.argv[2] ?? 4311);
+if (process.argv[2] === "--out" && !process.argv[3]) { console.error("usage: node test/fixtures/demo.mjs --out <dir>"); process.exit(2); }
+const OUT = process.argv[2] === "--out" ? resolve(process.argv[3]) : null;
+const PORT = OUT ? 4311 : Number(process.argv[2] ?? 4311);
 const DAYS = 70;
 
 // mulberry32: a small seeded generator with a long period.
@@ -58,7 +61,7 @@ function withSkills(recs, cwd) {
   return out;
 }
 
-const home = mkdtempSync(join(tmpdir(), "llmtop-demo-"));
+const home = OUT ?? mkdtempSync(join(tmpdir(), "llmtop-demo-"));
 const transcripts = join(home, "projects");
 const codexRoot = join(home, "codex");
 const codexSessions = join(codexRoot, "sessions");
@@ -392,6 +395,7 @@ const insSum = sumDb.prepare("INSERT INTO conversation_summaries VALUES (?, ?, ?
 for (const s of agySummaries) insSum.run(s.id, s.title, JSON.stringify([s.uri]), s.parent, s.agent);
 sumDb.close();
 
+if (OUT) process.exit(0);
 const env = { ...process.env, LLMTOP_CONFIG: configPath };
 spawnSync(process.execPath, [join(ROOT, "bin", "llmtop.mjs"), "scan"], { env, stdio: "inherit" });
 spawn(process.execPath, [join(ROOT, "bin", "llmtop.mjs"), "serve"], { env, stdio: "inherit" });
