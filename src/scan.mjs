@@ -29,12 +29,25 @@ const yieldToLoop = () => new Promise((resolve) => setImmediate(resolve));
 
 // onProgress({ reason, step, done, total, bytes, totalBytes }) follows the scan: step "find" opens each transcript to order
 // them, "read" ingests them (bytes ingested of totalBytes), "finish" builds the figures. reason is "first" for a new
-// database, "rebuild" when a schema change emptied it, "update" otherwise.
-export async function scan(config, { onProgress = () => {} } = {}) {
+// database, "rebuild" when a schema change emptied it, "update" otherwise. A new or rebuilt database replaces the
+// file only once the scan finished (see openDb).
+export async function scan(config, options = {}) {
   checkArchiveVersion(config.archive);
-  const providers = Object.entries(config.providers).map(([name, p]) => ({ ...PROVIDERS[name], root: p.transcripts, archive: join(config.archive, name) }));
   const had = existsSync(config.database);
-  const db = openDb(config.database);
+  const store = openDb(config.database);
+  let totals;
+  try {
+    totals = await scanInto(store.db, config, had, options);
+  } catch (err) {
+    store.abort();
+    throw err;
+  }
+  store.finish();
+  return totals;
+}
+
+async function scanInto(db, config, had, { onProgress = () => {} }) {
+  const providers = Object.entries(config.providers).map(([name, p]) => ({ ...PROVIDERS[name], root: p.transcripts, archive: join(config.archive, name) }));
   const reason = db.prepare("SELECT COUNT(*) n FROM files").get().n ? "update" : had ? "rebuild" : "first";
   const mains = new Set(db.prepare("SELECT session_id FROM files WHERE kind = 'main'").all().map((r) => r.session_id));
   const ingesters = new Map(providers.map((p) => [p.name, p.createIngester(db, config.timeZone, (id) => mains.has(id))]));
@@ -284,7 +297,6 @@ export async function scan(config, { onProgress = () => {} } = {}) {
   const sessionsAfter = db.prepare("SELECT COUNT(DISTINCT session_id) n FROM files WHERE kind = 'main' AND lines > 0").get().n;
   totals.sessions = sessionsAfter - sessionsBefore;
   totals.prices = { report: priceReport(db), errors: readPrices(config).errors };
-  db.close();
   return totals;
 }
 

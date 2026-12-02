@@ -1,8 +1,8 @@
-import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, renameSync, rmSync, truncateSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-// Bump when the schema changes: the database is then rebuilt from the archive.
+// Bump when the schema changes: an older database is then rebuilt from the archive; a newer one is refused.
 export const SCHEMA_VERSION = 14;
 
 const SCHEMA = `
@@ -85,27 +85,37 @@ function upgradeInPlace(db) {
   `);
 }
 
-export function openDb(path) {
-  mkdirSync(dirname(path), { recursive: true });
-  if (existsSync(path)) {
-    const old = new DatabaseSync(path);
-    const version = (() => {
-      try {
-        return old.prepare("SELECT value FROM meta WHERE key = 'schema'").get()?.value;
-      } catch {
-        return undefined;
-      }
-    })();
-    if (version === String(SCHEMA_VERSION)) {
-      configureDb(old);
-      upgradeInPlace(old);
-      return old;
-    }
-    old.close();
-    for (const f of [path, `${path}-wal`, `${path}-shm`]) rmSync(f, { force: true });
+// How long a connection waits for another one's lock, such as a newer llmtop's checkpoint, before failing.
+const BUSY_MS = 5000;
+
+// The schema a database was built with, or undefined when the file is not a database or holds no valid version.
+// Any other error, such as SQLITE_BUSY, is thrown: a locked database must not pass for an old one.
+function schemaOf(db) {
+  try {
+    const v = Number(db.prepare("SELECT value FROM meta WHERE key = 'schema'").get()?.value);
+    return Number.isInteger(v) ? v : undefined;
+  } catch (err) {
+    if (err.errcode === 26 || (err.errcode === 1 && /no such table: meta/.test(err.message))) return undefined;
+    throw err;
   }
-  const db = new DatabaseSync(path);
-  configureDb(db);
+}
+
+// The schema of the file at path, read without writing to it; null when there is no file.
+function probe(path) {
+  if (!existsSync(path)) return null;
+  const db = new DatabaseSync(path, { readOnly: true, timeout: BUSY_MS });
+  try {
+    return schemaOf(db);
+  } finally {
+    db.close();
+  }
+}
+
+function refuseNewer(version) {
+  if (version > SCHEMA_VERSION) throw new Error(`the database was built by a newer llmtop (schema ${version}); update llmtop`);
+}
+
+function createSchema(db) {
   try {
     db.exec(SCHEMA);
   } catch (err) {
@@ -113,16 +123,107 @@ export function openDb(path) {
     throw err;
   }
   db.prepare("INSERT INTO meta(key, value) VALUES ('schema', ?)").run(String(SCHEMA_VERSION));
-  return db;
+}
+
+// One rebuild at a time: SQLite's write lock on `<db>.lock`, held until release and dropped by the OS when its holder
+// dies. BEGIN IMMEDIATE takes it in one step, so of several racers exactly one wins. The file itself stays; a file that
+// is not a database, such as an old pid file, cannot be held by anyone and is emptied. Returns the release function.
+function takeLock(lock) {
+  for (let emptied = false; ; emptied = true) {
+    const l = new DatabaseSync(lock);
+    try {
+      l.exec("BEGIN IMMEDIATE");
+      return () => l.isOpen && l.close();
+    } catch (err) {
+      l.close();
+      const code = err.errcode & 0xff;
+      if (code === 5 || code === 6) throw new Error(`another llmtop is rebuilding the database (${lock}); try again when it finishes`);
+      if (code !== 26 || emptied) throw err;
+      truncateSync(lock);
+    }
+  }
+}
+
+const removeDb = (path) => {
+  for (const f of [path, `${path}-wal`, `${path}-shm`]) rmSync(f, { force: true });
+};
+
+function inPlace(path) {
+  const db = new DatabaseSync(path);
+  configureDb(db);
+  upgradeInPlace(db);
+  return { db, finish: () => db.close(), abort: () => db.close() };
+}
+
+// Opens the database for a scan as { db, finish(), abort() }. A database at the current schema opens in place.
+// A missing or older one is built in `<db>.tmp` under the lock: finish() renames it over the database, so readers see
+// the previous file until the scan is done, and abort() drops it. A newer database is refused and left untouched.
+export function openDb(path) {
+  mkdirSync(dirname(path), { recursive: true });
+  const check = () => {
+    const version = probe(path);
+    refuseNewer(version);
+    return version === SCHEMA_VERSION;
+  };
+  if (check()) return inPlace(path);
+  const release = takeLock(`${path}.lock`);
+  const tmp = `${path}.tmp`;
+  let db;
+  const close = () => db?.isOpen && db.close();
+  const drop = () => {
+    try {
+      close();
+      removeDb(tmp);
+    } finally {
+      release();
+    }
+  };
+  try {
+    // Another process may have finished a rebuild while this one checked.
+    if (check()) {
+      release();
+      return inPlace(path);
+    }
+    removeDb(tmp);
+    db = new DatabaseSync(tmp);
+    configureDb(db);
+    createSchema(db);
+  } catch (err) {
+    drop();
+    throw err;
+  }
+  return {
+    db,
+    finish() {
+      try {
+        db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+        close();
+        for (const f of [`${tmp}-wal`, `${tmp}-shm`, `${path}-wal`, `${path}-shm`]) rmSync(f, { force: true });
+        renameSync(tmp, path);
+      } catch (err) {
+        drop();
+        throw err;
+      }
+      release();
+    },
+    abort: drop,
+  };
 }
 
 // For commands that only read: the database must exist at the current schema.
 export function readDb(path) {
   if (!existsSync(path)) throw new Error("no database yet: run `llmtop scan` first");
-  const db = new DatabaseSync(path, { readOnly: true });
-  const version = db.prepare("SELECT value FROM meta WHERE key = 'schema'").get()?.value;
-  if (version !== String(SCHEMA_VERSION)) {
+  const db = new DatabaseSync(path, { readOnly: true, timeout: BUSY_MS });
+  let version;
+  try {
+    version = schemaOf(db);
+  } catch (err) {
     db.close();
+    throw err;
+  }
+  if (version !== SCHEMA_VERSION) {
+    db.close();
+    refuseNewer(version);
     throw new Error("the database predates this version of the tool: run `llmtop scan` to rebuild it");
   }
   return db;
