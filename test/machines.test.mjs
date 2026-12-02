@@ -191,6 +191,16 @@ test("a missing remote archive, a missing ssh and a missing rsync are each repor
   assert.equal(gone.lastSuccess, null);
 });
 
+test("a machine whose archive is in a newer format than this llmtop reads is reported as failed, with the data age kept", needsRsync, async () => {
+  const w = world(["alpha"]);
+  writeFileSync(w.remote("alpha", "VERSION"), "99\n");
+  const [synced] = await syncMachines(w.config(), { env: w.env });
+  assert.equal(synced.ok, false);
+  assert.match(synced.error, /written by a newer llmtop \(format 99/);
+  assert.ok(synced.lastSuccess);
+  assert.deepEqual(machineStatus(w.config()), [synced]);
+});
+
 test("LLMTOP_NO_SYNC=1 skips every machine, and a machine never synced has a status without dates", async () => {
   const w = world(["alpha"]);
   assert.deepEqual(await syncMachines(w.config(), { env: { ...w.env, LLMTOP_NO_SYNC: "1" } }), []);

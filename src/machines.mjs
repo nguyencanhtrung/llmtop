@@ -4,6 +4,7 @@
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { readArchiveVersion } from "./archive.mjs";
 import { normalizeMachines } from "./config.mjs";
 import { localTime, table } from "./format.mjs";
 
@@ -49,13 +50,24 @@ function writeAtomic(file, text) {
   renameSync(tmp, file);
 }
 
-const result = (name, host, s) => ({
-  name, host, ok: Boolean(s.lastAttempt) && !s.error, error: s.error ?? null, lastAttempt: s.lastAttempt ?? null, lastSuccess: s.lastSuccess ?? null,
-});
+// A mirror the scan leaves out (written by a newer archive format) is this machine's error when the sync itself has none.
+function mirrorError(dir) {
+  try {
+    readArchiveVersion(join(dir, "archive"));
+    return null;
+  } catch (err) {
+    return err.message;
+  }
+}
+
+function result(name, host, s, dir) {
+  const error = s.error ?? mirrorError(dir);
+  return { name, host, ok: Boolean(s.lastAttempt) && !error, error, lastAttempt: s.lastAttempt ?? null, lastSuccess: s.lastSuccess ?? null };
+}
 
 // Each registered machine's last sync as status.json holds it; reads the disk only. ok is false before the first sync.
 export function machineStatus(config) {
-  return Object.entries(config.machines ?? {}).map(([name, m]) => result(name, m.host, readStatus(join(config.remotes, name))));
+  return Object.entries(config.machines ?? {}).map(([name, m]) => result(name, m.host, readStatus(join(config.remotes, name)), join(config.remotes, name)));
 }
 
 // ssh exits with 255 for its own failures (unreachable, no key accepted); any other code is the remote command's.
@@ -84,7 +96,7 @@ async function syncOne(config, name, env) {
   } catch (err) {
     status.error = err.message;
   }
-  return result(name, machine.host, status);
+  return result(name, machine.host, status, dir);
 }
 
 // Syncs every registered machine at once and resolves with one result per machine; a machine that fails keeps its
