@@ -35,7 +35,7 @@ export const T = {
     bootStepFind: "tìm transcript", bootStepRead: "đọc transcript", bootStepTotal: "tổng hợp số liệu",
     bootChipFind: "Tìm", bootChipRead: "Đọc", bootChipTotal: "Tổng hợp",
     bootFiles: "file", bootLoadData: "tải dữ liệu", bootFinding: "đang tìm", bootTotalling: "tổng hợp",
-    refresh: "Làm mới", scanning: "Đang quét…", bootFind: "Đang tìm transcript…", bootFirst: "Đang đọc transcript lần đầu", bootRebuild: "Đang dựng lại dữ liệu sau khi cập nhật", bootUpdate: "Đang quét transcript mới", bootFinish: "Đang tổng hợp số liệu…", transcripts: "transcript", retry: "Thử lại", scanNew: (n: number) => `${n} phiên mới`, scanFail: "Quét lỗi", loadFail: "Không đọc được dữ liệu", loading: "Đang tải…" },
+    refresh: "Làm mới", scanning: "Đang quét…", bootFind: "Đang tìm transcript…", bootSync: "Đang đồng bộ các máy khác…", bootFirst: "Đang đọc transcript lần đầu", bootRebuild: "Đang dựng lại dữ liệu sau khi cập nhật", bootUpdate: "Đang quét transcript mới", bootFinish: "Đang tổng hợp số liệu…", transcripts: "transcript", retry: "Thử lại", scanNew: (n: number) => `${n} phiên mới`, scanFail: "Quét lỗi", loadFail: "Không đọc được dữ liệu", loading: "Đang tải…" },
   en: {
     sessionsByCost: "View sessions by cost", sessionsByOutput: "View sessions by output tokens",
     activeDay: "Day with activity", viewDaySessions: "View sessions from this day",
@@ -71,7 +71,7 @@ export const T = {
     bootStepFind: "find transcripts", bootStepRead: "read transcripts", bootStepTotal: "put the figures together",
     bootChipFind: "Find", bootChipRead: "Read", bootChipTotal: "Total",
     bootFiles: "files", bootLoadData: "load data", bootFinding: "finding", bootTotalling: "totalling",
-    refresh: "Refresh", scanning: "Scanning…", bootFind: "Finding transcripts…", bootFirst: "Reading your transcripts for the first time", bootRebuild: "Rebuilding the data after an update", bootUpdate: "Scanning new transcripts", bootFinish: "Putting the figures together…", transcripts: "transcripts", retry: "Try again", scanNew: (n: number) => `${n} new sessions`, scanFail: "Scan failed", loadFail: "Cannot read the data", loading: "Loading…" },
+    refresh: "Refresh", scanning: "Scanning…", bootFind: "Finding transcripts…", bootSync: "Syncing your other machines…", bootFirst: "Reading your transcripts for the first time", bootRebuild: "Rebuilding the data after an update", bootUpdate: "Scanning new transcripts", bootFinish: "Putting the figures together…", transcripts: "transcripts", retry: "Try again", scanNew: (n: number) => `${n} new sessions`, scanFail: "Scan failed", loadFail: "Cannot read the data", loading: "Loading…" },
 };
 
 export type Lang = keyof typeof T;

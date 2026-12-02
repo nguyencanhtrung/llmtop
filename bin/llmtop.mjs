@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { defaultConfigDir, defaultConfigPath, loadConfig, ROOT } from "../src/config.mjs";
 import { localTime } from "../src/format.mjs";
-import { machineCommand, machineReport, syncMachines } from "../src/machines.mjs";
+import { machineCommand, machineReport, machineStatus, syncMachines, syncNames, withScanErrors } from "../src/machines.mjs";
 import { pricesCommand } from "../src/prices-command.mjs";
 import { startCommand, stopCommand, writeServerState } from "../src/process.mjs";
 import { scan, scanReport } from "../src/scan.mjs";
@@ -78,10 +78,16 @@ function rebuildingIfStale(run) {
 
 const COMMANDS = {
   async scan({ config, out }) {
-    const names = process.env.LLMTOP_NO_SYNC === "1" ? [] : Object.keys(config.machines);
+    const names = syncNames(config);
     if (names.length) out.write(`syncing ${names.join(", ")}…\n`);
-    reportMachines(await syncMachines(config), config, out);
-    const t = await scan(config);
+    const synced = await syncMachines(config);
+    const t = await scan(config).catch((err) => {
+      reportMachines(synced, config, out);
+      throw err;
+    });
+    // Each synced machine has a line; without a sync, only a machine whose mirror the scan found a problem with.
+    const machines = names.length ? synced : machineStatus(config).filter((m) => t.machineErrors.some((e) => e.machine === m.name));
+    reportMachines(withScanErrors(machines, t.machineErrors), config, out);
     reportScan(t, out);
     return t.prices.errors.length ? 1 : 0;
   },
@@ -195,7 +201,7 @@ async function main(argv) {
     return 2;
   }
   const { positional, options } = parseArgs(rest);
-  const config = LENIENT_CONFIG_COMMANDS.has(command) ? loadConfigOrDefault() : loadConfig();
+  const config = LENIENT_CONFIG_COMMANDS.has(command) ? loadConfigOrDefault() : loadConfig(undefined, process.env, { tolerantMachines: command === "machine" });
   return (await run({ config, positional, options, out: process.stdout })) ?? 0;
 }
 

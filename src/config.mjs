@@ -23,34 +23,47 @@ export function defaultConfigPath(env = process.env, home = homedir()) {
 }
 
 const MACHINE_NAME = /^[a-z0-9][a-z0-9._-]*$/;
-const MACHINE_HOST = /^[A-Za-z0-9_][A-Za-z0-9._@-]*$/;
+const MACHINE_HOST = /^(?:[A-Za-z0-9_][A-Za-z0-9._-]*@)?[A-Za-z0-9_][A-Za-z0-9._-]*$/;
 const REMOTE_PATH = /^[A-Za-z0-9_.\/~][A-Za-z0-9_.\/~@%+=:,-]*$/;
 const CONTROL = /[\x00-\x1f\x7f]/;
 
 // The `machines` key: other machines of the user, read over ssh on an explicit scan (see machines.mjs).
 // name: { host, command, archive }. host is an ssh alias or user@host; command starts llmtop there ("llmtop") and
 // archive is its archive folder, relative to the remote home unless absolute (llmtop's default data folder).
-// host and archive reach ssh and rsync as arguments, so neither may start with "-" or hold whitespace or shell syntax.
-export function normalizeMachines(raw, where) {
+// host and archive reach ssh and rsync as arguments, so neither may hold whitespace or shell syntax, and no part of
+// them (the user or the host name either) may start with "-".
+// With `tolerant` an invalid entry does not throw: it is kept as { host, invalid: the error }, never to be synced, so
+// that `machine list` shows it and `machine remove` can delete it.
+export function normalizeMachines(raw, where, { tolerant = false } = {}) {
   if (raw === undefined) return {};
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error(`machines in ${where} must be an object of name: { host }`);
   return Object.fromEntries(Object.entries(raw).map(([name, m]) => {
-    const bad = (what) => new Error(`machine "${name}" in ${where}: ${what}`);
-    if (!MACHINE_NAME.test(name)) throw bad("the name must be lowercase letters, digits, dot, underscore or dash, starting with a letter or digit");
-    if (name === "local") throw bad('"local" names this machine');
-    if (!m || typeof m !== "object" || Array.isArray(m)) throw bad("must be an object with a host");
-    const { host, command = "llmtop", archive = ".config/llmtop/data/archive" } = m;
-    if (typeof host !== "string" || !MACHINE_HOST.test(host)) throw bad(`host must be an ssh alias or user@host (letters, digits, dot, underscore, dash, @), got ${JSON.stringify(host)}`);
-    if (typeof command !== "string" || !command.trim() || CONTROL.test(command)) throw bad(`command must be one line of text, got ${JSON.stringify(command)}`);
-    if (typeof archive !== "string" || !REMOTE_PATH.test(archive)) throw bad(`archive must be a path without spaces or shell syntax, got ${JSON.stringify(archive)}`);
-    return [name, { ...m, host, command, archive }];
+    try {
+      return [name, normalizeMachine(name, m, where)];
+    } catch (err) {
+      if (!tolerant) throw err;
+      return [name, { host: typeof m?.host === "string" ? m.host : "", invalid: err.message }];
+    }
   }));
+}
+
+function normalizeMachine(name, m, where) {
+  const bad = (what) => new Error(`machine "${name}" in ${where}: ${what}`);
+  if (!MACHINE_NAME.test(name)) throw bad("the name must be lowercase letters, digits, dot, underscore or dash, starting with a letter or digit");
+  if (name === "local") throw bad('"local" names this machine');
+  if (!m || typeof m !== "object" || Array.isArray(m)) throw bad("must be an object with a host");
+  const { host, command = "llmtop", archive = ".config/llmtop/data/archive" } = m;
+  if (typeof host !== "string" || !MACHINE_HOST.test(host)) throw bad(`host must be an ssh alias or user@host (letters, digits, dot, underscore, dash; neither part starting with a dash), got ${JSON.stringify(host)}`);
+  if (typeof command !== "string" || !command.trim() || CONTROL.test(command)) throw bad(`command must be one line of text, got ${JSON.stringify(command)}`);
+  if (typeof archive !== "string" || !REMOTE_PATH.test(archive)) throw bad(`archive must be a path without spaces or shell syntax, got ${JSON.stringify(archive)}`);
+  return { ...m, host, command, archive };
 }
 
 // Reads the optional config file (~/.config/llmtop/config.json by default; LLMTOP_CONFIG points elsewhere).
 // A missing file means all defaults; relative paths resolve against the config's folder. An unknown
-// provider name is an error. Keys this module does not know are returned untouched.
-export function loadConfig(path, env = process.env) {
+// provider name is an error. Keys this module does not know are returned untouched. tolerantMachines keeps invalid
+// `machines` entries instead of failing (see normalizeMachines); only the machine command asks for it.
+export function loadConfig(path, env = process.env, { tolerantMachines = false } = {}) {
   const file = resolve(path ?? defaultConfigPath(env));
   const base = dirname(file);
   let raw = {};
@@ -67,7 +80,7 @@ export function loadConfig(path, env = process.env) {
   }));
   return {
     ...raw,
-    machines: normalizeMachines(raw.machines, file),
+    machines: normalizeMachines(raw.machines, file, { tolerant: tolerantMachines }),
     remotes: join(data, "remotes"),
     configPath: file,
     root: base,

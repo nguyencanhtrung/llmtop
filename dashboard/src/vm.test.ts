@@ -168,6 +168,9 @@ test("bootVM maps loading, find, read, finish and error", () => {
   assert.deepEqual(bootVM({ ...reading, step: "find", done: 10, bytes: 0, totalBytes: 0 }, true), {
     phase: "find", reason: "rebuild", share: null, done: 10, total: 2441, mb: 0, mbTotal: 0, status: undefined,
   });
+  assert.deepEqual(bootVM({ reason: "update", step: "sync", done: 1, total: 2, bytes: 0, totalBytes: 0 }, true), {
+    phase: "sync", reason: "first", share: null, done: null, total: null, mb: null, mbTotal: null, status: undefined,
+  });
   assert.deepEqual(bootVM(reading, true), {
     phase: "read", reason: "rebuild", share: 181600000 / 284000000, done: 1563, total: 2441, mb: 182, mbTotal: 284, status: undefined,
   });

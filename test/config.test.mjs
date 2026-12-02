@@ -137,10 +137,20 @@ test("machines are validated, get their defaults, and their mirrors live under <
 
   for (const name of ["Box", "-box", ".box", "a/b", "a b", "..", ""]) assert.throws(() => load({ [name]: { host: "h" } }), /the name must be/, JSON.stringify(name));
   assert.throws(() => load({ local: { host: "h" } }), /machine "local" in .*c\.json: "local" names this machine/);
-  for (const host of ["-oProxyCommand=touch pwned", "-oProxyCommand=evil", "a;rm -rf x", "a b", "h$(id)", "h`id`", "h|x", "h&x", "h>x", "h'x", "h\nx", "host:path", "", 5, undefined]) {
+  for (const host of ["-oProxyCommand=touch pwned", "-oProxyCommand=evil", "a;rm -rf x", "a b", "h$(id)", "h`id`", "h|x", "h&x", "h>x", "h'x", "h\nx", "host:path", "a@-F", "a@-J", "-x", "a@", "@b", "a@b@c", "", 5, undefined]) {
     assert.throws(() => load({ box: { host } }), /machine "box" in .*: host must be/, JSON.stringify(host));
   }
   for (const command of ["llmtop\nrm -rf x", "", "  ", 7]) assert.throws(() => load({ box: { host: "h", command } }), /command must be one line/, JSON.stringify(command));
   for (const archive of ["a\nb", "-e sh", "my archive", "a;b", "$(id)", "", 7]) assert.throws(() => load({ box: { host: "h", archive } }), /archive must be a path/, JSON.stringify(archive));
   for (const machines of [[], "box", 3, { box: "host" }, { box: null }]) assert.throws(() => load(machines), /machines? /, JSON.stringify(machines));
+
+  // The machine command loads the file with invalid entries kept and marked, so it can list and remove them.
+  writeFileSync(file, JSON.stringify({ machines: { ok: { host: "h" }, bad: { host: "a@-F", command: "x" }, worse: null } }));
+  const tolerant = loadConfig(file, {}, { tolerantMachines: true }).machines;
+  assert.deepEqual(tolerant.ok, { host: "h", command: "llmtop", archive: ".config/llmtop/data/archive" });
+  assert.deepEqual(Object.keys(tolerant.bad).sort(), ["host", "invalid"]);
+  assert.equal(tolerant.bad.host, "a@-F");
+  assert.match(tolerant.bad.invalid, /machine "bad" in .*: host must be/);
+  assert.equal(tolerant.worse.host, "");
+  assert.match(tolerant.worse.invalid, /must be an object with a host/);
 });

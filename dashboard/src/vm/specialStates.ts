@@ -4,7 +4,7 @@ import type { UrlState } from "../state.ts";
 
 export type ScanProgress = {
   reason: "first" | "rebuild" | "update";
-  step: "find" | "read" | "finish";
+  step: "sync" | "find" | "read" | "finish"; // "sync": the registered machines are being copied, before the scan; done and total count machines
   done: number;
   total: number;
   bytes: number;
@@ -20,6 +20,7 @@ export function scanShare(progress: ScanProgress | null) {
 
 export function bootVM(progress: ScanProgress | null, busy: boolean, error?: string) {
   const phase: ScanProgress["step"] | "loading" | "error" = error ? "error" : busy ? progress?.step ?? "find" : "loading";
+  // During a sync the counts are machines, not transcripts: the views show none.
   const scan = phase === "find" || phase === "read" || phase === "finish" ? progress : null;
   return {
     phase,

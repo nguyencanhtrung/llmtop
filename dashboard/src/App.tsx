@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import lockupLight from "../../docs/brand/svg/llmtop-lockup.svg";
 import lockupDark from "../../docs/brand/svg/llmtop-lockup-reversed.svg";
+import { getJson } from "./api.ts";
 import { DateRange } from "./controls/DateRange.tsx";
 import { Select } from "./controls/Select.tsx";
 import { DashContext, type Dash } from "./dash.ts";
@@ -15,6 +16,7 @@ import { Palette, ShortcutHelp, ShortcutHint } from "./shell/Palette.tsx";
 import { useShortcuts } from "./shell/useShortcuts.ts";
 import { Boot, EmptyRange, MachineStatus, NoProviders, ScanError } from "./shell/SpecialStates.tsx";
 import { FILTER_KEYS, type FilterKey } from "./vm/filterChoices.ts";
+import type { ScanProgress } from "./vm/specialStates.ts";
 import { Header } from "./shell/Header.tsx";
 import { Settings } from "./shell/Settings.tsx";
 import { SessionDetail } from "./views/SessionDetail.tsx";
@@ -59,17 +61,7 @@ const ICON: Record<string, string> = {
 };
 const Icon = ({ name, markup }: { name?: string; markup?: string }) => <svg viewBox="0 0 24 24" aria-hidden="true" dangerouslySetInnerHTML={{ __html: markup ?? ICON[name!] }} />;
 
-async function getJson<R>(url: string, init?: RequestInit): Promise<R> {
-  const r = await fetch(url, init);
-  if (!r.ok) {
-    const body = await r.json().catch(() => null);
-    throw new Error(`${r.status}${typeof body?.error === "string" ? " " + body.error : ""}`);
-  }
-  return r.json();
-}
-
 type ScanState = { busy: boolean; added?: { sessions: number; records: number }; error?: string };
-type Progress = { reason: "first" | "rebuild" | "update"; step: "find" | "read" | "finish"; done: number; total: number; bytes: number; totalBytes: number };
 
 // `extra` adds a second navigation section whose views get the same context as the built-in ones.
 export function App({ extra }: { extra?: Extra }) {
@@ -145,11 +137,11 @@ export function App({ extra }: { extra?: Extra }) {
   const f = useMemo(() => makeFmt(lang), [lang]);
 
   // While a scan runs with nothing to show yet, follow its progress over the transcripts.
-  const [progress, setProgress] = useState<Progress | null>(null);
+  const [progress, setProgress] = useState<ScanProgress | null>(null);
   const waiting = scan.busy && (!M || payload?.transcripts === 0);
   useEffect(() => {
     if (!waiting) return setProgress(null);
-    const id = setInterval(() => getJson<Progress | null>("/api/scan/progress").then(setProgress, () => {}), 300);
+    const id = setInterval(() => getJson<ScanProgress | null>("/api/scan/progress").then(setProgress, () => {}), 300);
     return () => clearInterval(id);
   }, [waiting]);
 
