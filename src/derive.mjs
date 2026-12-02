@@ -1,6 +1,6 @@
 // Per-session values computed after every scan from the ingested rows. Cheap: one pass over sessions.
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { repoFromUrl } from "./paths.mjs";
@@ -224,6 +224,33 @@ function resolveSessionProject(cwd, repoUrl, pathWeights, existingProject, known
   return p && !p.onDisk && existingProject ? existingProject : (p?.name ?? null);
 }
 
+// Each session's resolved project, kept in archive/<provider>/projects.json so a database rebuilt after the
+// session's folders are gone keeps the names. Returns { provider: { sessionId: project } }.
+const projectsPath = (config, provider) => join(config.archive, provider, "projects.json");
+function readProjects(config) {
+  const out = {};
+  for (const provider of Object.keys(config.providers)) {
+    try {
+      out[provider] = JSON.parse(readFileSync(projectsPath(config, provider), "utf8"));
+    } catch {
+      out[provider] = {};
+    }
+  }
+  return out;
+}
+const sortedJson = (o) => JSON.stringify(o, Object.keys(o).sort());
+function saveProjects(db, config, saved) {
+  const all = Object.fromEntries(Object.entries(saved).map(([k, v]) => [k, { ...v }]));
+  for (const s of db.prepare("SELECT id, provider, project FROM sessions WHERE project IS NOT NULL").all()) (all[s.provider] ??= {})[s.id] = s.project;
+  for (const [provider, map] of Object.entries(all)) {
+    if (!Object.keys(map).length || sortedJson(map) === sortedJson(saved[provider] ?? {})) continue;
+    const path = projectsPath(config, provider);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(`${path}.tmp`, sortedJson(map));
+    renameSync(`${path}.tmp`, path);
+  }
+}
+
 const firstLine = (text) => text.split("\n").find((l) => l.trim())?.trim().slice(0, 80) ?? null;
 const sha256 = (text) => createHash("sha256").update(text).digest("hex");
 
@@ -272,7 +299,9 @@ export function derive(db, config, { dirtySessions = null, full = false } = {}) 
   const existsCache = new Map();
 
   const files = db.prepare("SELECT id, provider, session_id, path, cwd, own_first first_ts, own_last last_ts FROM files WHERE kind = 'main'").all();
-  const existing = new Map(db.prepare("SELECT id, project FROM sessions").all().map((s) => [s.id, s.project]));
+  const savedProjects = readProjects(config);
+  const existing = new Map(Object.values(savedProjects).flatMap((m) => Object.entries(m)));
+  for (const s of db.prepare("SELECT id, project FROM sessions WHERE project IS NOT NULL").all()) existing.set(s.id, s.project);
   const titles = db.prepare("SELECT kind, title FROM titles WHERE file_id = ? ORDER BY line DESC");
   const firstOwner = db.prepare("SELECT text FROM owner_messages WHERE session_id = ? AND kind = 'typed' ORDER BY ts, line LIMIT 1");
   const lastCost = db.prepare("SELECT * FROM cost_states WHERE file_id = ? ORDER BY line DESC LIMIT 1");
@@ -426,4 +455,5 @@ export function derive(db, config, { dirtySessions = null, full = false } = {}) 
     throw err;
   }
   markRebuilds(db, prices, forceFull ? null : expandedDirty);
+  saveProjects(db, config, savedProjects);
 }

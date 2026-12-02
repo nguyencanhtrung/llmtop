@@ -116,6 +116,22 @@ test("the project is the nearest .git at or above the cwd, else the cwd's own na
   assert.equal(projectsOf(home)[sid(1)], "inner");
 });
 
+test("a database rebuilt after the transcripts and the repo are gone keeps each session's project", () => {
+  const home = makeHome();
+  const work = join(home.dir, "work");
+  mkdirSync(join(work, "billing", ".git"), { recursive: true });
+  mkdirSync(join(work, "billing", "lib"), { recursive: true });
+  writeTranscript(home.transcripts, "slug", sid(80), [user("2026-11-01T01:00:00Z", "go", { cwd: join(work, "billing", "lib") })]);
+  home.run("scan");
+  assert.equal(projectsOf(home)[sid(80)], "billing");
+  rmSync(home.transcripts, { recursive: true });
+  mkdirSync(home.transcripts);
+  rmSync(join(work, "billing"), { recursive: true });
+  for (const f of ["usage.db", "usage.db-wal", "usage.db-shm"]) rmSync(join(home.data, f), { force: true });
+  home.run("scan");
+  assert.equal(projectsOf(home)[sid(80)], "billing");
+});
+
 test("a scan reports its progress over the transcripts and why it runs", async () => {
   const home = makeHome();
   for (const k of [70, 71]) writeTranscript(home.transcripts, "slug", sid(k), [user("2026-11-01T01:00:00Z", "start"), assistant("2026-11-01T01:00:01Z", `m${k}`, {})]);
