@@ -4,9 +4,6 @@
     "codex": { "transcripts": "~/.codex/sessions" },
     "agy": { "transcripts": "~/.gemini/antigravity-cli" }
   },
-  "machines": {
-    "server": { "host": "user@server.example", "command": "llmtop", "archive": ".config/llmtop/data/archive" }
-  },
   "data": "data",
   "port": 4310,
   "timeZone": "Europe/Berlin"

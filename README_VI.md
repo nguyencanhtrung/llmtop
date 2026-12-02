@@ -24,7 +24,7 @@ _Tổng quan Console với 30 ngày dữ liệu giả lập._
 
 ## Vì sao dùng llmtop?
 
-- **Chạy ngay trên máy.** Đọc transcript có sẵn, không cần cấu hình, khóa API hay proxy. Không gửi telemetry.
+- **Chạy ngay trên máy.** Đọc transcript có sẵn, không cần cấu hình, khóa API hay proxy. Không gửi telemetry. Máy khác chỉ được đọc khi bạn đăng ký.
 - **Hiệu quả của cache.** Ước tính chi phí tiết kiệm nhờ prompt caching và so sánh chi phí ở các ngưỡng nén context.
 - **Web và CLI.** Xem biểu đồ trong trình duyệt hoặc xuất `--json` cho script và thanh trạng thái.
 
@@ -114,15 +114,55 @@ Sau khi cài, chạy `llmtop` trong terminal. Nếu đang ở thư mục mã ngu
 ```bash
 llmtop serve                       # Chạy dashboard trong terminal
 llmtop scan                        # Lưu và lập chỉ mục transcript mới
+llmtop machine add <name> <host>   # Đọc một máy khác của bạn qua ssh
 llmtop usage --days 14 --by model --json
 llmtop prices                      # Kiểm tra giá theo model
 llmtop show <session>:<line>        # In một bản ghi lưu trữ
 llmtop --help
 ```
 
-CLI và dashboard cho cùng tổng số khi dùng chung khoảng ngày và bộ lọc.
+CLI và dashboard cho cùng tổng số khi dùng chung khoảng ngày và bộ lọc. Xem [Nhiều máy](#nhiều-máy) về các lệnh `machine`.
 
 Khi phiên bản mới đổi schema cơ sở dữ liệu, `usage`, `prices` và `show` dựng lại cơ sở dữ liệu từ kho lưu trữ trước rồi báo trên stderr.
+
+## Nhiều máy
+
+llmtop có thể tính chung mức sử dụng trên các máy khác của bạn, ví dụ một máy phát triển từ xa, với máy này. llmtop đọc các máy đó qua ssh và chỉ khi bạn yêu cầu quét.
+
+```bash
+llmtop machine add devbox me@devbox.example   # Đăng ký máy và kiểm tra kết nối
+llmtop scan                                   # Đồng bộ mọi máy đã đăng ký rồi quét
+llmtop machine list                           # Lần đồng bộ cuối và lỗi cuối của từng máy
+llmtop usage --machine devbox                 # Chỉ một máy; `local` là máy này
+llmtop usage --by machine                     # Tổng theo từng máy
+llmtop machine remove devbox                  # Bỏ máy và xóa bản sao của nó
+```
+
+- **Thiết lập.** Cài llmtop trên máy kia trước; `machine add` không cài gì ở đó. Lệnh ghi máy vào cấu hình rồi mở một kết nối ssh để hỏi `llmtop --version`. Nếu bước kiểm tra lỗi, lệnh in lý do kèm gợi ý, còn máy vẫn được đăng ký. Tên máy gồm chữ thường, chữ số, `.`, `_` và `-`; `local` dành riêng cho máy này.
+- **Quét.** `llmtop scan` và nút **Làm mới** của dashboard làm ba việc với từng máy: chạy `llmtop scan` ở đó qua ssh, sao chép kho lưu trữ của nó về đây bằng `rsync`, rồi tính bản sao trong lần quét cục bộ. Sau lần đồng bộ đầu, `rsync` chỉ truyền phần thay đổi. Mở dashboard chỉ quét máy này, và không có gì chạy theo lịch. `LLMTOP_NO_SYNC=1` giữ lần quét trong máy này.
+- **Yêu cầu.** Đăng nhập ssh không cần hỏi: khóa không có passphrase hoặc đã nạp vào `ssh-agent`, và host key đã có trong `known_hosts`. `rsync` trên cả hai máy. `llmtop` nằm trong `PATH` của phiên ssh không tương tác trên máy kia; nếu không, dùng `--command`. Host là bí danh ssh hoặc `user@host`; nếu cần cổng hay địa chỉ IPv6, khai báo bí danh trong `~/.ssh/config`.
+- **Lưu trữ.** Kho lưu trữ của mỗi máy được sao chép nguyên trạng vào `remotes/<name>/archive/` trong thư mục dữ liệu (mặc định `~/.config/llmtop/data/`), cạnh tệp `status.json` ghi lần đồng bộ cuối. Bản sao chỉ lớn thêm: tệp đã xóa trên máy kia vẫn còn ở đây. `machine remove` xóa bản sao, và lần quét kế tiếp dựng lại cơ sở dữ liệu không có máy đó.
+- **Quyền riêng tư.** Bản sao chứa transcript gốc của máy kia: prompt, kết quả công cụ và đường dẫn tệp. Chỉ đăng ký máy của chính bạn.
+- **Khi có lỗi.** Máy ngoại tuyến hoặc gặp lỗi được báo trên một dòng riêng, kèm thời điểm của dữ liệu đang hiển thị. Bản sao trước đó được giữ và vẫn được tính, các máy khác đồng bộ như thường. Nếu chỉ lần quét trên máy kia lỗi, kho lưu trữ của nó vẫn được sao chép theo trạng thái sau lần quét gần nhất của nó.
+- **Cách tính.** Một request có trên hai máy chỉ được tính một lần. Các dự án trùng tên trên nhiều máy hiển thị thành một dự án; tên là tên được xác định trên máy đã chạy phiên.
+- **Phiên bản.** Các máy có thể chạy phiên bản llmtop khác nhau; chỉ định dạng kho lưu trữ là quan trọng. Bản sao ghi bằng định dạng kho mới hơn mức llmtop này đọc được sẽ bị bỏ qua khi quét và được báo là lỗi của máy đó; phần còn lại vẫn được quét.
+- **Dashboard.** Khi có máy đã đăng ký, dashboard lọc theo máy và hiển thị trạng thái đồng bộ cuối của từng máy.
+
+`machine add` lưu máy dưới khóa `machines` trong cấu hình. `--command` và `--archive` đặt hai khóa tùy chọn:
+
+```json
+{
+  "machines": {
+    "devbox": { "host": "me@devbox.example", "command": "llmtop", "archive": ".config/llmtop/data/archive" }
+  }
+}
+```
+
+| Khóa | Mặc định | Ý nghĩa |
+| --- | --- | --- |
+| `host` | bắt buộc | Bí danh ssh hoặc `user@host` |
+| `command` | `llmtop` | Cách khởi chạy llmtop ở đó, ví dụ `/full/path/to/llmtop` hoặc `/full/path/to/node /full/path/to/llmtop` |
+| `archive` | `.config/llmtop/data/archive` | Thư mục kho lưu trữ của máy đó, tính từ thư mục home từ xa nếu không phải đường dẫn tuyệt đối; không chứa khoảng trắng |
 
 ## Cập nhật và gỡ cài đặt
 
@@ -142,6 +182,7 @@ Cấu hình tùy chọn nằm trong `~/.config/llmtop/config.json`. Bạn có th
 | Tài liệu | Nội dung |
 | --- | --- |
 | [Cấu hình mẫu](llmtop.config.example.json) | Các tùy chọn đọc dữ liệu và chạy dashboard |
+| [Nhiều máy](#nhiều-máy) | Khóa `machines` |
 | [Bảng giá](prices.md) | Giá token theo model và thời điểm |
 | [Hướng dẫn đóng góp](CONTRIBUTING.md) | Quy trình phát triển và kiểm tra |
 | [Bộ nhận diện](docs/brand/README.md) | Logo và tài nguyên thiết kế |
