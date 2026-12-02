@@ -57,6 +57,18 @@ test("show and prices rebuild an older-schema database too", () => {
   assert.equal(schema(), String(SCHEMA_VERSION));
 });
 
+test("usage refuses a database from a newer llmtop without rebuilding it", () => {
+  const { home, schema } = olderSchemaHome();
+  const db = new DatabaseSync(join(home.data, "usage.db"));
+  db.prepare("UPDATE meta SET value = ? WHERE key = 'schema'").run(String(SCHEMA_VERSION + 1));
+  db.close();
+  const r = home.run("usage");
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, new RegExp(`the database was built by a newer llmtop \\(schema ${SCHEMA_VERSION + 1}\\); update llmtop`));
+  assert.doesNotMatch(r.stderr, REBUILD);
+  assert.equal(schema(), String(SCHEMA_VERSION + 1));
+});
+
 test("a read command without any database still asks for a first scan", () => {
   const home = makeHome();
   const r = home.run("usage");
