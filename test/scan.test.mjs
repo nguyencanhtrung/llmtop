@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chmodSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
+import { chmodSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
@@ -7,6 +7,7 @@ import { assistant, sid, user, writeTranscript } from "./fixtures/build.mjs";
 import { makeHome } from "./fixtures/home.mjs";
 import { loadConfig } from "../src/config.mjs";
 import { scan } from "../src/scan.mjs";
+import { ARCHIVE_VERSION } from "../src/archive.mjs";
 
 const counts = (home) => {
   const db = new DatabaseSync(join(home.data, "usage.db"));
@@ -75,13 +76,56 @@ test("the archive sits under archive/<provider>/ and sessions and files carry th
   const s = sid(55);
   writeTranscript(home.transcripts, "slug", s, [user("2026-11-01T01:00:00Z", "p"), assistant("2026-11-01T01:00:01Z", "m55", {})]);
   assert.equal(home.run("scan").code, 0);
-  assert.deepEqual(readdirSync(join(home.data, "archive")), ["claude"]);
+  assert.deepEqual(readdirSync(join(home.data, "archive")).sort(), ["VERSION", "claude"]);
   assert.ok(statSync(join(home.data, "archive", "claude", "slug", `${s}.jsonl.zst`)).isFile());
   const db = new DatabaseSync(join(home.data, "usage.db"));
   assert.deepEqual(db.prepare("SELECT DISTINCT provider FROM files").all().map((r) => r.provider), ["claude"]);
   assert.deepEqual(db.prepare("SELECT DISTINCT provider FROM sessions").all().map((r) => r.provider), ["claude"]);
   db.close();
   assert.equal(JSON.parse(home.run("show", `${s.slice(0, 8)}:1`).stdout).message.content, "p");
+});
+
+test("the first scan writes archive/VERSION, and an archive without one gets it", () => {
+  const home = makeHome();
+  writeTranscript(home.transcripts, "slug", sid(56), [user("2026-11-01T01:00:00Z", "p")]);
+  assert.equal(home.run("scan").code, 0);
+  const version = join(home.data, "archive", "VERSION");
+  assert.equal(readFileSync(version, "utf8"), `${ARCHIVE_VERSION}\n`);
+  assert.equal(ARCHIVE_VERSION, 1);
+  rmSync(version);
+  assert.equal(home.run("scan").code, 0);
+  assert.equal(readFileSync(version, "utf8"), "1\n");
+  assert.equal(counts(home).sessions, 1);
+});
+
+test("an archive from a newer llmtop or with an unreadable VERSION fails scan and is left untouched", () => {
+  const home = makeHome();
+  const s = sid(57);
+  writeTranscript(home.transcripts, "slug", s, [user("2026-11-01T01:00:00Z", "p")]);
+  assert.equal(home.run("scan").code, 0);
+  writeTranscript(home.transcripts, "slug", s, [user("2026-11-01T01:00:00Z", "p"), assistant("2026-11-01T01:00:01Z", "m57", {})]);
+  const archived = join(home.data, "archive", "claude", "slug", `${s}.jsonl.zst`);
+  const size = statSync(archived).size;
+  const dbBefore = statSync(join(home.data, "usage.db")).mtimeMs;
+  for (const [text, pattern] of [[`${ARCHIVE_VERSION + 1}\n`, /written by a newer llmtop \(format 2.*update llmtop/], ["two\n", /does not hold an archive format version/]]) {
+    writeFileSync(join(home.data, "archive", "VERSION"), text);
+    const r = home.run("scan");
+    assert.equal(r.code, 1);
+    assert.match(r.stderr, pattern);
+    assert.equal(readFileSync(join(home.data, "archive", "VERSION"), "utf8"), text);
+    assert.equal(statSync(archived).size, size);
+    assert.equal(statSync(join(home.data, "usage.db")).mtimeMs, dbBefore);
+  }
+});
+
+test("a fresh data folder with a newer archive creates no database", () => {
+  const home = makeHome();
+  mkdirSync(join(home.data, "archive"), { recursive: true });
+  writeFileSync(join(home.data, "archive", "VERSION"), "9\n");
+  writeTranscript(home.transcripts, "slug", sid(58), [user("2026-11-01T01:00:00Z", "p")]);
+  assert.equal(home.run("scan").code, 1);
+  assert.deepEqual(readdirSync(home.data), ["archive"]);
+  assert.deepEqual(readdirSync(join(home.data, "archive")), ["VERSION"]);
 });
 
 // A session's project is named by its first cwd, read again on every scan.

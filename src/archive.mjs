@@ -1,13 +1,31 @@
 // The archive mirrors a provider's transcripts folder: each transcript as zstd frames appended in
 // order, so line numbers never change, and every other session-folder file copied as is.
 import { createHash } from "node:crypto";
-import { appendFileSync, closeSync, copyFileSync, createReadStream, existsSync, mkdirSync, openSync, readdirSync, readSync, renameSync, statSync, utimesSync } from "node:fs";
+import { appendFileSync, closeSync, copyFileSync, createReadStream, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { createInterface } from "node:readline";
 import { constants, createZstdDecompress, zstdCompressSync } from "node:zlib";
 
 export const HEAD_BYTES = 4096;
 const BLOCK = 64 * 1024 * 1024;
+
+// Format of the archive layout, kept in archive/VERSION. Bump it on any layout change; older archives must stay readable.
+export const ARCHIVE_VERSION = 1;
+
+// Refuse an archive written by a newer llmtop, and mark one without VERSION (any archive before it is format 1).
+export function checkArchiveVersion(archiveDir) {
+  const file = join(archiveDir, "VERSION");
+  if (existsSync(file)) {
+    const text = readFileSync(file, "utf8").trim();
+    if (!/^\d+$/.test(text)) throw new Error(`${file} does not hold an archive format version: ${JSON.stringify(text.slice(0, 40))}`);
+    const version = Number(text);
+    if (version > ARCHIVE_VERSION) throw new Error(`the archive was written by a newer llmtop (format ${version}, this one reads up to ${ARCHIVE_VERSION}); update llmtop`);
+    return version;
+  }
+  mkdirSync(archiveDir, { recursive: true });
+  writeFileSync(file, `${ARCHIVE_VERSION}\n`);
+  return ARCHIVE_VERSION;
+}
 
 const isDir = (p) => {
   try {

@@ -1,6 +1,6 @@
 import { closeSync, existsSync, openSync, readSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { appendChunk, archiveLines, archivePath, hashHead, HEAD_BYTES, listArchived, liveHead, newChunks, rotate, sizeOf, copyOther } from "./archive.mjs";
+import { appendChunk, archiveLines, checkArchiveVersion, archivePath, hashHead, HEAD_BYTES, listArchived, liveHead, newChunks, rotate, sizeOf, copyOther } from "./archive.mjs";
 import { FILE_TABLES, openDb, transaction } from "./db.mjs";
 import { derive } from "./derive.mjs";
 import { priceReport, readPrices } from "./prices.mjs";
@@ -31,6 +31,7 @@ const yieldToLoop = () => new Promise((resolve) => setImmediate(resolve));
 // them, "read" ingests them (bytes ingested of totalBytes), "finish" builds the figures. reason is "first" for a new
 // database, "rebuild" when a schema change emptied it, "update" otherwise.
 export async function scan(config, { onProgress = () => {} } = {}) {
+  checkArchiveVersion(config.archive);
   const providers = Object.entries(config.providers).map(([name, p]) => ({ ...PROVIDERS[name], root: p.transcripts, archive: join(config.archive, name) }));
   const had = existsSync(config.database);
   const db = openDb(config.database);
