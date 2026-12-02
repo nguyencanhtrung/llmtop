@@ -13,7 +13,8 @@ const BLOCK = 64 * 1024 * 1024;
 export const ARCHIVE_VERSION = 1;
 
 // Refuse an archive written by a newer llmtop; mark one without VERSION (any archive before it is format 1) or
-// with an older version as the current format. The file is replaced by rename, so a reader never sees it half written.
+// with an older version as the current format. An empty file counts as missing, so a reader that catches a write
+// half done rewrites the same bytes.
 export function checkArchiveVersion(archiveDir) {
   const file = join(archiveDir, "VERSION");
   const text = existsSync(file) ? readFileSync(file, "utf8").trim() : "";
@@ -24,8 +25,7 @@ export function checkArchiveVersion(archiveDir) {
     if (version === ARCHIVE_VERSION) return version;
   }
   mkdirSync(archiveDir, { recursive: true });
-  writeFileSync(`${file}.tmp`, `${ARCHIVE_VERSION}\n`);
-  renameSync(`${file}.tmp`, file);
+  writeFileSync(file, `${ARCHIVE_VERSION}\n`);
   return ARCHIVE_VERSION;
 }
 
