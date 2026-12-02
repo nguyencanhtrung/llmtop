@@ -12,18 +12,20 @@ const BLOCK = 64 * 1024 * 1024;
 // Format of the archive layout, kept in archive/VERSION. Bump it on any layout change; older archives must stay readable.
 export const ARCHIVE_VERSION = 1;
 
-// Refuse an archive written by a newer llmtop, and mark one without VERSION (any archive before it is format 1).
+// Refuse an archive written by a newer llmtop; mark one without VERSION (any archive before it is format 1) or
+// with an older version as the current format. The file is replaced by rename, so a reader never sees it half written.
 export function checkArchiveVersion(archiveDir) {
   const file = join(archiveDir, "VERSION");
-  if (existsSync(file)) {
-    const text = readFileSync(file, "utf8").trim();
+  const text = existsSync(file) ? readFileSync(file, "utf8").trim() : "";
+  if (text) {
     if (!/^\d+$/.test(text)) throw new Error(`${file} does not hold an archive format version: ${JSON.stringify(text.slice(0, 40))}`);
     const version = Number(text);
-    if (version > ARCHIVE_VERSION) throw new Error(`the archive was written by a newer llmtop (format ${version}, this one reads up to ${ARCHIVE_VERSION}); update llmtop`);
-    return version;
+    if (version > ARCHIVE_VERSION) throw new Error(`${file}: the archive was written by a newer llmtop (format ${version}, this one reads up to ${ARCHIVE_VERSION}); update llmtop`);
+    if (version === ARCHIVE_VERSION) return version;
   }
   mkdirSync(archiveDir, { recursive: true });
-  writeFileSync(file, `${ARCHIVE_VERSION}\n`);
+  writeFileSync(`${file}.tmp`, `${ARCHIVE_VERSION}\n`);
+  renameSync(`${file}.tmp`, file);
   return ARCHIVE_VERSION;
 }
 
