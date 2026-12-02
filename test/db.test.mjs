@@ -14,6 +14,17 @@ import { makeHome } from "./fixtures/home.mjs";
 const NEWER = /the database was built by a newer llmtop \(schema \d+\); update llmtop/;
 const PREDATES = /the database predates this version of the tool/;
 const WINDOW = ["--since", "2026-11-01", "--until", "2026-11-02"];
+const REBUILD = /^llmtop: database schema changed, rebuilding from the archive…$/m;
+
+// A read command on a database that predates this version rebuilds it once, then answers with the same totals.
+function rebuildsOnRead(home, config, before) {
+  const r = home.run("usage", ...WINDOW);
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(r.stderr.match(new RegExp(REBUILD.source, "gm"))?.length, 1);
+  assert.equal(r.stdout, before);
+  assert.equal(schemaOf(config.database), SCHEMA_VERSION);
+  assert.doesNotMatch(home.run("usage", ...WINDOW).stderr, REBUILD);
+}
 
 // A scanned home with two sessions; config.database is its usage.db.
 function scanned() {
@@ -77,17 +88,12 @@ test("an older database, or one whose version cannot be read, is rebuilt with th
   const before = home.run("usage", ...WINDOW).stdout;
   assert.equal(buildUsageRows(config).sessions.length, 2);
   setSchema(config.database, SCHEMA_VERSION - 1);
-  assert.match(home.run("usage", ...WINDOW).stderr, PREDATES);
-  assert.equal(home.run("scan").code, 0);
-  assert.equal(schemaOf(config.database), SCHEMA_VERSION);
-  assert.equal(home.run("usage", ...WINDOW).stdout, before);
+  rebuildsOnRead(home, config, before);
   // No meta table, then a file that is not a database at all.
   const db = new DatabaseSync(config.database);
   db.exec("DROP TABLE meta");
   db.close();
-  assert.match(home.run("usage", ...WINDOW).stderr, PREDATES);
-  assert.equal(home.run("scan").code, 0);
-  assert.equal(home.run("usage", ...WINDOW).stdout, before);
+  rebuildsOnRead(home, config, before);
   writeFileSync(config.database, "not a database");
   assert.equal(home.run("scan").code, 0);
   assert.equal(home.run("usage", ...WINDOW).stdout, before);
@@ -174,6 +180,23 @@ test("a second rebuild while one runs fails clearly and leaves the first to fini
   assert.deepEqual(dbFiles(config), CLEAN);
 });
 
+test("a read command that meets a rebuild in progress reports it once and does not retry", async () => {
+  const { home, config } = scanned();
+  setSchema(config.database, 0);
+  let reading;
+  await scan(config, {
+    onProgress: (p) => {
+      if (p.step === "read" && !reading) reading = home.run("usage", ...WINDOW);
+    },
+  });
+  assert.equal(reading.code, 1);
+  assert.equal(reading.stderr.match(new RegExp(REBUILD.source, "gm"))?.length, 1);
+  assert.match(reading.stderr, /^error: another llmtop is rebuilding the database \(.*usage\.db\.lock\); try again when it finishes$/m);
+  assert.equal(reading.stdout, "");
+  assert.equal(schemaOf(config.database), SCHEMA_VERSION);
+  assert.deepEqual(dbFiles(config), CLEAN);
+});
+
 test("a lock file that is not a database, such as a pid file, does not block a rebuild", async () => {
   const { config } = scanned();
   setSchema(config.database, 0);
@@ -193,9 +216,6 @@ test("a database whose meta page is corrupt reads as predating this version and 
   const fd = openSync(config.database, "r+");
   writeSync(fd, Buffer.alloc(size, 0xab), 0, size, (rootpage - 1) * size);
   closeSync(fd);
-  assert.match(home.run("usage", ...WINDOW).stderr, PREDATES);
-  assert.equal(home.run("scan").code, 0);
-  assert.equal(schemaOf(config.database), SCHEMA_VERSION);
-  assert.equal(home.run("usage", ...WINDOW).stdout, before);
+  rebuildsOnRead(home, config, before);
   assert.deepEqual(dbFiles(config), CLEAN);
 });

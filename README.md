@@ -122,6 +122,8 @@ llmtop --help
 
 The CLI and dashboard give the same totals for the same date range and filters.
 
+When a new version changes the database schema, `usage`, `prices` and `show` rebuild the database from the archive first and say so on stderr.
+
 ## Update & Uninstall
 
 ```bash
@@ -131,7 +133,7 @@ llmtop uninstall --dry-run
 llmtop uninstall
 ```
 
-Updates contact npm only when requested. Uninstall keeps the config, archive, and database unless you pass `--purge`. Original provider transcripts are preserved.
+Updates contact npm only when requested. After an upgrade the new version runs `llmtop scan`, so the database matches it. Uninstall keeps the config, archive, and database unless you pass `--purge`. Original provider transcripts are preserved.
 
 ## Configuration
 

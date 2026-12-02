@@ -6,7 +6,7 @@ import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { detectInstallMode } from "../src/install.mjs";
-import { compareSemver, updateCommand } from "../src/update.mjs";
+import { compareSemver, rescanInstalled, updateCommand } from "../src/update.mjs";
 import { makeHome } from "./fixtures/home.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -152,11 +152,16 @@ test("updateCommand upgrades global install and warns without stopping running s
         return { ok: true, code: 0, stdout: "", stderr: "", error: "", command: "npm install -g llmtop@0.2.0", permissionDenied: false };
       },
       findRunningServers: () => ({ servers: [{ pid: 4242, port: 4310, source: "state" }], staleState: false }),
+      rescan: () => {
+        calls.push(["scan"]);
+        return { ok: true, stdout: "", stderr: "", error: "" };
+      },
     },
   });
   assert.equal(code, 0);
   assert.equal(err.toString(), "");
-  assert.deepEqual(calls, [["npm", "install", "llmtop@0.2.0"]]);
+  assert.deepEqual(calls, [["npm", "install", "llmtop@0.2.0"], ["scan"]]);
+  assert.match(out.toString(), /scanning the archive…\nscanned the archive\n/);
   assert.match(out.toString(), /updated llmtop 0\.1\.2 -> 0\.2\.0/);
   assert.match(out.toString(), /llmtop serve is still running \(pid 4242 on port 4310\)/);
   assert.match(out.toString(), /llmtop stop/);
@@ -229,6 +234,10 @@ test("updateCommand stops background daemon before upgrade and restarts it on th
         order.push("install");
         return { ok: true, code: 0, stdout: "", stderr: "", error: "", command: "npm install -g llmtop@0.1.4", permissionDenied: false };
       },
+      rescan: () => {
+        order.push("scan");
+        return { ok: true, stdout: "", stderr: "", error: "" };
+      },
       restartDaemon: ({ port }) => {
         order.push("restart");
         restartedPort = port;
@@ -239,7 +248,7 @@ test("updateCommand stops background daemon before upgrade and restarts it on th
 
   assert.equal(code, 0);
   assert.equal(err.toString(), "");
-  assert.deepEqual(order, ["stop", "install", "restart"]);
+  assert.deepEqual(order, ["stop", "install", "scan", "restart"]);
   assert.equal(restartedPort, 4310);
   assert.match(out.toString(), /stopped background llmtop serve before upgrade \(pid 7777\)/);
   assert.match(out.toString(), /updated llmtop 0\.1\.3 -> 0\.1\.4/);
@@ -270,6 +279,10 @@ test("updateCommand restores stopped background daemon when package upgrade fail
         order.push("install");
         return { ok: false, code: 1, stdout: "", stderr: "network error", error: "", command: "npm install -g llmtop@0.1.4", permissionDenied: false };
       },
+      rescan: () => {
+        order.push("scan");
+        return { ok: true, stdout: "", stderr: "", error: "" };
+      },
       restartDaemon: () => {
         order.push("restart");
         return { ok: true, stdout: "dashboard at http://localhost:4310 in the background (pid 7778)\n", stderr: "", error: "" };
@@ -281,4 +294,50 @@ test("updateCommand restores stopped background daemon when package upgrade fail
   assert.deepEqual(order, ["stop", "install", "restart"]);
   assert.match(err.toString(), /update failed/);
   assert.match(out.toString(), /pid 7778/);
+});
+
+test("updateCommand warns but succeeds when the new binary's scan fails, and still restarts the daemon", async () => {
+  const home = makeHome();
+  const out = bufferStream();
+  const err = bufferStream();
+  const order = [];
+  const code = await updateCommand({
+    config: { data: home.data },
+    options: {},
+    out,
+    err,
+    deps: {
+      currentVersion: "0.1.3",
+      detectInstallMode: () => ({ mode: "global", packageManager: "npm", root: "/usr/lib/node_modules/llmtop" }),
+      fetchLatestVersion: async () => "0.1.4",
+      findRunningServers: () => ({ servers: [{ pid: 7777, port: 4310, source: "state", daemon: true }], staleState: false }),
+      stopRunningServers: async () => ({ stopped: [{ pid: 7777, port: 4310 }], failed: [], cleanedState: true }),
+      runPackageManager: () => ({ ok: true, code: 0, stdout: "", stderr: "", error: "", command: "npm install -g llmtop@0.1.4", permissionDenied: false }),
+      rescan: () => {
+        order.push("scan");
+        return { ok: false, stdout: "", stderr: "error: disk full\n", error: "" };
+      },
+      restartDaemon: () => {
+        order.push("restart");
+        return { ok: true, stdout: "dashboard at http://localhost:4310 in the background (pid 8888)\n", stderr: "", error: "" };
+      },
+    },
+  });
+  assert.equal(code, 0);
+  assert.deepEqual(order, ["scan", "restart"]);
+  assert.match(err.toString(), /warning: updated to 0\.1\.4 but scan reported errors: error: disk full\n/);
+  assert.match(out.toString(), /scanning the archive…/);
+  assert.doesNotMatch(out.toString(), /scanned the archive/);
+});
+
+test("rescanInstalled runs the installed llmtop scan and falls back to this checkout when llmtop is not on PATH", () => {
+  const calls = [];
+  const spawn = (cmd, args) => {
+    calls.push([cmd, ...args]);
+    if (cmd === "llmtop") return { error: Object.assign(new Error("spawn llmtop ENOENT"), { code: "ENOENT" }) };
+    return { status: 0, stdout: "scanned\n", stderr: "" };
+  };
+  const r = rescanInstalled({ env: {}, platform: "linux", spawn });
+  assert.equal(r.ok, true);
+  assert.deepEqual(calls, [["llmtop", "scan"], [process.execPath, join(ROOT, "bin", "llmtop.mjs"), "scan"]]);
 });
