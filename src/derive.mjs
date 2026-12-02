@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
+import { remoteArchives } from "./archive.mjs";
 import { repoFromUrl } from "./paths.mjs";
 import { markRebuilds } from "./rebuilds.mjs";
 import { zoner } from "./zone.mjs";
@@ -226,12 +227,13 @@ function resolveSessionProject(cwd, repoUrl, pathWeights, existingProject, known
 
 // Each session's resolved project, kept in archive/<provider>/projects.json so a database rebuilt after the
 // session's folders are gone keeps the names. Returns { provider: { sessionId: project } }.
-const projectsPath = (config, provider) => join(config.archive, provider, "projects.json");
-function readProjects(config) {
+// A machine's mirrored archive holds that machine's names the same way; they are read, never written.
+const projectsPath = (archive, provider) => join(archive, provider, "projects.json");
+function readProjects(config, archive = config.archive) {
   const out = {};
   for (const provider of Object.keys(config.providers)) {
     try {
-      out[provider] = JSON.parse(readFileSync(projectsPath(config, provider), "utf8"));
+      out[provider] = JSON.parse(readFileSync(projectsPath(archive, provider), "utf8"));
     } catch {
       out[provider] = {};
     }
@@ -241,10 +243,10 @@ function readProjects(config) {
 const sortedJson = (o) => JSON.stringify(o, Object.keys(o).sort());
 function saveProjects(db, config, saved) {
   const all = Object.fromEntries(Object.entries(saved).map(([k, v]) => [k, { ...v }]));
-  for (const s of db.prepare("SELECT id, provider, project FROM sessions WHERE project IS NOT NULL").all()) (all[s.provider] ??= {})[s.id] = s.project;
+  for (const s of db.prepare("SELECT id, provider, project FROM sessions WHERE project IS NOT NULL AND source = 'local'").all()) (all[s.provider] ??= {})[s.id] = s.project;
   for (const [provider, map] of Object.entries(all)) {
     if (!Object.keys(map).length || sortedJson(map) === sortedJson(saved[provider] ?? {})) continue;
-    const path = projectsPath(config, provider);
+    const path = projectsPath(config.archive, provider);
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(`${path}.tmp`, sortedJson(map));
     renameSync(`${path}.tmp`, path);
@@ -298,8 +300,12 @@ export function derive(db, config, { dirtySessions = null, full = false } = {}) 
   const gitCache = new Map();
   const existsCache = new Map();
 
-  const files = db.prepare("SELECT id, provider, session_id, path, cwd, own_first first_ts, own_last last_ts FROM files WHERE kind = 'main'").all();
+  // One main file per session: when several sources hold the session, the one whose own records start first.
+  const seen = new Set();
+  const files = db.prepare(`SELECT id, source, provider, session_id, path, cwd, own_first first_ts, own_last last_ts FROM files WHERE kind = 'main'
+    ORDER BY own_first IS NULL, own_first, id`).all().filter((f) => !seen.has(f.session_id) && seen.add(f.session_id));
   const savedProjects = readProjects(config);
+  const remoteProjects = new Map(remoteArchives(config).map((r) => [r.machine, readProjects(config, r.root)]));
   const existing = new Map(Object.values(savedProjects).flatMap((m) => Object.entries(m)));
   for (const s of db.prepare("SELECT id, project FROM sessions WHERE project IS NOT NULL").all()) existing.set(s.id, s.project);
   const titles = db.prepare("SELECT kind, title FROM titles WHERE file_id = ? ORDER BY line DESC");
@@ -307,11 +313,11 @@ export function derive(db, config, { dirtySessions = null, full = false } = {}) 
   const lastCost = db.prepare("SELECT * FROM cost_states WHERE file_id = ? ORDER BY line DESC LIMIT 1");
   const knownRepos = new Set();
   for (const f of files) {
-    const g = f.cwd ? gitRepoOf(f.cwd, gitCache, existsCache) : null;
+    const g = f.cwd && f.source === "local" ? gitRepoOf(f.cwd, gitCache, existsCache) : null;
     if (g && validRepoName(g.name)) knownRepos.add(g.name);
   }
   const sessionMeta = new Map();
-  for (const r of db.prepare(`SELECT f.session_id, f.kind, m.api_ms, m.tool_ms, m.lines_added, m.lines_removed, m.repo_url, m.target_paths
+  for (const r of db.prepare(`SELECT f.session_id, f.source, f.kind, m.api_ms, m.tool_ms, m.lines_added, m.lines_removed, m.repo_url, m.target_paths
     FROM file_meta m JOIN files f ON f.id = m.file_id`).all()) {
     let cur = sessionMeta.get(r.session_id);
     if (!cur) {
@@ -334,7 +340,7 @@ export function derive(db, config, { dirtySessions = null, full = false } = {}) 
           const prev = cur.pathWeights[dir] ?? (cur.pathWeights[dir] = [0, 0]);
           prev[0] += Number(pair[0]) || 0;
           prev[1] += Number(pair[1]) || 0;
-          const g = gitRepoOf(dir, gitCache, existsCache);
+          const g = r.source === "local" ? gitRepoOf(dir, gitCache, existsCache) : null;
           if (g && validRepoName(g.name)) knownRepos.add(g.name);
         }
       } catch { /* ignore malformed json */ }
@@ -354,10 +360,10 @@ export function derive(db, config, { dirtySessions = null, full = false } = {}) 
   const requestsOf = db.prepare("SELECT model, day, input, output, cache_read, cache_write, cache_write_1h FROM requests WHERE session_id = ?");
   const prices = readPrices(config).rows;
   const zone = zoner(config.timeZone);
-  const upsert = db.prepare(`INSERT INTO sessions(id, provider, slug, cwd, project, title, first_ts, last_ts, cost, cost_incomplete, cost_estimated, price_check,
+  const upsert = db.prepare(`INSERT INTO sessions(id, source, provider, slug, cwd, project, title, first_ts, last_ts, cost, cost_incomplete, cost_estimated, price_check,
       api_ms, tool_ms, lines_added, lines_removed, carried_from, model_cost, model_tokens)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(id) DO UPDATE SET provider = excluded.provider, slug = excluded.slug, cwd = excluded.cwd, project = excluded.project, title = excluded.title,
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET source = excluded.source, provider = excluded.provider, slug = excluded.slug, cwd = excluded.cwd, project = excluded.project, title = excluded.title,
       first_ts = excluded.first_ts, last_ts = excluded.last_ts, cost = excluded.cost, cost_incomplete = excluded.cost_incomplete,
       cost_estimated = excluded.cost_estimated, price_check = excluded.price_check,
       api_ms = excluded.api_ms, tool_ms = excluded.tool_ms, lines_added = excluded.lines_added, lines_removed = excluded.lines_removed,
@@ -378,7 +384,8 @@ export function derive(db, config, { dirtySessions = null, full = false } = {}) 
   try {
     for (const f of targetFiles) {
       const ms = sessionMeta.get(f.session_id);
-      const project = resolveSessionProject(f.cwd, ms?.repo_url ?? null, ms?.pathWeights ?? null, existing.get(f.session_id), knownRepos, sortedKnown, gitCache, existsCache);
+      // A session of another machine keeps the project that machine resolved, else its folder's name: its paths are not this disk's.
+      const project = f.source !== "local" ? remoteProjects.get(f.source)?.[f.provider]?.[f.session_id] ?? (f.cwd ? basename(f.cwd) || "(no project)" : null) : resolveSessionProject(f.cwd, ms?.repo_url ?? null, ms?.pathWeights ?? null, existing.get(f.session_id), knownRepos, sortedKnown, gitCache, existsCache);
       const t = titles.all(f.id);
       const title = t.find((x) => x.kind === "custom")?.title ?? t.find((x) => x.kind === "ai")?.title ?? (firstOwner.get(f.session_id)?.text ? firstLine(firstOwner.get(f.session_id).text) : null);
 
@@ -444,7 +451,7 @@ export function derive(db, config, { dirtySessions = null, full = false } = {}) 
           estimated = 1;
         }
       }
-      upsert.run(f.session_id, f.provider, f.path.split(sep)[0], f.cwd, project, title, f.first_ts, f.last_ts, cost,
+      upsert.run(f.session_id, f.source, f.provider, f.path.split(sep)[0], f.cwd, project, title, f.first_ts, f.last_ts, cost,
         c ? (c.incomplete ? 1 : 0) : null, estimated, check ? JSON.stringify(check) : null, api, tool, added, removed, carriedFrom, models ? JSON.stringify(models) : null, tokens ? JSON.stringify(tokens) : null);
     }
     putMeta.run("derive_key", deriveKey);

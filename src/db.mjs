@@ -3,15 +3,15 @@ import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 // Bump when the schema changes: an older database is then rebuilt from the archive; a newer one is refused.
-export const SCHEMA_VERSION = 14;
+export const SCHEMA_VERSION = 15;
 
 const SCHEMA = `
 CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT);
-CREATE TABLE files(id INTEGER PRIMARY KEY, provider TEXT, path TEXT, kind TEXT, session_id TEXT, agent_id TEXT,
+CREATE TABLE files(id INTEGER PRIMARY KEY, source TEXT NOT NULL DEFAULT 'local', provider TEXT, path TEXT, kind TEXT, session_id TEXT, agent_id TEXT,
   generation INTEGER DEFAULT 0, offset INTEGER DEFAULT 0, lines INTEGER DEFAULT 0, head_hash TEXT,
   archive_size INTEGER DEFAULT 0, first_ts TEXT, own_first TEXT, own_last TEXT, cwd TEXT, live INTEGER DEFAULT 1,
   ctime_ms REAL,
-  UNIQUE(provider, path));
+  UNIQUE(source, provider, path));
 CREATE TABLE records(uuid TEXT PRIMARY KEY, file_id INTEGER, line INTEGER, type TEXT, ts TEXT);
 CREATE INDEX files_session ON files(session_id);
 CREATE INDEX records_file ON records(file_id);
@@ -53,7 +53,7 @@ CREATE TABLE cost_states(file_id INTEGER, line INTEGER, session_id TEXT, start_m
   incomplete INTEGER, api_ms INTEGER, tool_ms INTEGER, lines_added INTEGER, lines_removed INTEGER,
   model_usage TEXT, PRIMARY KEY(file_id, line));
 CREATE TABLE titles(file_id INTEGER, line INTEGER, session_id TEXT, kind TEXT, title TEXT, PRIMARY KEY(file_id, line));
-CREATE TABLE sessions(id TEXT PRIMARY KEY, provider TEXT, slug TEXT, cwd TEXT, project TEXT, title TEXT, first_ts TEXT,
+CREATE TABLE sessions(id TEXT PRIMARY KEY, source TEXT NOT NULL DEFAULT 'local', provider TEXT, slug TEXT, cwd TEXT, project TEXT, title TEXT, first_ts TEXT,
   last_ts TEXT, cost REAL, cost_incomplete INTEGER, cost_estimated INTEGER, price_check TEXT, api_ms INTEGER, tool_ms INTEGER,
   lines_added INTEGER, lines_removed INTEGER, carried_from TEXT,
   model_cost TEXT, model_tokens TEXT);
@@ -171,12 +171,13 @@ function inPlace(path) {
 // Opens the database for a scan as { db, finish(), abort() }. A database at the current schema opens in place.
 // A missing or older one is built in `<db>.tmp` under the lock: finish() renames it over the database, so readers see
 // the previous file until the scan is done, and abort() drops it. A newer database is refused and left untouched.
-export function openDb(path) {
+// `fresh` builds a current one anew the same way.
+export function openDb(path, { fresh = false } = {}) {
   mkdirSync(dirname(path), { recursive: true });
   const check = () => {
     const version = probe(path);
     refuseNewer(version);
-    return version === SCHEMA_VERSION;
+    return !fresh && version === SCHEMA_VERSION;
   };
   const current = check() && inPlace(path);
   if (current) return current;

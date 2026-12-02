@@ -204,10 +204,10 @@ test("v14 databases upgrade in place with ctime_ms, parser_state, and file_id in
     db.exec(`DROP INDEX IF EXISTS ${idx}`);
   }
   db.exec(`
-    CREATE TABLE files_old(id INTEGER PRIMARY KEY, provider TEXT, path TEXT, kind TEXT, session_id TEXT, agent_id TEXT,
+    CREATE TABLE files_old(id INTEGER PRIMARY KEY, source TEXT NOT NULL DEFAULT 'local', provider TEXT, path TEXT, kind TEXT, session_id TEXT, agent_id TEXT,
       generation INTEGER DEFAULT 0, offset INTEGER DEFAULT 0, lines INTEGER DEFAULT 0, head_hash TEXT,
       archive_size INTEGER DEFAULT 0, first_ts TEXT, own_first TEXT, own_last TEXT, cwd TEXT, live INTEGER DEFAULT 1,
-      UNIQUE(provider, path));
+      UNIQUE(source, provider, path));
     INSERT INTO files_old(id, provider, path, kind, session_id, agent_id, generation, offset, lines, head_hash, archive_size, first_ts, own_first, own_last, cwd, live)
       SELECT id, provider, path, kind, session_id, agent_id, generation, offset, lines, head_hash, archive_size, first_ts, own_first, own_last, cwd, live FROM files;
     DROP TABLE files;

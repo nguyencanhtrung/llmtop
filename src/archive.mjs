@@ -12,21 +12,32 @@ const BLOCK = 64 * 1024 * 1024;
 // Format of the archive layout, kept in archive/VERSION. Bump it on any layout change; older archives must stay readable.
 export const ARCHIVE_VERSION = 1;
 
+// The format a VERSION file states, 0 when it is missing or empty; throws for one written by a newer llmtop or one
+// that holds no version. Writes nothing.
+export function readArchiveVersion(archiveDir) {
+  const file = join(archiveDir, "VERSION");
+  const text = existsSync(file) ? readFileSync(file, "utf8").trim() : "";
+  if (!text) return 0;
+  if (!/^\d+$/.test(text)) throw new Error(`${file} does not hold an archive format version: ${JSON.stringify(text.slice(0, 40))}`);
+  const version = Number(text);
+  if (version > ARCHIVE_VERSION) throw new Error(`${file}: the archive was written by a newer llmtop (format ${version}, this one reads up to ${ARCHIVE_VERSION}); update llmtop`);
+  return version;
+}
+
 // Refuse an archive written by a newer llmtop; mark one without VERSION (any archive before it is format 1) or
 // with an older version as the current format. An empty file counts as missing, so a reader that catches a write
 // half done rewrites the same bytes.
 export function checkArchiveVersion(archiveDir) {
-  const file = join(archiveDir, "VERSION");
-  const text = existsSync(file) ? readFileSync(file, "utf8").trim() : "";
-  if (text) {
-    if (!/^\d+$/.test(text)) throw new Error(`${file} does not hold an archive format version: ${JSON.stringify(text.slice(0, 40))}`);
-    const version = Number(text);
-    if (version > ARCHIVE_VERSION) throw new Error(`${file}: the archive was written by a newer llmtop (format ${version}, this one reads up to ${ARCHIVE_VERSION}); update llmtop`);
-    if (version === ARCHIVE_VERSION) return version;
-  }
+  if (readArchiveVersion(archiveDir) === ARCHIVE_VERSION) return ARCHIVE_VERSION;
   mkdirSync(archiveDir, { recursive: true });
-  writeFileSync(file, `${ARCHIVE_VERSION}\n`);
+  writeFileSync(join(archiveDir, "VERSION"), `${ARCHIVE_VERSION}\n`);
   return ARCHIVE_VERSION;
+}
+
+// The archive of each registered machine (config.machines), mirrored as is under <data>/remotes/<name>/archive/;
+// a machine whose mirror is not there yet is left out. Scan reads these and never writes to them.
+export function remoteArchives(config) {
+  return Object.keys(config.machines ?? {}).map((machine) => ({ machine, root: join(config.data, "remotes", machine, "archive") })).filter((r) => isDir(r.root));
 }
 
 const isDir = (p) => {
@@ -109,6 +120,19 @@ export function appendChunk(path, chunk) {
   mkdirSync(dirname(path), { recursive: true });
   appendFileSync(path, zstdCompressSync(chunk, { params: { [constants.ZSTD_c_compressionLevel]: 3 } }));
   return statSync(path).size;
+}
+
+// hashHead of an archive file's first `consumed` decompressed bytes, as the scan records it for a file read from the archive.
+export async function archiveHead(path, consumed) {
+  const want = Math.min(HEAD_BYTES, consumed);
+  const head = [];
+  let bytes = 0;
+  for await (const l of archiveLines(path)) {
+    head.push(Buffer.from(`${l.text}\n`));
+    bytes += l.bytes;
+    if (bytes >= want) break;
+  }
+  return hashHead(Buffer.concat(head).subarray(0, want));
 }
 
 // Move the current archive copy aside as the next free generation; returns its number.
