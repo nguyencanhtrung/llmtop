@@ -42,7 +42,7 @@ Mở <http://localhost:4310>. Dùng `llmtop stop` để dừng hoặc `npx llmto
 ## Cách hoạt động
 
 Theo mặc định, llmtop quét `~/.claude/projects`, `~/.codex/sessions` và `~/.gemini/antigravity-cli`, trên Linux và macOS. Nếu đặt `CLAUDE_CONFIG_DIR` hoặc `CODEX_HOME`, llmtop dùng các thư mục đó. Bạn không cần đổi cấu hình Claude Code, Codex hay Antigravity.
-llmtop sao chép bản ghi mới vào kho cục bộ chỉ ghi thêm và lập chỉ mục bằng SQLite. Dashboard và CLI dùng chung dữ liệu này. [Nguồn dữ liệu và lưu trữ](docs/data-sources.md#tiếng-việt)
+llmtop sao chép bản ghi mới vào kho cục bộ chỉ ghi thêm và lập chỉ mục bằng SQLite. Dashboard và CLI dùng chung dữ liệu này. Để đọc thư mục khác, đặt `providers.<key>.transcripts` (`claude`, `codex`, `agy`) trong cấu hình; xem [cấu hình mẫu](llmtop.config.example.json).
 
 ## Dashboard
 
@@ -139,7 +139,6 @@ Cấu hình tùy chọn nằm trong `~/.config/llmtop/config.json`. Bạn có th
 
 | Tài liệu | Nội dung |
 | --- | --- |
-| [Nguồn dữ liệu](docs/data-sources.md#tiếng-việt) | Đường dẫn transcript và lưu trữ cục bộ |
 | [Cấu hình mẫu](llmtop.config.example.json) | Các tùy chọn đọc dữ liệu và chạy dashboard |
 | [Bảng giá](prices.md) | Giá token theo model và thời điểm |
 | [Hướng dẫn đóng góp](CONTRIBUTING.md) | Quy trình phát triển và kiểm tra |

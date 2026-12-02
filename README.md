@@ -42,7 +42,7 @@ Open <http://localhost:4310>. Use `llmtop stop` to stop the server or `npx llmto
 ## How it works
 
 llmtop scans `~/.claude/projects`, `~/.codex/sessions`, and `~/.gemini/antigravity-cli` by default, on Linux and macOS. It follows `CLAUDE_CONFIG_DIR` and `CODEX_HOME` when set. Claude Code, Codex, and Antigravity need no changes.
-It copies new records into a local append-only archive and indexes them in SQLite. The dashboard and CLI query the same local data. [Data sources and storage](docs/data-sources.md)
+It copies new records into a local append-only archive and indexes them in SQLite. The dashboard and CLI query the same local data. Set `providers.<key>.transcripts` (`claude`, `codex`, `agy`) in the config to read another folder; see the [example config](llmtop.config.example.json).
 
 ## Dashboard
 
@@ -139,7 +139,6 @@ The optional config is `~/.config/llmtop/config.json`. Override paths with `XDG_
 
 | Documentation | Contents |
 | --- | --- |
-| [Data sources](docs/data-sources.md) | Transcript paths and local storage |
 | [Example config](llmtop.config.example.json) | Data sources and server options |
 | [Pricing](prices.md) | Token rates by model |
 | [Contributing](CONTRIBUTING.md) | Development workflow |
