@@ -119,7 +119,7 @@ test("a schema change rebuilds the database from the archive with the same rebui
   const home = rebuildHome();
   const before = requests(home);
   const db = new DatabaseSync(join(home.data, "usage.db"));
-  db.exec("UPDATE meta SET value = '0' WHERE key = 'schema'");
+  db.exec("UPDATE meta SET value = '0' WHERE key = 'schema'; PRAGMA user_version = 0");
   db.close();
   assert.equal(home.run("scan").code, 0);
   assert.deepEqual(requests(home), before);
