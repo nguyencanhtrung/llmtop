@@ -1,6 +1,6 @@
-import { closeSync, existsSync, openSync, readSync, statSync } from "node:fs";
+import { closeSync, existsSync, lstatSync, openSync, readSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { appendChunk, archiveHead, archiveLines, archivePath, hashHead, HEAD_BYTES, listArchived, liveHead, newChunks, readArchiveVersion, remoteArchives, rotate, sizeOf, copyOther, checkArchiveVersion } from "./archive.mjs";
+import { appendChunk, archiveHead, archiveLines, archivePath, hashHead, HEAD_BYTES, listArchived, liveHead, MIRROR_LINE_MAX, newChunks, readArchiveVersion, remoteArchives, rotate, sizeOf, copyOther, checkArchiveVersion } from "./archive.mjs";
 import { FILE_TABLES, openDb, transaction } from "./db.mjs";
 import { derive } from "./derive.mjs";
 import { priceReport, readPrices } from "./prices.mjs";
@@ -32,7 +32,10 @@ const yieldToLoop = () => new Promise((resolve) => setImmediate(resolve));
 // database, "rebuild" when a schema change or a removed machine emptied it, "update" otherwise. A new or rebuilt
 // database replaces the file only once the scan finished (see openDb).
 // Each registered machine's mirrored archive is ingested beside the local one, its rows carrying the machine's name as
-// their source. A mirror newer than this llmtop is left out and reported in totals.machineErrors as { machine, error }.
+// their source. A mirror is another machine's data and may be half copied, damaged or hostile: whatever fails while it
+// is read ends that machine's part of this scan and is reported in totals.machineErrors as { machine, error }, once per
+// machine. The rows it gave before stay, and this machine and the others are scanned to the end. A failure in this
+// machine's own archive still stops the scan.
 export async function scan(config, options = {}) {
   checkArchiveVersion(config.archive);
   const had = existsSync(config.database);
@@ -85,16 +88,22 @@ async function scanInto(db, config, had, remotes, { onProgress = () => {} }) {
     for (const d of listArchived(p.archive, p.describe)) if (!work.has(`${p.name}/${d.rel}`)) work.set(`${p.name}/${d.rel}`, { ...d, ...base, src: null });
   }
   // Then what each machine's mirror holds for the providers configured here: read like transcripts the host deleted.
+  const failed = new Set();
+  const fail = (machine, err, d) => {
+    if (!failed.has(machine)) totals.machineErrors.push({ machine, error: d ? `${join(d.provider, d.rel)}: ${err.message}` : err.message });
+    failed.add(machine);
+  };
   for (const { machine, root } of remotes) {
     try {
-      readArchiveVersion(root);
+      readArchiveVersion(root, true);
+      const found = [];
+      for (const p of providers) {
+        const base = { source: machine, remote: true, provider: p.name, dir: join(root, p.name), src: null };
+        for (const d of listArchived(base.dir, p.describe, true)) found.push({ ...d, ...base });
+      }
+      for (const d of found) work.set(`${machine}:${d.provider}/${d.rel}`, d);
     } catch (err) {
-      totals.machineErrors.push({ machine, error: err.message });
-      continue;
-    }
-    for (const p of providers) {
-      const base = { source: machine, remote: true, provider: p.name, dir: join(root, p.name), src: null };
-      for (const d of listArchived(base.dir, p.describe)) work.set(`${machine}:${p.name}/${d.rel}`, { ...d, ...base });
+      fail(machine, err);
     }
   }
   for (const d of work.values()) if (d.kind === "main") mains.add(d.sessionId);
@@ -105,10 +114,18 @@ async function scanInto(db, config, had, remotes, { onProgress = () => {} }) {
       onProgress({ reason, step: "find", done: jobs.length, total: work.size, bytes: 0, totalBytes: 0 });
       await yieldToLoop();
     }
+    if (failed.has(d.source)) continue;
     const row = getFile.get(d.source, d.provider, d.rel);
-    const src = d.src ?? archivePath(d.dir, d.rel);
-    const stat = statSync(src);
     const arc = archivePath(d.dir, d.rel);
+    let stat;
+    try {
+      stat = d.remote ? lstatSync(arc) : statSync(d.src ?? arc);
+      if (d.remote && !stat.isFile()) throw new Error("not a regular file");
+    } catch (err) {
+      if (!d.remote) throw err;
+      fail(d.source, err, d);
+      continue;
+    }
     const arcSize = sizeOf(arc) ?? 0;
     const weight = (arcSize !== (row?.archive_size ?? 0) ? arcSize : 0) + (d.src ? Math.max(0, stat.size - (row?.offset ?? 0)) : 0);
     jobs.push({ d, row, stat, arc, arcSize, ts: row?.first_ts ?? (d.src ? peekFirstTs(d.src) : null) ?? "~", mtime: stat.mtimeMs, weight });
@@ -126,7 +143,7 @@ async function scanInto(db, config, had, remotes, { onProgress = () => {} }) {
   const nowMs = Date.now();
   const safeCtime = (ms, refNow = Date.now()) => (ms !== null && (refNow - ms) > 2000 ? ms : null);
 
-  for (const [done, { d, row, stat, arc, arcSize, weight }] of jobs.entries()) {
+  const read = async (done, { d, row, stat, arc, arcSize, weight }) => {
     bytes = next;
     next += weight;
 
@@ -136,7 +153,7 @@ async function scanInto(db, config, had, remotes, { onProgress = () => {} }) {
         report(done);
         await yieldToLoop();
       }
-      continue;
+      return;
     }
 
     // Fast-path for unchanged archived-only files; a mirror's file also keeps the modification time it was read at.
@@ -146,7 +163,7 @@ async function scanInto(db, config, had, remotes, { onProgress = () => {} }) {
         report(done);
         await yieldToLoop();
       }
-      continue;
+      return;
     }
 
     report(done);
@@ -183,7 +200,8 @@ async function scanInto(db, config, had, remotes, { onProgress = () => {} }) {
 
     // A mirror's file that shrank or whose consumed head changed was rewritten on its machine, which keeps the old
     // copy as a generation: read the new file from the start. The mirror itself is never written.
-    if (d.remote && file.offset > 0 && (arcSize < file.archive_size || (await archiveHead(arc, file.offset)) !== file.head_hash)) restart();
+    const maxLine = d.remote ? MIRROR_LINE_MAX : 0;
+    if (d.remote && file.offset > 0 && (arcSize < file.archive_size || (await archiveHead(arc, file.offset, maxLine)) !== file.head_hash)) restart();
 
     // The archive is ahead of the cursor when a scan died between the append and the commit,
     // or when the database was rebuilt: ingest what the archive holds beyond the cursor, in batches.
@@ -194,9 +212,13 @@ async function scanInto(db, config, had, remotes, { onProgress = () => {} }) {
       let headBytes = 0;
       let batch = 0;
       const curCtime = d.src ? safeCtime(stat.ctimeMs) : d.remote ? stat.mtimeMs : null;
+      // What a batch committed stays when a later one fails, so the file and its session count as changed from here on.
+      dirtyFiles.add(file.id);
+      dirtySessions.add(file.session_id);
+      let kept = totals.records;
       db.exec("BEGIN");
       try {
-        for await (const l of archiveLines(arc)) {
+        for await (const l of archiveLines(arc, 1, maxLine)) {
           if (headBytes < HEAD_BYTES) {
             head.push(Buffer.from(`${l.text}\n`));
             headBytes += l.bytes;
@@ -209,6 +231,7 @@ async function scanInto(db, config, had, remotes, { onProgress = () => {} }) {
             ingest.flush?.(file.id);
             saveCursor.run(offset, lines, hashHead(Buffer.concat(head)), file.archive_size, firstTs, cwd, file.live, ownFirst, ownLast, curCtime, file.id);
             db.exec("COMMIT");
+            kept = totals.records;
             db.exec("BEGIN");
           }
         }
@@ -216,11 +239,12 @@ async function scanInto(db, config, had, remotes, { onProgress = () => {} }) {
         saveCursor.run(offset, lines, hashHead(Buffer.concat(head)), arcSize, firstTs, cwd, d.src ? 1 : 0, ownFirst, ownLast, curCtime, file.id);
         db.exec("COMMIT");
       } catch (err) {
+        // The lines read since the last commit are dropped with it, and so is what the ingester remembers of the file.
         db.exec("ROLLBACK");
+        totals.records = kept;
+        ingest.reset?.(file.id);
         throw err;
       }
-      dirtyFiles.add(file.id);
-      dirtySessions.add(file.session_id);
       file = getFile.get(d.source, d.provider, d.rel);
     } else if (d.remote && file.ctime_ms !== stat.mtimeMs) {
       ctimeUpdates.push([stat.mtimeMs, file.id]);
@@ -228,13 +252,13 @@ async function scanInto(db, config, had, remotes, { onProgress = () => {} }) {
 
     if (!d.src) {
       if (file.live) offlineUpdates.push(file.id);
-      continue;
+      return;
     }
     let curStat;
     try {
       curStat = statSync(d.src);
     } catch {
-      continue;
+      return;
     }
     const size = curStat.size;
     const ctimeMs = curStat.ctimeMs;
@@ -275,6 +299,15 @@ async function scanInto(db, config, had, remotes, { onProgress = () => {} }) {
       const stamped = safeCtime(ctimeMs);
       if (stamped !== null) ctimeUpdates.push([stamped, file.id]);
     }
+  };
+  for (const [done, job] of jobs.entries()) {
+    if (failed.has(job.d.source)) continue;
+    try {
+      await read(done, job);
+    } catch (err) {
+      if (!job.d.remote) throw err;
+      fail(job.d.source, err, job.d);
+    }
   }
   if (ctimeUpdates.length || offlineUpdates.length) {
     transaction(db, () => {
@@ -304,7 +337,7 @@ async function scanInto(db, config, had, remotes, { onProgress = () => {} }) {
   const putSub = db.prepare("INSERT OR REPLACE INTO subagents(agent_id, session_id, type, tool_use_id) VALUES (?, ?, ?, ?)");
   const subUpdates = [];
   for (const { d, row } of jobs) {
-    if (d.kind !== "sub") continue;
+    if (d.kind !== "sub" || failed.has(d.source)) continue;
     const known = existingSubs.get(d.agentId);
     const metaRel = `${d.provider}/${d.rel.replace(/\.jsonl$/, ".meta.json")}`;
     if (known && !(row && dirtyFiles.has(row.id)) && !copiedMeta.has(metaRel)) continue;
@@ -322,9 +355,14 @@ async function scanInto(db, config, had, remotes, { onProgress = () => {} }) {
   }
   for (const { machine, root } of [{ machine: "local", root: config.archive }, ...remotes]) {
     for (const p of providers) {
-      if (!active.has(`${machine}:${p.name}`)) continue;
-      const d = p.postScan?.(db, join(root, p.name));
-      if (d) for (const s of d) dirtySessions.add(s);
+      if (!active.has(`${machine}:${p.name}`) || failed.has(machine)) continue;
+      try {
+        const d = p.postScan?.(db, join(root, p.name), machine);
+        if (d) for (const s of d) dirtySessions.add(s);
+      } catch (err) {
+        if (machine === "local") throw err;
+        fail(machine, err);
+      }
     }
   }
 

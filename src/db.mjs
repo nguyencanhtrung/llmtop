@@ -59,6 +59,11 @@ CREATE TABLE sessions(id TEXT PRIMARY KEY, source TEXT NOT NULL DEFAULT 'local',
   model_cost TEXT, model_tokens TEXT);
 `;
 
+// A transcript held by several sources (this machine and mirrors of others) is one transcript. Which copy stands for it,
+// as an ORDER BY over files: the one with most lines, then this machine's, then by machine name. It depends on the data
+// alone, never on which copy a scan read first.
+export const COPY_ORDER = "lines DESC, source <> 'local', source, path";
+
 // Tables holding rows ingested from one transcript file; used when a file starts a new generation.
 export const FILE_TABLES = ["records", "requests", "repeats", "owner_messages", "tool_calls", "skills", "compactions", "cost_states", "titles", "file_meta"];
 

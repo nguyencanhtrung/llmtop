@@ -17,7 +17,8 @@ export function dashboardData(db, config, now = new Date()) {
   const ei = (e) => efforts.indexOf(e || "unknown");
   return {
     today: rows.today, scanned: rows.scanned, models: rows.models, providers: rows.providers, machineNames: rows.machineNames, projects: rows.projects, types, efforts,
-    transcripts: db.prepare("SELECT COUNT(*) n FROM files WHERE kind = 'main'").get().n,
+    // A transcript mirrored from several machines, or held here and there, is one.
+    transcripts: db.prepare("SELECT COUNT(*) n FROM (SELECT DISTINCT provider, path FROM files WHERE kind = 'main')").get().n,
     sessions: rows.sessions.map((s) => ({
       ...s, id: s.id.slice(0, 8), key: s.id, dur: round(s.dur, 2), tool: round(s.tool, 1),
       runs: (runs.get(s.id) ?? []).map((r) => [ei(r.level), r.requests]),

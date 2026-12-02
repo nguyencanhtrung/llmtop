@@ -71,13 +71,22 @@ export function loadRows(db, config, now = new Date()) {
   for (const o of db.prepare("SELECT session_id, ts FROM owner_messages WHERE ts IS NOT NULL").all()) (ownerTimes.get(o.session_id) ?? ownerTimes.set(o.session_id, []).get(o.session_id)).push(o.ts);
   const calls = db.prepare("SELECT session_id, name, COUNT(*) n, SUM(coalesce(is_error, 0)) e FROM tool_calls GROUP BY session_id, name").all();
   const skillUses = db.prepare("SELECT session_id, name, via, source, is_error, ts FROM skills").all();
-  const subs = db.prepare(`SELECT f.agent_id, f.session_id, a.type, a.tool_use_id, (SELECT model FROM tool_calls t WHERE t.id = a.tool_use_id) parent_model
-    FROM files f LEFT JOIN subagents a ON a.agent_id = f.agent_id WHERE f.kind = 'sub'`).all();
+  // One row per subagent, however many sources hold its transcript.
+  const subs = db.prepare(`SELECT f.agent_id, f.session_id, a.type, a.tool_use_id, (SELECT model FROM tool_calls t WHERE t.id = a.tool_use_id) parent_model, MIN(f.id) first
+    FROM files f LEFT JOIN subagents a ON a.agent_id = f.agent_id WHERE f.kind = 'sub' GROUP BY f.agent_id ORDER BY first`).all();
 
   // A tool call belongs to the request whose message holds it: the last request of its transcript at or before its line.
   // An owner message opens its turn on the next request of its transcript.
+  // The copies of a transcript that several sources hold share its line numbers, and each row sits in the copy read
+  // first: they are placed as one file.
+  const copies = new Map();
+  for (const g of db.prepare("SELECT group_concat(id) ids FROM files GROUP BY provider, session_id, agent_id HAVING COUNT(*) > 1 AND COUNT(*) = COUNT(DISTINCT source)").all()) {
+    const ids = g.ids.split(",").map(Number);
+    for (const id of ids) copies.set(id, ids[0]);
+  }
+  const fileOf = (id) => copies.get(id) ?? id;
   const byFile = new Map();
-  for (const r of requests) { r.tc = 0; r.te = 0; r.ot = 0; (byFile.get(r.file_id) ?? byFile.set(r.file_id, []).get(r.file_id)).push(r); }
+  for (const r of requests) { r.tc = 0; r.te = 0; r.ot = 0; (byFile.get(fileOf(r.file_id)) ?? byFile.set(fileOf(r.file_id), []).get(fileOf(r.file_id))).push(r); }
   for (const list of byFile.values()) list.sort((a, b) => a.line - b.line);
   const before = (file, line) => {
     const list = byFile.get(file) ?? [];
@@ -86,11 +95,11 @@ export function loadRows(db, config, now = new Date()) {
     return k;
   };
   for (const c of db.prepare("SELECT file_id, line, coalesce(is_error, 0) e FROM tool_calls").all()) {
-    const r = byFile.get(c.file_id)?.[before(c.file_id, c.line)];
+    const r = byFile.get(fileOf(c.file_id))?.[before(fileOf(c.file_id), c.line)];
     if (r) { r.tc++; r.te += c.e; }
   }
   for (const o of db.prepare("SELECT file_id, line FROM owner_messages").all()) {
-    const r = byFile.get(o.file_id)?.[before(o.file_id, o.line) + 1];
+    const r = byFile.get(fileOf(o.file_id))?.[before(fileOf(o.file_id), o.line) + 1];
     if (r) r.ot++;
   }
 

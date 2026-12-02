@@ -1,8 +1,8 @@
 // Everything that knows the Codex CLI/IDE rollout format under ~/.codex/sessions and session_index.jsonl.
 // Token counts in Codex include cached_input_tokens inside input_tokens, so uncached input is input - cached - write.
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
-import { copyOther } from "../archive.mjs";
+import { copyOther, readRegular } from "../archive.mjs";
 import { createPathTracker, extractCommandDirs, isAbsPath } from "../paths.mjs";
 import { zoner } from "../zone.mjs";
 
@@ -627,20 +627,20 @@ export function createIngester(db, timeZone) {
   return ingestLine;
 }
 
-export function postScan(db, archiveDir) {
-  const idxPath = join(archiveDir, "session_index.jsonl");
+// Titles and subagent links of one source's transcripts: this machine's, or a machine's mirror, whose index names and
+// links that machine's transcripts only. The index of a mirror is another machine's file: read only when regular,
+// and only its strings are taken.
+export function postScan(db, archiveDir, source = "local") {
   const titles = new Map();
-  if (existsSync(idxPath)) {
-    for (const line of readFileSync(idxPath, "utf8").split("\n")) {
-      if (!line) continue;
-      try {
-        const o = JSON.parse(line);
-        if (o.id && o.thread_name) titles.set(o.id, o.thread_name);
-      } catch { /* ignore malformed index line */ }
-    }
+  for (const line of (readRegular(join(archiveDir, "session_index.jsonl")) ?? "").split("\n")) {
+    if (!line) continue;
+    try {
+      const o = JSON.parse(line);
+      if (typeof o.id === "string" && typeof o.thread_name === "string" && o.thread_name) titles.set(o.id, o.thread_name);
+    } catch { /* ignore malformed index line */ }
   }
 
-  const allFiles = db.prepare("SELECT id, kind, session_id, agent_id FROM files WHERE provider = 'codex'").all();
+  const allFiles = db.prepare("SELECT id, kind, session_id, agent_id FROM files WHERE provider = 'codex' AND source = ?").all(source);
   const byFileId = new Map();
   const byOwn = new Map();
   for (const f of allFiles) {
@@ -648,7 +648,7 @@ export function postScan(db, archiveDir) {
     byOwn.set(f.agent_id ?? f.session_id, f);
   }
 
-  const metas = db.prepare("SELECT m.file_id, m.parent_session_id, m.subagent_type, m.tool_use_id FROM file_meta m JOIN files f ON f.id = m.file_id WHERE f.provider = 'codex'").all();
+  const metas = db.prepare("SELECT m.file_id, m.parent_session_id, m.subagent_type, m.tool_use_id FROM file_meta m JOIN files f ON f.id = m.file_id WHERE f.provider = 'codex' AND f.source = ?").all(source);
   const parentOf = new Map();
   for (const m of metas) {
     const f = byFileId.get(m.file_id);
