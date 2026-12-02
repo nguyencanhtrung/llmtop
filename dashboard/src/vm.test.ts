@@ -35,7 +35,7 @@ const payload: Payload = {
   edges: [300000], points: [300000], fires: { 0: 200000 },
 };
 const model = buildModel(payload);
-const filter: Filter = { from: today, to: today, project: -1, provider: -1, model: -1, effort: -1 };
+const filter: Filter = { from: today, to: today, project: -1, provider: -1, machine: -1, model: -1, effort: -1 };
 const facts = slice(model, filter);
 
 test("overview retains the current default and counts sessions under their main model", () => {

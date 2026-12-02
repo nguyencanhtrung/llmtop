@@ -13,7 +13,7 @@ import { ConsoleFilters } from "./shell/ConsoleFilters.tsx";
 import { StyleColorsContext } from "./shell/styleColors.ts";
 import { Palette, ShortcutHelp, ShortcutHint } from "./shell/Palette.tsx";
 import { useShortcuts } from "./shell/useShortcuts.ts";
-import { Boot, EmptyRange, NoProviders, ScanError } from "./shell/SpecialStates.tsx";
+import { Boot, EmptyRange, MachineStatus, NoProviders, ScanError } from "./shell/SpecialStates.tsx";
 import { FILTER_KEYS, type FilterKey } from "./vm/filterChoices.ts";
 import { Header } from "./shell/Header.tsx";
 import { Settings } from "./shell/Settings.tsx";
@@ -109,10 +109,11 @@ export function App({ extra }: { extra?: Extra }) {
   }, [extraIds]);
 
   // Scans, then reloads the rows in place; the view and filters stay as they are.
-  const refresh = useCallback(async () => {
+  // Only a refresh the user asks for (machines) also syncs the registered machines over ssh; the scan on open does not.
+  const scanNow = useCallback(async (machines: boolean) => {
     setScan({ busy: true });
     try {
-      const added = await getJson<{ sessions: number; records: number }>("/api/scan", { method: "POST" });
+      const added = await getJson<{ sessions: number; records: number }>(`/api/scan${machines ? "?machines=1" : ""}`, { method: "POST" });
       setPayload(await getJson<Payload>("/api/data"));
       setLoadError("");
       setScan({ busy: false, added });
@@ -120,13 +121,14 @@ export function App({ extra }: { extra?: Extra }) {
       setScan({ busy: false, error: (err as Error).message });
     }
   }, []);
+  const refresh = useCallback(() => scanNow(true), [scanNow]);
   // On open: the last scan's rows at once, then one scan.
   const opened = useRef(false);
   useEffect(() => {
     if (opened.current) return;
     opened.current = true;
-    getJson<Payload>("/api/data").then(setPayload, (err: Error) => setLoadError(err.message)).finally(refresh);
-  }, [refresh]);
+    getJson<Payload>("/api/data").then(setPayload, (err: Error) => setLoadError(err.message)).finally(() => scanNow(false));
+  }, [scanNow]);
 
   const full = useMemo(() => payload ? buildModel(payload) : null, [payload]);
   const M = useMemo(() => full && visibleModel(full, hidden), [full, hidden]);
@@ -273,6 +275,7 @@ export function App({ extra }: { extra?: Extra }) {
     from: url.range ? (url.range === "all" ? M.first : dayAdd(M.today, 1 - Number(url.range))) : url.from,
     to: url.range ? M.today : url.to,
     provider,
+    machine: M.machines.indexOf(url.machine),
     project: opts.projects.includes(projectIdx) ? projectIdx : -1,
     model: opts.models.includes(modelIdx) ? modelIdx : -1,
     effort: opts.levels.includes(effortIdx) ? effortIdx : -1,
@@ -304,7 +307,8 @@ export function App({ extra }: { extra?: Extra }) {
             <Select label={t("project")} value={filter.project < 0 ? "" : url.project} onChange={(v) => set({ project: v })} options={[{ value: "", label: t("allProjects") }, ...opts.projects.map((p) => ({ value: M.projects[p], label: M.projects[p] }))]} />
             <Select label={t("model")} value={filter.model < 0 ? "" : url.model} onChange={(v) => set({ model: v })} options={[{ value: "", label: t("allModels") }, ...opts.models.map((m) => ({ value: M.models[m], label: M.models[m] }))]} />
             <Select label={t("effort")} value={filter.effort < 0 ? "" : url.effort} onChange={(v) => set({ effort: v })} options={[{ value: "", label: t("allEfforts") }, ...opts.levels.map((e) => ({ value: M.efforts[e], label: M.efforts[e] }))]} />
-            {filter.provider >= 0 || filter.project >= 0 || filter.model >= 0 || filter.effort >= 0 ? <button className="field clearall" onClick={() => set({ provider: "", project: "", model: "", effort: "" })}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" /></svg>{t("reset")}</button> : null}
+            {M.machines.length > 1 ? <Select label={t("machine")} value={filter.machine < 0 ? "" : url.machine} onChange={(v) => set({ machine: v })} options={[{ value: "", label: t("allMachines") }, ...M.machines.map((n) => ({ value: n, label: n }))]} /> : null}
+            {filter.provider >= 0 || filter.project >= 0 || filter.model >= 0 || filter.effort >= 0 || filter.machine >= 0 ? <button className="field clearall" onClick={() => set({ provider: "", project: "", model: "", effort: "", machine: "" })}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" /></svg>{t("reset")}</button> : null}
           </div>
   ) : null;
 
@@ -331,6 +335,7 @@ export function App({ extra }: { extra?: Extra }) {
           {ev?.filters === false ? null : renderer === "classic"
             ? <div className="classic-mobile-filters"><ConsoleFilters onPalette={showPalette} /></div>
             : <ConsoleFilters variant={renderer} onPalette={showPalette} />}
+          <MachineStatus />
           {scan.error ? <ScanError error={scan.error} retry={refresh} busy={scan.busy} /> : null}
           {ev ? ev.render() : !payload?.transcripts ? <NoProviders refresh={refresh} busy={scan.busy} /> :
             renderer !== "classic" && !(view === "sessions" && url.q.trim()) && !(view === "projects" ? projectFacts : F).length ? <EmptyRange dropKey={dropKey} /> : body}

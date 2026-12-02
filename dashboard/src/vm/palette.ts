@@ -8,7 +8,7 @@ export const searchable = (text: string) => text.toLowerCase().normalize("NFD").
 
 export function paletteFilters(M: Model): Candidate[] {
   const used = {
-    provider: new Set<number>(), project: new Set<number>(), model: new Set<number>(), effort: new Set<number>(),
+    provider: new Set<number>(), project: new Set<number>(), model: new Set<number>(), effort: new Set<number>(), machine: new Set<number>(),
   };
   for (const row of M.facts) {
     const session = M.sessions[row.s];
@@ -16,8 +16,9 @@ export function paletteFilters(M: Model): Candidate[] {
     used.project.add(session.p);
     used.model.add(row.m);
     used.effort.add(row.e);
+    if (M.machines.length > 1) used.machine.add(session.mc ?? 0);
   }
-  const names = { provider: M.providers, project: M.projects, model: M.models, effort: M.efforts };
+  const names = { provider: M.providers, project: M.projects, model: M.models, effort: M.efforts, machine: M.machines };
   return FILTER_KEYS.flatMap((key) => [...used[key]].flatMap((index) => {
     const value = names[key][index];
     return value ? [{ key, value, text: searchable(value) }] : [];

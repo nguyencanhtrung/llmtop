@@ -10,7 +10,7 @@ import { bootVM, emptyRangeInfo, errorInfo, scanShare, searchScope, type ScanPro
 import "../styles/states.css";
 
 const reason = { first: "bootFirst", rebuild: "bootRebuild", update: "bootUpdate" } as const;
-const reset = { provider: "", project: "", model: "", effort: "" };
+const reset = { provider: "", project: "", model: "", effort: "", machine: "" };
 
 type BootProps = {
   brand: ReactNode; progress: ScanProgress | null; busy: boolean; error?: string; retry: () => void;
@@ -119,6 +119,25 @@ export function ScanError({ error, retry, busy }: { error: string; retry: () => 
       <button type="button" className="shell-button" onClick={retry} disabled={busy}>{t("retry")}</button>
       <details><summary>{t("scanDetails")}</summary><p>{status ? `HTTP ${status} · ` : ""}{file ?? t("scanFail")}</p></details>
     </div>
+  );
+}
+
+// Each registered machine's last sync. Data copied before a failed sync stays counted, so its age is shown with the error.
+export function MachineStatus() {
+  const { M, t, L, f } = useDash();
+  if (!M.machineStatus.length) return null;
+  return (
+    <ul className="machine-status" aria-label={t("machines")}>
+      {M.machineStatus.map((m) => (
+        <li key={m.name} data-stale={m.ok ? undefined : ""}>
+          <b>{m.name}</b>
+          {m.ok && m.lastSuccess ? <span>{L.machineSynced(f.scanTime(m.lastSuccess))}</span> : <>
+            <span>{m.error ?? t("machineNotSynced")}</span>
+            <span>{m.lastSuccess ? L.machineDataFrom(f.scanTime(m.lastSuccess)) : t("machineNoData")}</span>
+          </>}
+        </li>
+      ))}
+    </ul>
   );
 }
 

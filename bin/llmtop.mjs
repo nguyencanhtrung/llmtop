@@ -20,11 +20,12 @@ const USAGE = `usage: llmtop <command> [options]
   scan                                  sync the registered machines, archive new transcript lines and ingest them
   machine add <name> <host> [--command <cmd>] [--archive <path>]
                                         register another machine of yours, read over ssh by scan
-  machine list                          the registered machines with their last sync
+  machine list [--json]                 the registered machines with their last sync
   machine remove <name>                 forget a machine and delete its copied archive
   show <session>:<line>                 print one archived record
-  usage [--days n | --since d --until d] [--by day|model|provider|effort|project|session|hour|tool|skill|subagent]
-        [--provider name] [--project name] [--model family] [--effort level]
+  usage [--days n | --since d --until d] [--by day|model|provider|machine|effort|project|session|hour|tool|skill|subagent]
+        [--provider name] [--machine name] [--project name] [--model family] [--effort level]
+                                        usage and cost; --machine takes a registered machine, or local for this one
   prices                                the price table checked against the host's cost records
   serve [--port n] [--daemon]           the built dashboard on http://localhost:<port>
   start [--port n]                      start the dashboard in the background

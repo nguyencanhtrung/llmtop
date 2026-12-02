@@ -10,12 +10,12 @@ import { choices, FILTER_KEYS, providerForModel, windowFor, type FilterKey } fro
 import { MobileSheet } from "./MobileSheet.tsx";
 import { useStyleColors } from "./styleColors.ts";
 
-const empty = { provider: "", project: "", model: "", effort: "" };
-const labels = { provider: "allProviders", project: "allProjects", model: "allModels", effort: "allEfforts" } as const;
+const empty = { provider: "", project: "", model: "", effort: "", machine: "" };
+const labels = { provider: "allProviders", project: "allProjects", model: "allModels", effort: "allEfforts", machine: "allMachines" } as const;
 const quickRanges = [["1", "today"], ["7", "d7"], ["14", "d14"], ["30", "d30"], ["all", "all"]] as const;
 
 function resolveFilter(M: ReturnType<typeof useDash>["M"], state: UrlState): Filter {
-  return { ...windowFor(M, state), provider: M.providers.indexOf(state.provider), project: M.projects.indexOf(state.project),
+  return { ...windowFor(M, state), provider: M.providers.indexOf(state.provider), machine: M.machines.indexOf(state.machine), project: M.projects.indexOf(state.project),
     model: M.models.indexOf(state.model), effort: M.efforts.indexOf(state.effort) };
 }
 
@@ -41,14 +41,14 @@ function ChoiceList({ field, draft, pick }: { field: FilterKey; draft: UrlState;
   const colors = useStyleColors();
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
-  const names = field === "provider" ? M.providers : field === "project" ? M.projects : field === "model" ? M.models : M.efforts;
+  const names = field === "provider" ? M.providers : field === "project" ? M.projects : field === "model" ? M.models : field === "effort" ? M.efforts : M.machines;
   const output = choices(M, resolveFilter(M, draft), field);
   const rows = names.flatMap((name, id) => {
     if (!name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()) || !output.has(id)) return [];
     const providerIndex = field === "model" ? colors.modelProviders[id] : -1;
     const family = M.providers.includes(colors.providerNames[providerIndex]) ? colors.providerNames[providerIndex] : "";
     const token = field === "provider" ? colors.providers[colors.providerNames.indexOf(name)] : field === "project" ? colors.projects[id] :
-      field === "model" ? colors.models[id] : effortColor(id);
+      field === "model" ? colors.models[id] : field === "effort" ? effortColor(id) : "--req-weak";
     return [{ name, family, token, output: output.get(id)! }];
   }).sort((a, b) => a.family.localeCompare(b.family) || b.output - a.output);
   const namesToPick = ["", ...rows.map(({ name }) => name)];
@@ -142,7 +142,7 @@ export function ConsoleFilters({ variant = "console", onPalette }: { variant?: "
   const [draft, setDraft] = useState<UrlState>();
   const [desktopSearch, setDesktopSearch] = useState(false);
   const [page, setPage] = useState<FilterKey | "dates" | "search">();
-  const keys = FILTER_KEYS.filter((key) => key !== "provider" || M.providers.length > 1);
+  const keys = FILTER_KEYS.filter((key) => (key !== "provider" || M.providers.length > 1) && (key !== "machine" || M.machines.length > 1));
   const count = FILTER_KEYS.filter((key) => S[key]).length;
   const range = quickRanges.find(([value]) => value === S.range);
   const choicePatch = (field: FilterKey, value: string): Partial<UrlState> => {
@@ -151,8 +151,8 @@ export function ConsoleFilters({ variant = "console", onPalette }: { variant?: "
   };
   const applyDraft = () => {
     if (!draft) return;
-    const { provider, project, model, effort, range, from, to, q } = draft;
-    set({ provider, project, model, effort, range, from, to, ...(page === "search" ? { view: "sessions", q, sessionsBy: "" } : {}) });
+    const { provider, project, model, effort, machine, range, from, to, q } = draft;
+    set({ provider, project, model, effort, machine, range, from, to, ...(page === "search" ? { view: "sessions", q, sessionsBy: "" } : {}) });
     setDraft(undefined);
     setPage(undefined);
   };
@@ -163,7 +163,7 @@ export function ConsoleFilters({ variant = "console", onPalette }: { variant?: "
     <>
       <div ref={bar} className="console-filter-bar">
         {variant === "console" ? <span className="console-prompt" aria-hidden="true">❯</span> : null}<DateSegment />
-        {keys.filter((key) => variant === "console" || key === "provider" || key === "project" || S[key]).map((key) =>
+        {keys.filter((key) => variant === "console" || key === "provider" || key === "project" || key === "machine" || S[key]).map((key) =>
           <div className="console-filter-slot" key={key}>{variant === "console" ? <span aria-hidden="true">›</span> : null}
             <FilterSegment field={key} choose={(field, value) => set(choicePatch(field, value))} />
           </div>)}

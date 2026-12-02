@@ -15,7 +15,7 @@ export type UrlState = {
   view: View;
   range: string; // one of RANGES, or "" for the custom window from–to
   from: string; to: string;
-  provider: string; project: string; model: string; effort: string; // "" for all
+  provider: string; project: string; model: string; effort: string; machine: string; // "" for all
   metric: "out" | "cost" | "sess";
   split: "model" | "provider" | "project" | "effort" | "kind"; // how the overview splits its chart; kind is for cost only
   heat: "req" | "out"; // what the hour heatmap counts
@@ -26,7 +26,7 @@ export type UrlState = {
   sessionsBy?: SessionScope;
 };
 
-export const DEFAULTS: UrlState = { view: "overview", range: "14", from: "", to: "", provider: "", project: "", model: "", effort: "", metric: "out", split: "model", heat: "req", chart: "bar", sort: "start", dir: -1, q: "" };
+export const DEFAULTS: UrlState = { view: "overview", range: "14", from: "", to: "", provider: "", project: "", model: "", effort: "", machine: "", metric: "out", split: "model", heat: "req", chart: "bar", sort: "start", dir: -1, q: "" };
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const oneOf = <T extends string>(list: readonly T[], v: string | null, fallback: T): T => (list.includes(v as T) ? (v as T) : fallback);
@@ -41,7 +41,7 @@ export function parseUrl(pathname: string, search: string, extraViews: readonly 
     view: oneOf([...VIEWS, ...extraViews], pathname.replace(/^\/+|\/+$/g, ""), DEFAULTS.view),
     range: custom ? "" : oneOf(RANGES, p.get("range"), DEFAULTS.range as (typeof RANGES)[number]),
     from: custom ? from : "", to: custom ? to : "",
-    provider: p.get("provider") ?? "", project: p.get("project") ?? "", model: p.get("model") ?? "", effort: p.get("effort") ?? "",
+    provider: p.get("provider") ?? "", project: p.get("project") ?? "", model: p.get("model") ?? "", effort: p.get("effort") ?? "", machine: p.get("machine") ?? "",
     metric: oneOf(["out", "cost", "sess"] as const, p.get("metric"), "out"),
     split: oneOf(["model", "provider", "project", "effort", "kind"] as const, p.get("split"), "model"),
     heat: oneOf(["req", "out"] as const, p.get("heat"), "req"),
@@ -57,7 +57,7 @@ export function parseUrl(pathname: string, search: string, extraViews: readonly 
 export function toUrl(s: UrlState): string {
   const p = new URLSearchParams();
   if (s.range) { if (s.range !== DEFAULTS.range) p.set("range", s.range); } else { p.set("from", s.from); p.set("to", s.to); }
-  for (const k of ["provider", "project", "model", "effort", "q", "session", "sessionsBy"] as const) {
+  for (const k of ["provider", "project", "model", "effort", "machine", "q", "session", "sessionsBy"] as const) {
     const value = s[k];
     if (value) p.set(k, value);
   }

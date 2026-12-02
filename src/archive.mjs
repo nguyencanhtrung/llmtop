@@ -69,6 +69,10 @@ export function listArchived(archiveRoot, describe) {
 
 export const archivePath = (archiveRoot, rel) => join(archiveRoot, `${rel}.zst`);
 
+// The archive file of a files row: in this machine's archive, or in the mirror of the machine its source names.
+export const archiveFileOf = (config, { source, provider, path }) =>
+  archivePath(join(source === "local" ? config.archive : join(config.data, "remotes", source, "archive"), provider), path);
+
 export function sizeOf(path) {
   try {
     return statSync(path).size;

@@ -1,7 +1,8 @@
 import { dayAdd, slice, type Filter, type Model } from "../model.ts";
 import type { UrlState } from "../state.ts";
 
-export const FILTER_KEYS = ["provider", "project", "model", "effort"] as const;
+// machine is a filter only when a machine is registered or holds data: M.machines then lists more than "local".
+export const FILTER_KEYS = ["provider", "project", "model", "effort", "machine"] as const;
 export type FilterKey = (typeof FILTER_KEYS)[number];
 
 export function choices(M: Model, filter: Filter, key: FilterKey) {
@@ -9,7 +10,7 @@ export function choices(M: Model, filter: Filter, key: FilterKey) {
   const facts = slice(M, { ...filter, [key]: -1 });
   for (const fact of facts) {
     const session = M.sessions[fact.s];
-    const id = key === "provider" ? session.pr ?? -1 : key === "project" ? session.p : key === "model" ? fact.m : fact.e;
+    const id = key === "provider" ? session.pr ?? -1 : key === "project" ? session.p : key === "model" ? fact.m : key === "effort" ? fact.e : session.mc ?? 0;
     if (id >= 0) output.set(id, (output.get(id) ?? 0) + fact.o);
   }
   return output;

@@ -16,7 +16,7 @@ export function dashboardData(db, config, now = new Date()) {
   const efforts = [...EFFORTS, ...[...seen].filter((e) => !EFFORTS.includes(e) && e !== "unknown").sort(effortOrder), ...(seen.has("unknown") ? ["unknown"] : [])];
   const ei = (e) => efforts.indexOf(e || "unknown");
   return {
-    today: rows.today, scanned: rows.scanned, models: rows.models, providers: rows.providers, projects: rows.projects, types, efforts,
+    today: rows.today, scanned: rows.scanned, models: rows.models, providers: rows.providers, machineNames: rows.machineNames, projects: rows.projects, types, efforts,
     transcripts: db.prepare("SELECT COUNT(*) n FROM files WHERE kind = 'main'").get().n,
     sessions: rows.sessions.map((s) => ({
       ...s, id: s.id.slice(0, 8), key: s.id, dur: round(s.dur, 2), tool: round(s.tool, 1),

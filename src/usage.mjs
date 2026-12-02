@@ -114,6 +114,8 @@ export function loadRows(db, config, now = new Date()) {
   for (const s of sessionRows) providerOut.set(s.provider, (providerOut.get(s.provider) ?? 0) + (bySession.get(s.id) ?? []).reduce((n, r) => n + r.output, 0));
   const providerKeys = [...providerOut.keys()].sort((a, b) => providerOut.get(b) - providerOut.get(a) || a.localeCompare(b));
   const providers = providerKeys.map(providerLabel);
+  // Where a session ran: this machine ("local", always first), then every registered machine and any other source seen.
+  const machineNames = [...new Set(["local", ...Object.keys(config.machines ?? {}), ...sessionRows.map((s) => s.source)])];
 
   // Every compaction with the requests around it, and what its summary request cost, before any session is placed:
   // where compaction fires now and what one takes come from all of them.
@@ -156,7 +158,7 @@ export function loadRows(db, config, now = new Date()) {
     index.set(s.id, i);
     const costState = s.cost === null ? "unknown" : s.cost_incomplete ? "incomplete" : s.cost_estimated ? "estimated" : "ok";
     sessions.push({
-      id: s.id, pr: providerKeys.indexOf(s.provider), p: projects.indexOf(s.project ?? "(no project)"), title: s.title ?? "", day, hour, min: Number(minute.format(new Date(start))),
+      id: s.id, pr: providerKeys.indexOf(s.provider), mc: machineNames.indexOf(s.source), p: projects.indexOf(s.project ?? "(no project)"), title: s.title ?? "", day, hour, min: Number(minute.format(new Date(start))),
       dur: s.last_ts && s.first_ts ? (Date.parse(s.last_ts) - Date.parse(s.first_ts)) / 60000 : 0,
       api: (s.api_ms ?? 0) / 1000, tool: (s.tool_ms ?? 0) / 1000, owner: owners.get(s.id) ?? 0, compact: compactions.get(s.id) ?? 0,
       la: s.lines_added ?? 0, lr: s.lines_removed ?? 0, parent: mainOut.size ? modelIdx(mostOf(mainOut)) : -1, effort: mostOf(efforts) ?? "",
@@ -263,7 +265,7 @@ export function loadRows(db, config, now = new Date()) {
   const factList = [...facts.values()];
   const today = zone(now.toISOString()).day;
   return {
-    models: families.map(modelName), providers, providerKeys, projects, sessions, facts: factList, subagents, tools, skills, skillSources, today,
+    models: families.map(modelName), providers, providerKeys, machineNames, projects, sessions, facts: factList, subagents, tools, skills, skillSources, today,
     compactions: compactionList, context: [...ctxRows.values()], levels: Object.fromEntries(families.map((fam, m) => [m, levelOf(fam)])),
     first: factList.reduce((a, f) => (f.d < a ? f.d : a), today), scanned: now.toISOString(),
   };
@@ -305,8 +307,8 @@ export function window(rows, { days, since, until }) {
   return { from: dayAdd(rows.today, -(n - 1)), to: rows.today };
 }
 
-export function slice(rows, { from, to, project = -1, model = -1, effort = null, provider = -1 }) {
-  return rows.facts.filter((f) => f.d >= from && f.d <= to && (project < 0 || rows.sessions[f.s].p === project) && (model < 0 || f.m === model) && (effort === null || f.e === effort) && (provider < 0 || rows.sessions[f.s].pr === provider));
+export function slice(rows, { from, to, project = -1, model = -1, effort = null, provider = -1, machine = -1 }) {
+  return rows.facts.filter((f) => f.d >= from && f.d <= to && (project < 0 || rows.sessions[f.s].p === project) && (model < 0 || f.m === model) && (effort === null || f.e === effort) && (provider < 0 || rows.sessions[f.s].pr === provider) && (machine < 0 || rows.sessions[f.s].mc === machine));
 }
 
 export function totals(rows, F) {
@@ -330,11 +332,12 @@ export function groupBy(rows, F, by) {
     hour: (f) => f.h,
     model: (f) => rows.models[f.m],
     provider: (f) => rows.providers[rows.sessions[f.s].pr],
+    machine: (f) => rows.machineNames[rows.sessions[f.s].mc],
     effort: (f) => f.e || "unknown",
     project: (f) => rows.projects[rows.sessions[f.s].p],
     session: (f) => f.s,
   }[by];
-  if (!keyOf) throw new Error(`--by takes day, model, provider, effort, project, session, hour, tool, skill or subagent, got ${by}`);
+  if (!keyOf) throw new Error(`--by takes day, model, provider, machine, effort, project, session, hour, tool, skill or subagent, got ${by}`);
   const groups = new Map();
   for (const f of F) {
     const k = keyOf(f);
