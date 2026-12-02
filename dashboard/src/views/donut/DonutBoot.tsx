@@ -5,7 +5,7 @@ import type { BootVM } from "../../vm/specialStates.ts";
 import "./donut-boot.css";
 
 const chips = ["bootChipFind", "bootChipRead", "bootChipTotal"] as const;
-const activeStep = { loading: 0, find: 0, read: 1, finish: 2, error: -1 } as const;
+const activeStep = { loading: 0, sync: 0, find: 0, read: 1, finish: 2, error: -1 } as const;
 
 export function DonutBoot({ brand, vm, retry, t, f, title }: {
   brand: ReactNode; vm: BootVM; retry: () => void; t: (key: Key) => string; f: Fmt; title: string;

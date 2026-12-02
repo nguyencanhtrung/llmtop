@@ -20,11 +20,13 @@ Run `make test` and `make check` after every change; `make build` when the dashb
 
 | Path | Holds |
 | --- | --- |
-| `bin/llmtop.mjs` | CLI entry: scan, show, usage, prices, serve, start, stop, update, uninstall |
+| `bin/llmtop.mjs` | CLI entry: scan, machine, show, usage, prices, serve, start, stop, update, uninstall |
 | `src/config.mjs` | Optional config (`~/.config/llmtop/config.json` by default, or `./llmtop.config.json` if present locally) and defaults (`~/.config/llmtop/data/`); unknown keys pass through |
 | `src/process.mjs`, `src/install.mjs`, `src/update.mjs`, `src/uninstall.mjs` | Server runtime state (`serve.json`, `serve.log`), background `start`/`stop`, install-mode detection, explicit npmjs `update`, and `uninstall` |
 | `src/providers/` | One module per transcript source (`claude.mjs`, `codex.mjs`, `agy.mjs`); `index.mjs` lists them |
 | `src/archive.mjs`, `src/scan.mjs` | Append-only copy of each provider's transcripts under `data/archive/<provider>/`, then ingest |
+| `src/machines.mjs` | The `machine add/list/remove` command and the sync of the config's `machines` (validated by `normalizeMachines` in `src/config.mjs`): per machine, `ssh <host> 'env LLMTOP_NO_SYNC=1 <command> scan'`, then `rsync -rt` of its archive (regular files only, no links); run by `llmtop scan` and `POST /api/scan?machines=1` only |
+| `data/remotes/<name>/` | One registered machine: `archive/`, a mirror of its archive that scan ingests with the machine's name as `source`, and `status.json`, its last sync |
 | `src/db.mjs` | Schema of `data/usage.db`; bump `SCHEMA_VERSION` on any change and the database is rebuilt from the archive |
 | `src/derive.mjs`, `src/usage.mjs`, `src/prices.mjs`, `src/effort.mjs`, `src/rebuilds.mjs`, `src/context.mjs` | Per-session values, usage rows and groupings, cost from `prices.md`, cache rebuilds per request, compactions and the context replay |
 | `src/dashboard.mjs`, `src/api.mjs`, `src/serve.mjs` | Rows for the page, the JSON API (`/api/data`, `/api/scan`), the local server |
@@ -37,7 +39,9 @@ Run `make test` and `make check` after every change; `make build` when the dashb
 
 ## Constraints
 
-- Nothing leaves the machine: the server binds `127.0.0.1`, and no code makes background network requests (`llmtop update` contacts npmjs only when explicitly run).
+- The server binds `127.0.0.1`, and no code makes background network requests. The only outbound connections are `llmtop update` (npmjs) and the machine sync (ssh and rsync, only to machines the user registered), each only when the user explicitly runs it: `llmtop update`, `llmtop machine add`, `llmtop scan`, or `POST /api/scan?machines=1` from the dashboard's Refresh. The sync only pulls; no local data is sent.
+- Every `/api/*` request must name `localhost`, `127.0.0.1` or `[::1]` as its Host, and every `POST /api/*` must carry `x-llmtop: 1` and be same-origin, or it is answered 403 before anything runs: a web page on another origin must never start a scan or a sync. The page's `getJson` (`dashboard/src/api.ts`) sends the header.
+- The mirrors under `remotes/` are read-only for the scanner: it never writes, rotates or deletes there. Only the sync writes them (rsync without `--delete`, plus `status.json`), and only `machine remove` deletes one.
 - The archive is append-only and keeps line numbers stable; never rewrite or delete archived lines.
 - A change to the archive layout must keep reading older archives and bump `ARCHIVE_VERSION` in `src/archive.mjs` (stored in `archive/VERSION`); scan refuses an archive newer than the code.
 - Provider-specific parsing stays in `src/providers/<name>.mjs`; a new provider is a new module plus its entry in `index.mjs` and the config docs.

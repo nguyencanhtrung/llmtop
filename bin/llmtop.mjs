@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { defaultConfigDir, defaultConfigPath, loadConfig, ROOT } from "../src/config.mjs";
 import { localTime } from "../src/format.mjs";
+import { machineCommand, machineReport, machineStatus, syncMachines, syncNames, withScanErrors } from "../src/machines.mjs";
 import { pricesCommand } from "../src/prices-command.mjs";
 import { startCommand, stopCommand, writeServerState } from "../src/process.mjs";
 import { scan, scanReport } from "../src/scan.mjs";
@@ -16,10 +17,15 @@ const { version: VERSION } = JSON.parse(readFileSync(join(ROOT, "package.json"),
 
 const USAGE = `usage: llmtop <command> [options]
 
-  scan                                  archive new transcript lines and ingest them
+  scan                                  sync the registered machines, archive new transcript lines and ingest them
+  machine add <name> <host> [--command <cmd>] [--archive <path>]
+                                        register another machine of yours, read over ssh by scan
+  machine list [--json]                 the registered machines with their last sync
+  machine remove <name>                 forget a machine and delete its copied archive
   show <session>:<line>                 print one archived record
-  usage [--days n | --since d --until d] [--by day|model|provider|effort|project|session|hour|tool|skill|subagent]
-        [--provider name] [--project name] [--model family] [--effort level]
+  usage [--days n | --since d --until d] [--by day|model|provider|machine|effort|project|session|hour|tool|skill|subagent]
+        [--provider name] [--machine name] [--project name] [--model family] [--effort level]
+                                        usage and cost; --machine takes a registered machine, or local for this one
   prices                                the price table checked against the host's cost records
   serve [--port n] [--daemon]           the built dashboard on http://localhost:<port>
   start [--port n]                      start the dashboard in the background
@@ -33,7 +39,7 @@ Options:
   -v, --version                         show version (${VERSION})
 
 Listing commands and update --check accept --json. Config and data default to ~/.config/llmtop
-(override with LLMTOP_CONFIG and LLMTOP_DATA).`;
+(override with LLMTOP_CONFIG and LLMTOP_DATA). LLMTOP_NO_SYNC=1 keeps scan on this machine.`;
 
 function loadConfigOrDefault() {
   try {
@@ -72,7 +78,16 @@ function rebuildingIfStale(run) {
 
 const COMMANDS = {
   async scan({ config, out }) {
-    const t = await scan(config);
+    const names = syncNames(config);
+    if (names.length) out.write(`syncing ${names.join(", ")}…\n`);
+    const synced = await syncMachines(config);
+    const t = await scan(config).catch((err) => {
+      reportMachines(synced, config, out);
+      throw err;
+    });
+    // Each synced machine has a line; without a sync, only a machine whose mirror the scan found a problem with.
+    const machines = names.length ? synced : machineStatus(config).filter((m) => t.machineErrors.some((e) => e.machine === m.name));
+    reportMachines(withScanErrors(machines, t.machineErrors), config, out);
     reportScan(t, out);
     return t.prices.errors.length ? 1 : 0;
   },
@@ -89,7 +104,14 @@ const COMMANDS = {
       process.on("SIGHUP", () => {});
     }
     const at = localTime(config.timeZone);
-    const server = await serve(config, { port, onScan: (t) => reportScan(t, out, `${at(new Date().toISOString())}  `) });
+    const server = await serve(config, {
+      port,
+      onScan: (t, machines = []) => {
+        const prefix = `${at(new Date().toISOString())}  `;
+        reportMachines(machines, config, out, prefix);
+        reportScan(t, out, prefix);
+      },
+    });
     const cleanup = writeServerState(config, {
       pid: process.pid,
       port: server.address().port,
@@ -115,6 +137,7 @@ const COMMANDS = {
     return startCommand({ config, options: { ...options, port }, out });
   },
   prices: rebuildingIfStale(pricesCommand),
+  machine: machineCommand,
   stop: stopCommand,
   update: updateCommand,
   uninstall: uninstallCommand,
@@ -156,6 +179,12 @@ function reportScan(t, out, prefix = "") {
   for (const e of errors) process.stderr.write(`${prefix}${e}\n`);
 }
 
+function reportMachines(results, config, out, prefix = "") {
+  const { lines, errors } = machineReport(results, config.timeZone);
+  for (const l of lines) out.write(`${prefix}${l}\n`);
+  for (const e of errors) process.stderr.write(`${prefix}${e}\n`);
+}
+
 async function main(argv) {
   const [command, ...rest] = argv;
   if (command === "-v" || command === "--version" || command === "version") {
@@ -172,7 +201,7 @@ async function main(argv) {
     return 2;
   }
   const { positional, options } = parseArgs(rest);
-  const config = LENIENT_CONFIG_COMMANDS.has(command) ? loadConfigOrDefault() : loadConfig();
+  const config = LENIENT_CONFIG_COMMANDS.has(command) ? loadConfigOrDefault() : loadConfig(undefined, process.env, { tolerantMachines: command === "machine" });
   return (await run({ config, positional, options, out: process.stdout })) ?? 0;
 }
 

@@ -3,6 +3,8 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
+import { readRegular, remoteArchives } from "./archive.mjs";
+import { COPY_ORDER } from "./db.mjs";
 import { repoFromUrl } from "./paths.mjs";
 import { markRebuilds } from "./rebuilds.mjs";
 import { zoner } from "./zone.mjs";
@@ -226,25 +228,29 @@ function resolveSessionProject(cwd, repoUrl, pathWeights, existingProject, known
 
 // Each session's resolved project, kept in archive/<provider>/projects.json so a database rebuilt after the
 // session's folders are gone keeps the names. Returns { provider: { sessionId: project } }.
-const projectsPath = (config, provider) => join(config.archive, provider, "projects.json");
-function readProjects(config) {
+// A machine's mirrored archive holds that machine's names the same way; they are read, never written.
+const projectsPath = (archive, provider) => join(archive, provider, "projects.json");
+function readProjects(config, archive = config.archive) {
   const out = {};
   for (const provider of Object.keys(config.providers)) {
     try {
-      out[provider] = JSON.parse(readFileSync(projectsPath(config, provider), "utf8"));
+      out[provider] = JSON.parse(readRegular(projectsPath(archive, provider)) ?? "{}");
     } catch {
       out[provider] = {};
     }
   }
   return out;
 }
+// The name a mirror's projects.json gives a session. The file is another machine's: only a string under the session's
+// own key counts, so an id such as "constructor" finds nothing.
+const mirrorProject = (names, id) => (names && typeof names === "object" && Object.hasOwn(names, id) && typeof names[id] === "string" ? names[id] : null);
 const sortedJson = (o) => JSON.stringify(o, Object.keys(o).sort());
 function saveProjects(db, config, saved) {
   const all = Object.fromEntries(Object.entries(saved).map(([k, v]) => [k, { ...v }]));
-  for (const s of db.prepare("SELECT id, provider, project FROM sessions WHERE project IS NOT NULL").all()) (all[s.provider] ??= {})[s.id] = s.project;
+  for (const s of db.prepare("SELECT id, provider, project FROM sessions WHERE project IS NOT NULL AND source = 'local'").all()) (all[s.provider] ??= {})[s.id] = s.project;
   for (const [provider, map] of Object.entries(all)) {
     if (!Object.keys(map).length || sortedJson(map) === sortedJson(saved[provider] ?? {})) continue;
-    const path = projectsPath(config, provider);
+    const path = projectsPath(config.archive, provider);
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(`${path}.tmp`, sortedJson(map));
     renameSync(`${path}.tmp`, path);
@@ -298,21 +304,35 @@ export function derive(db, config, { dirtySessions = null, full = false } = {}) 
   const gitCache = new Map();
   const existsCache = new Map();
 
-  const files = db.prepare("SELECT id, provider, session_id, path, cwd, own_first first_ts, own_last last_ts FROM files WHERE kind = 'main'").all();
+  // One main file per session: when several sources hold the session, the copy COPY_ORDER names. The session starts
+  // and ends with the first and last own record of any copy, as each record is counted for the copy read first.
+  const files = db.prepare(`SELECT * FROM (SELECT id, source, provider, session_id, path, cwd,
+      MIN(own_first) OVER (PARTITION BY session_id) first_ts, MAX(own_last) OVER (PARTITION BY session_id) last_ts,
+      ROW_NUMBER() OVER (PARTITION BY session_id ORDER BY ${COPY_ORDER}) nth FROM files WHERE kind = 'main')
+    WHERE nth = 1 ORDER BY id`).all();
   const savedProjects = readProjects(config);
+  const remoteProjects = new Map(remoteArchives(config).map((r) => [r.machine, readProjects(config, r.root)]));
   const existing = new Map(Object.values(savedProjects).flatMap((m) => Object.entries(m)));
   for (const s of db.prepare("SELECT id, project FROM sessions WHERE project IS NOT NULL").all()) existing.set(s.id, s.project);
   const titles = db.prepare("SELECT kind, title FROM titles WHERE file_id = ? ORDER BY line DESC");
   const firstOwner = db.prepare("SELECT text FROM owner_messages WHERE session_id = ? AND kind = 'typed' ORDER BY ts, line LIMIT 1");
-  const lastCost = db.prepare("SELECT * FROM cost_states WHERE file_id = ? ORDER BY line DESC LIMIT 1");
+  // The host's latest cost record of a session: the one furthest into any copy of its transcript.
+  const lastCost = db.prepare(`SELECT c.* FROM cost_states c JOIN files f ON f.id = c.file_id AND f.kind = 'main'
+    WHERE f.session_id = ? ORDER BY c.line DESC, ${COPY_ORDER} LIMIT 1`);
   const knownRepos = new Set();
   for (const f of files) {
-    const g = f.cwd ? gitRepoOf(f.cwd, gitCache, existsCache) : null;
+    const g = f.cwd && f.source === "local" ? gitRepoOf(f.cwd, gitCache, existsCache) : null;
     if (g && validRepoName(g.name)) knownRepos.add(g.name);
   }
+  // A session sums what its transcript and its subagents' hold. Each of them counts from one source: the one whose copy
+  // COPY_ORDER names.
+  const metaRows = db.prepare(`SELECT f.session_id, f.source, f.kind,
+      FIRST_VALUE(f.source) OVER (PARTITION BY f.provider, coalesce(f.agent_id, f.session_id) ORDER BY ${COPY_ORDER}) own_source,
+      m.api_ms, m.tool_ms, m.lines_added, m.lines_removed, m.repo_url, m.target_paths
+    FROM file_meta m JOIN files f ON f.id = m.file_id ORDER BY m.file_id`).all();
   const sessionMeta = new Map();
-  for (const r of db.prepare(`SELECT f.session_id, f.kind, m.api_ms, m.tool_ms, m.lines_added, m.lines_removed, m.repo_url, m.target_paths
-    FROM file_meta m JOIN files f ON f.id = m.file_id`).all()) {
+  for (const r of metaRows) {
+    if (r.source !== r.own_source) continue;
     let cur = sessionMeta.get(r.session_id);
     if (!cur) {
       cur = { api_ms: null, tool_ms: null, lines_added: null, lines_removed: null, repo_url: null, pathWeights: {} };
@@ -334,7 +354,7 @@ export function derive(db, config, { dirtySessions = null, full = false } = {}) 
           const prev = cur.pathWeights[dir] ?? (cur.pathWeights[dir] = [0, 0]);
           prev[0] += Number(pair[0]) || 0;
           prev[1] += Number(pair[1]) || 0;
-          const g = gitRepoOf(dir, gitCache, existsCache);
+          const g = r.source === "local" ? gitRepoOf(dir, gitCache, existsCache) : null;
           if (g && validRepoName(g.name)) knownRepos.add(g.name);
         }
       } catch { /* ignore malformed json */ }
@@ -350,25 +370,23 @@ export function derive(db, config, { dirtySessions = null, full = false } = {}) 
   // CROSS JOIN keeps the order from the file's few repeats; left to the planner it scanned every file and request per file.
   const predecessor = db.prepare(`SELECT f.session_id id FROM repeats p CROSS JOIN requests q ON q.message_id = p.message_id
     CROSS JOIN files f ON f.kind = 'main' AND f.session_id = q.session_id
-    WHERE p.file_id = ? AND q.session_id <> ? GROUP BY f.id ORDER BY f.own_first DESC LIMIT 1`);
+    WHERE p.file_id = ? AND q.session_id <> ? GROUP BY f.session_id ORDER BY MIN(f.own_first) DESC LIMIT 1`);
   const requestsOf = db.prepare("SELECT model, day, input, output, cache_read, cache_write, cache_write_1h FROM requests WHERE session_id = ?");
   const prices = readPrices(config).rows;
   const zone = zoner(config.timeZone);
-  const upsert = db.prepare(`INSERT INTO sessions(id, provider, slug, cwd, project, title, first_ts, last_ts, cost, cost_incomplete, cost_estimated, price_check,
+  const upsert = db.prepare(`INSERT INTO sessions(id, source, provider, slug, cwd, project, title, first_ts, last_ts, cost, cost_incomplete, cost_estimated, price_check,
       api_ms, tool_ms, lines_added, lines_removed, carried_from, model_cost, model_tokens)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(id) DO UPDATE SET provider = excluded.provider, slug = excluded.slug, cwd = excluded.cwd, project = excluded.project, title = excluded.title,
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET source = excluded.source, provider = excluded.provider, slug = excluded.slug, cwd = excluded.cwd, project = excluded.project, title = excluded.title,
       first_ts = excluded.first_ts, last_ts = excluded.last_ts, cost = excluded.cost, cost_incomplete = excluded.cost_incomplete,
       cost_estimated = excluded.cost_estimated, price_check = excluded.price_check,
       api_ms = excluded.api_ms, tool_ms = excluded.tool_ms, lines_added = excluded.lines_added, lines_removed = excluded.lines_removed,
       carried_from = excluded.carried_from, model_cost = excluded.model_cost, model_tokens = excluded.model_tokens`);
 
-  const fileBySession = new Map(files.map((f) => [f.session_id, f]));
   const raw = new Map();
   const rawOf = (sessionId) => {
     if (raw.has(sessionId)) return raw.get(sessionId);
-    const f = fileBySession.get(sessionId);
-    const c = f ? lastCost.get(f.id) : null;
+    const c = lastCost.get(sessionId);
     const val = c ? { ...c, models: JSON.parse(c.model_usage) } : null;
     raw.set(sessionId, val);
     return val;
@@ -378,7 +396,8 @@ export function derive(db, config, { dirtySessions = null, full = false } = {}) 
   try {
     for (const f of targetFiles) {
       const ms = sessionMeta.get(f.session_id);
-      const project = resolveSessionProject(f.cwd, ms?.repo_url ?? null, ms?.pathWeights ?? null, existing.get(f.session_id), knownRepos, sortedKnown, gitCache, existsCache);
+      // A session of another machine keeps the project that machine resolved, else its folder's name: its paths are not this disk's.
+      const project = f.source !== "local" ? mirrorProject(remoteProjects.get(f.source)?.[f.provider], f.session_id) ?? (f.cwd ? basename(f.cwd) || "(no project)" : null) : resolveSessionProject(f.cwd, ms?.repo_url ?? null, ms?.pathWeights ?? null, existing.get(f.session_id), knownRepos, sortedKnown, gitCache, existsCache);
       const t = titles.all(f.id);
       const title = t.find((x) => x.kind === "custom")?.title ?? t.find((x) => x.kind === "ai")?.title ?? (firstOwner.get(f.session_id)?.text ? firstLine(firstOwner.get(f.session_id).text) : null);
 
@@ -444,7 +463,7 @@ export function derive(db, config, { dirtySessions = null, full = false } = {}) 
           estimated = 1;
         }
       }
-      upsert.run(f.session_id, f.provider, f.path.split(sep)[0], f.cwd, project, title, f.first_ts, f.last_ts, cost,
+      upsert.run(f.session_id, f.source, f.provider, f.path.split(sep)[0], f.cwd, project, title, f.first_ts, f.last_ts, cost,
         c ? (c.incomplete ? 1 : 0) : null, estimated, check ? JSON.stringify(check) : null, api, tool, added, removed, carriedFrom, models ? JSON.stringify(models) : null, tokens ? JSON.stringify(tokens) : null);
     }
     putMeta.run("derive_key", deriveKey);

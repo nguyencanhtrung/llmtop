@@ -24,7 +24,7 @@ _Console overview with 30 days of synthetic data._
 
 ## Why llmtop?
 
-- **Local by default.** Read existing transcripts with zero setup. No API keys, proxy, or telemetry.
+- **Local by default.** Read existing transcripts with zero setup. No API keys, proxy, or telemetry. Other machines are read only if you register them.
 - **Cache efficiency.** Estimate what prompt caching saves and compare the cost of different context compaction thresholds.
 - **Web and CLI.** Explore charts in the browser or pipe `--json` into scripts and status lines.
 
@@ -114,15 +114,55 @@ Run `llmtop` in a terminal after installation. From a source checkout, use `node
 ```bash
 llmtop serve                       # Run the dashboard in the foreground
 llmtop scan                        # Archive and index new transcript lines
+llmtop machine add <name> <host>   # Read another machine of yours over ssh
 llmtop usage --days 14 --by model --json
 llmtop prices                      # Check model pricing
 llmtop show <session>:<line>        # Print an archived record
 llmtop --help
 ```
 
-The CLI and dashboard give the same totals for the same date range and filters.
+The CLI and dashboard give the same totals for the same date range and filters. See [Multiple machines](#multiple-machines) for the `machine` commands.
 
 When a new version changes the database schema, `usage`, `prices` and `show` rebuild the database from the archive first and say so on stderr.
+
+## Multiple machines
+
+llmtop can count the usage of your other machines, such as a remote development box, together with this one. It reads them over ssh, only when you ask for a scan.
+
+```bash
+llmtop machine add devbox me@devbox.example   # Register the machine and check the connection
+llmtop scan                                   # Sync every registered machine, then scan
+llmtop machine list                           # Last sync and last error per machine
+llmtop usage --machine devbox                 # One machine only; `local` is this one
+llmtop usage --by machine                     # Totals per machine
+llmtop machine remove devbox                  # Forget the machine and delete its copy
+```
+
+- **Setup.** Install llmtop on the other machine first; `machine add` installs nothing there. It writes the machine to the config, then makes one ssh connection that asks for `llmtop --version`. If that check fails, it prints the reason and a hint, and the machine stays registered. A name uses lowercase letters, digits, `.`, `_` and `-`; `local` is reserved for this machine.
+- **Scan.** `llmtop scan` and the dashboard's **Refresh** button do three things per machine: run `llmtop scan` there over ssh, copy its archive here with `rsync`, then count the copy in the local scan. After the first sync, `rsync` transfers only what changed. Opening the dashboard scans this machine only, and nothing runs on a timer. `LLMTOP_NO_SYNC=1` keeps a scan on this machine.
+- **Requirements.** An ssh login that works without a prompt: a key without passphrase or one loaded in `ssh-agent`, and a host key already in `known_hosts`. `rsync` on both machines. `llmtop` on the `PATH` of a non-interactive ssh session on the other machine; otherwise pass `--command`. The host is an ssh alias or `user@host`; for a port or an IPv6 address, define an alias in `~/.ssh/config`.
+- **Storage.** Each machine's archive is copied as is to `remotes/<name>/archive/` in the data folder (`~/.config/llmtop/data/` by default), next to a `status.json` with its last sync. The copy only grows: a file deleted on the other machine stays here. `machine remove` deletes the copy, and the next scan rebuilds the database without that machine.
+- **Privacy.** The copy holds the other machine's raw transcripts: prompts, tool output and file paths. Register only machines you own.
+- **Failures.** A machine that is offline or fails is reported on its own line with the time of the data still shown. Its earlier copy stays and is still counted, and the other machines sync as usual. If only the scan on the other machine fails, its archive is still copied as its last scan left it. A damaged file in a copy is reported as that machine's error: the rest of that machine waits for the next sync, and everything else is scanned. Links in the other machine's archive are not copied.
+- **Counting.** A request found on two machines is counted once. Projects with the same name on different machines are shown as one project; the name is the one resolved on the machine that ran the session.
+- **Versions.** The machines can run different llmtop versions; only the archive format matters. A copy written in a newer archive format than this llmtop reads is left out of the scan and reported as that machine's error; the rest is still scanned.
+- **Dashboard.** With machines registered, the dashboard filters by machine and shows each machine's last sync status.
+
+`machine add` stores the entry under `machines` in the config. `--command` and `--archive` set the two optional keys:
+
+```json
+{
+  "machines": {
+    "devbox": { "host": "me@devbox.example", "command": "llmtop", "archive": ".config/llmtop/data/archive" }
+  }
+}
+```
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `host` | required | ssh alias or `user@host` |
+| `command` | `llmtop` | How to start llmtop there, such as `/full/path/to/llmtop` or `/full/path/to/node /full/path/to/llmtop` |
+| `archive` | `.config/llmtop/data/archive` | Its archive folder, relative to the remote home unless absolute; no spaces |
 
 ## Update & Uninstall
 
@@ -142,6 +182,7 @@ The optional config is `~/.config/llmtop/config.json`. Override paths with `XDG_
 | Documentation | Contents |
 | --- | --- |
 | [Example config](llmtop.config.example.json) | Data sources and server options |
+| [Multiple machines](#multiple-machines) | The `machines` key |
 | [Pricing](prices.md) | Token rates by model |
 | [Contributing](CONTRIBUTING.md) | Development workflow |
 | [Brand assets](docs/brand/README.md) | Logos and icons |

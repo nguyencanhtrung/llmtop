@@ -35,7 +35,7 @@ const payload: Payload = {
   edges: [300000], points: [300000], fires: { 0: 200000 },
 };
 const model = buildModel(payload);
-const filter: Filter = { from: today, to: today, project: -1, provider: -1, model: -1, effort: -1 };
+const filter: Filter = { from: today, to: today, project: -1, provider: -1, machine: -1, model: -1, effort: -1 };
 const facts = slice(model, filter);
 
 test("overview retains the current default and counts sessions under their main model", () => {
@@ -167,6 +167,9 @@ test("bootVM maps loading, find, read, finish and error", () => {
   assert.deepEqual(bootVM(null, true), { phase: "find", ...waiting });
   assert.deepEqual(bootVM({ ...reading, step: "find", done: 10, bytes: 0, totalBytes: 0 }, true), {
     phase: "find", reason: "rebuild", share: null, done: 10, total: 2441, mb: 0, mbTotal: 0, status: undefined,
+  });
+  assert.deepEqual(bootVM({ reason: "update", step: "sync", done: 1, total: 2, bytes: 0, totalBytes: 0 }, true), {
+    phase: "sync", reason: "first", share: null, done: null, total: null, mb: null, mbTotal: null, status: undefined,
   });
   assert.deepEqual(bootVM(reading, true), {
     phase: "read", reason: "rebuild", share: 181600000 / 284000000, done: 1563, total: 2441, mb: 182, mbTotal: 284, status: undefined,

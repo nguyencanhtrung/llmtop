@@ -9,6 +9,8 @@ import { serve } from "../src/serve.mjs";
 import { assistant, sid, user, writeTranscript } from "./fixtures/build.mjs";
 import { makeHome } from "./fixtures/home.mjs";
 
+// What the page sends with every POST; the server refuses one without it.
+const POST = { method: "POST", headers: { "x-llmtop": "1" } };
 const output = (rows) => rows.facts.reduce((n, f) => n + f[8], 0);
 
 // A built app stands in for dashboard/dist: its page, brand assets and one bundle.
@@ -31,7 +33,7 @@ test("progress answers while a first scan is still reading", async () => {
   const url = `http://127.0.0.1:${server.address().port}`;
   try {
     let over = false;
-    const scan = fetch(`${url}/api/scan`, { method: "POST" }).then((r) => r.json()).then(() => { over = true; });
+    const scan = fetch(`${url}/api/scan`, POST).then((r) => r.json()).then(() => { over = true; });
     const seen = [];
     while (!over) {
       const p = await fetch(`${url}/api/scan/progress`).then((r) => r.json());
@@ -52,7 +54,7 @@ test("serve answers the API, scanning only on request, and serves the app for ev
   const server = await serve(loadConfig(home.config), { port: 0, dist: fakeDist(), onScan: (t) => scans.push(t.records) });
   const url = `http://127.0.0.1:${server.address().port}`;
   const data = () => fetch(`${url}/api/data`).then(async (r) => ({ status: r.status, body: await r.json() }));
-  const scan = () => fetch(`${url}/api/scan`, { method: "POST" }).then((r) => r.json());
+  const scan = () => fetch(`${url}/api/scan`, POST).then((r) => r.json());
   try {
     // Before the first scan there is no database, and the API says so.
     const before = await data();
@@ -75,6 +77,12 @@ test("serve answers the API, scanning only on request, and serves the app for ev
     await Promise.all([scan(), scan()]);
     assert.deepEqual(scans, [2, 1, 0, 0]);
 
+    // A POST without the page's header, as another web site could send it, is refused before anything runs.
+    const foreign = await fetch(`${url}/api/scan`, { method: "POST" });
+    assert.equal(foreign.status, 403);
+    assert.match((await foreign.json()).error, /POST/);
+    assert.equal(scans.length, 4);
+
     for (const path of ["/", "/sessions", "/effort?range=7"]) {
       const r = await fetch(url + path);
       assert.equal(r.status, 200, path);
@@ -90,7 +98,7 @@ test("serve answers the API, scanning only on request, and serves the app for ev
       assert.match(r.headers.get("content-type"), mime, asset);
       await r.arrayBuffer();
     }
-    for (const [path, init, status] of [["/assets/gone.js", {}, 404], ["/api/nope", {}, 404], ["/api/data", { method: "POST" }, 404], ["/api/scan", {}, 404]]) {
+    for (const [path, init, status] of [["/assets/gone.js", {}, 404], ["/api/nope", {}, 404], ["/api/data", POST, 404], ["/api/scan", {}, 404]]) {
       const r = await fetch(url + path, init);
       assert.equal(r.status, status, `${init.method ?? "GET"} ${path}`);
       await r.text();
@@ -125,13 +133,26 @@ test("extra routes run through the same queue as the built-in ones", async () =>
   const server = await serve(loadConfig(home.config), { port: 0, dist: fakeDist(), routes, onScan: () => order.push("scan") });
   const url = `http://127.0.0.1:${server.address().port}`;
   try {
-    const [extra, scan] = await Promise.all([fetch(`${url}/api/extra`).then((r) => r.json()), fetch(`${url}/api/scan`, { method: "POST" }).then((r) => r.json())]);
+    const [extra, scan] = await Promise.all([fetch(`${url}/api/extra`).then((r) => r.json()), fetch(`${url}/api/scan`, POST).then((r) => r.json())]);
     assert.deepEqual(extra, { ok: true });
     assert.equal(scan.records, 2);
     assert.deepEqual(order, ["extra start", "extra end", "scan"]);
     const data = await fetch(`${url}/api/data`).then((r) => r.json());
     assert.ok(Array.isArray(data.facts));
-    assert.equal((await fetch(`${url}/api/extra`, { method: "POST" })).status, 404);
+    assert.equal((await fetch(`${url}/api/extra`, POST)).status, 404);
+    // An extra POST route is guarded like the built-in one.
+    let ran = false;
+    const guarded = await serve(loadConfig(home.config), { port: 0, dist: fakeDist(), routes: { "POST /api/extra": () => { ran = true; return {}; } } });
+    try {
+      const at = `http://127.0.0.1:${guarded.address().port}/api/extra`;
+      assert.equal((await fetch(at, { method: "POST" })).status, 403);
+      assert.equal(ran, false);
+      assert.equal((await fetch(at, POST)).status, 200);
+      assert.equal(ran, true);
+    } finally {
+      guarded.closeAllConnections();
+      guarded.close();
+    }
   } finally {
     server.closeAllConnections();
     server.close();

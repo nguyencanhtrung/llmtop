@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
-import { readFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -328,6 +329,17 @@ test("updateCommand warns but succeeds when the new binary's scan fails, and sti
   assert.match(err.toString(), /warning: updated to 0\.1\.4 but scan reported errors: error: disk full\n/);
   assert.match(out.toString(), /scanning the archive…/);
   assert.doesNotMatch(out.toString(), /scanned the archive/);
+});
+
+test("the scan after an upgrade runs with LLMTOP_NO_SYNC=1, so an update reaches no registered machine", { skip: process.platform === "win32" }, () => {
+  // An installed llmtop that records the environment and arguments it was started with.
+  const dir = mkdtempSync(join(tmpdir(), "llmtop-rescan-"));
+  writeFileSync(join(dir, "llmtop"), `#!/bin/sh\necho "NO_SYNC=\${LLMTOP_NO_SYNC:-unset} $*" > "${join(dir, "started")}"\n`);
+  chmodSync(join(dir, "llmtop"), 0o755);
+  const env = { ...process.env, PATH: `${dir}:${process.env.PATH}` };
+  delete env.LLMTOP_NO_SYNC;
+  assert.equal(rescanInstalled({ env }).ok, true);
+  assert.equal(readFileSync(join(dir, "started"), "utf8"), "NO_SYNC=1 scan\n");
 });
 
 test("rescanInstalled runs the installed llmtop scan and falls back to this checkout when llmtop is not on PATH", () => {

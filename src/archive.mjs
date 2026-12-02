@@ -1,32 +1,56 @@
 // The archive mirrors a provider's transcripts folder: each transcript as zstd frames appended in
 // order, so line numbers never change, and every other session-folder file copied as is.
 import { createHash } from "node:crypto";
-import { appendFileSync, closeSync, copyFileSync, createReadStream, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, copyFileSync, createReadStream, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { createInterface } from "node:readline";
+import { Transform } from "node:stream";
 import { constants, createZstdDecompress, zstdCompressSync } from "node:zlib";
 
 export const HEAD_BYTES = 4096;
 const BLOCK = 64 * 1024 * 1024;
+// The longest line read from a machine's mirror: a file that decompresses to more without a newline is that machine's error.
+export const MIRROR_LINE_MAX = BLOCK;
 
 // Format of the archive layout, kept in archive/VERSION. Bump it on any layout change; older archives must stay readable.
 export const ARCHIVE_VERSION = 1;
+
+// The text of a regular file, null when it is missing, unreadable or anything else. A mirror holds what another machine
+// sent, so a link in it is never followed: it could name any file on this machine.
+export function readRegular(path) {
+  try {
+    return lstatSync(path).isFile() ? readFileSync(path, "utf8") : null;
+  } catch {
+    return null;
+  }
+}
+
+// The format a VERSION file states, 0 when it is missing or empty; throws for one written by a newer llmtop or one
+// that holds no version. Writes nothing. `mirror` reads a machine's mirror, where only a regular file counts.
+export function readArchiveVersion(archiveDir, mirror = false) {
+  const file = join(archiveDir, "VERSION");
+  const text = (mirror ? readRegular(file) ?? "" : existsSync(file) ? readFileSync(file, "utf8") : "").trim();
+  if (!text) return 0;
+  if (!/^\d+$/.test(text)) throw new Error(`${file} does not hold an archive format version: ${JSON.stringify(text.slice(0, 40))}`);
+  const version = Number(text);
+  if (version > ARCHIVE_VERSION) throw new Error(`${file}: the archive was written by a newer llmtop (format ${version}, this one reads up to ${ARCHIVE_VERSION}); update llmtop`);
+  return version;
+}
 
 // Refuse an archive written by a newer llmtop; mark one without VERSION (any archive before it is format 1) or
 // with an older version as the current format. An empty file counts as missing, so a reader that catches a write
 // half done rewrites the same bytes.
 export function checkArchiveVersion(archiveDir) {
-  const file = join(archiveDir, "VERSION");
-  const text = existsSync(file) ? readFileSync(file, "utf8").trim() : "";
-  if (text) {
-    if (!/^\d+$/.test(text)) throw new Error(`${file} does not hold an archive format version: ${JSON.stringify(text.slice(0, 40))}`);
-    const version = Number(text);
-    if (version > ARCHIVE_VERSION) throw new Error(`${file}: the archive was written by a newer llmtop (format ${version}, this one reads up to ${ARCHIVE_VERSION}); update llmtop`);
-    if (version === ARCHIVE_VERSION) return version;
-  }
+  if (readArchiveVersion(archiveDir) === ARCHIVE_VERSION) return ARCHIVE_VERSION;
   mkdirSync(archiveDir, { recursive: true });
-  writeFileSync(file, `${ARCHIVE_VERSION}\n`);
+  writeFileSync(join(archiveDir, "VERSION"), `${ARCHIVE_VERSION}\n`);
   return ARCHIVE_VERSION;
+}
+
+// The archive of each registered machine (config.machines), mirrored as is under <data>/remotes/<name>/archive/;
+// a machine whose mirror is not there yet is left out. Scan reads these and never writes to them.
+export function remoteArchives(config) {
+  return Object.keys(config.machines ?? {}).map((machine) => ({ machine, root: join(config.data, "remotes", machine, "archive") })).filter((r) => isDir(r.root));
 }
 
 const isDir = (p) => {
@@ -39,13 +63,16 @@ const isDir = (p) => {
 const list = (p) => (isDir(p) ? readdirSync(p, { withFileTypes: true }) : []);
 
 // Current-generation transcripts present in a provider's archive folder, including ones the host has deleted;
-// `describe` is the provider's reading of a relative path.
-export function listArchived(archiveRoot, describe) {
+// `describe` is the provider's reading of a relative path. In a machine's mirror only real folders and regular files
+// are listed, and an unreadable folder throws instead of passing for an empty one.
+export function listArchived(archiveRoot, describe, mirror = false) {
   const out = [];
+  if (mirror && !lstatSync(archiveRoot, { throwIfNoEntry: false })?.isDirectory()) return out;
   const walk = (dir) => {
-    for (const e of list(dir)) {
+    for (const e of mirror ? readdirSync(dir, { withFileTypes: true }) : list(dir)) {
       const abs = join(dir, e.name);
       if (e.isDirectory()) walk(abs);
+      else if (mirror && !e.isFile()) continue;
       else if (e.name.endsWith(".jsonl.zst") && !/\.g\d+\.jsonl\.zst$/.test(e.name)) {
         const d = describe(relative(archiveRoot, abs).slice(0, -".zst".length));
         if (d) out.push(d);
@@ -57,6 +84,10 @@ export function listArchived(archiveRoot, describe) {
 }
 
 export const archivePath = (archiveRoot, rel) => join(archiveRoot, `${rel}.zst`);
+
+// The archive file of a files row: in this machine's archive, or in the mirror of the machine its source names.
+export const archiveFileOf = (config, { source, provider, path }) =>
+  archivePath(join(source === "local" ? config.archive : join(config.data, "remotes", source, "archive"), provider), path);
 
 export function sizeOf(path) {
   try {
@@ -111,6 +142,19 @@ export function appendChunk(path, chunk) {
   return statSync(path).size;
 }
 
+// hashHead of an archive file's first `consumed` decompressed bytes, as the scan records it for a file read from the archive.
+export async function archiveHead(path, consumed, maxLine = 0) {
+  const want = Math.min(HEAD_BYTES, consumed);
+  const head = [];
+  let bytes = 0;
+  for await (const l of archiveLines(path, 1, maxLine)) {
+    head.push(Buffer.from(`${l.text}\n`));
+    bytes += l.bytes;
+    if (bytes >= want) break;
+  }
+  return hashHead(Buffer.concat(head).subarray(0, want));
+}
+
 // Move the current archive copy aside as the next free generation; returns its number.
 export function rotate(path) {
   const stem = path.slice(0, -".jsonl.zst".length);
@@ -122,24 +166,45 @@ export function rotate(path) {
 
 // Lines of an archive file, numbered from 1, as { line, text, bytes } where bytes counts the newline.
 // Node's decoder stops at the end of a frame, so each frame is read from where the one before it ended.
-export async function* archiveLines(path, from = 1) {
+// `maxLine` (0: no limit) stops at a line of more bytes before it is held in memory, give or take one decoded chunk.
+export async function* archiveLines(path, from = 1, maxLine = 0) {
   const size = statSync(path).size;
   let n = 0;
+  let open = 0;
+  let ended = true;
   for (let start = 0; start < size; ) {
+    let got = 0;
     const input = createReadStream(path, { start });
     const unzip = createZstdDecompress();
+    const lines = maxLine ? new Transform({
+      transform(chunk, _encoding, done) {
+        const cut = chunk.lastIndexOf(10);
+        open = cut < 0 ? open + chunk.length : chunk.length - cut - 1;
+        ended = chunk[chunk.length - 1] === 10;
+        got += chunk.length;
+        done(open > maxLine ? new Error(`archive ${path} has a line over ${maxLine} bytes`) : null, chunk);
+      },
+    }) : null;
     input.on("error", (err) => unzip.destroy(err));
     input.pipe(unzip);
+    if (lines) {
+      unzip.on("error", (err) => lines.destroy(err));
+      unzip.pipe(lines);
+    }
     try {
-      for await (const text of createInterface({ input: unzip, crlfDelay: Infinity })) {
+      for await (const text of createInterface({ input: lines ?? unzip, crlfDelay: Infinity })) {
         n++;
         if (n >= from) yield { line: n, text, bytes: Buffer.byteLength(text) + 1 };
       }
     } finally {
       input.destroy();
       unzip.destroy();
+      lines?.destroy();
     }
     if (!unzip.bytesWritten) throw new Error(`archive ${path} has bytes that are not a zstd frame at ${start}`);
+    // Every frame of a mirror holds whole lines: one that gives nothing, or stops inside a line, was cut short. Not every
+    // Node reports that itself.
+    if (lines && (!got || !ended)) throw new Error(`archive ${path} ends in the middle of a frame`);
     start += unzip.bytesWritten;
   }
 }

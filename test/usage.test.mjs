@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { loadConfig } from "../src/config.mjs";
 import { buildUsageRows } from "../src/dashboard.mjs";
+import { scan } from "../src/scan.mjs";
+import { buildModel, slice, totals } from "../dashboard/src/model.ts";
 import { assistant, cost, sid, user, writeTranscript } from "./fixtures/build.mjs";
 import { makeHome } from "./fixtures/home.mjs";
 
@@ -135,4 +137,95 @@ test("a cost with no request is split by the host's tokens, and web search is wh
   assert.deepEqual(k("Opus"), [0.004, 0, 0.02, 0.02]);
   assert.deepEqual(k("Haiku"), [0.02, 0.01, 0.01, 0.03]);
   assert.ok(Math.abs(data.facts.reduce((n, f) => n + f[12], 0) - 0.114) < 1e-9);
+});
+
+// This machine holds one session (one request: output 100, input 3, host cost $2); the machine "box" holds another
+// (two requests: output 250 + 30, input 7 + 1, host cost $3), copied here as a sync leaves it. Nothing is read over ssh.
+async function machinesHome() {
+  const remote = makeHome();
+  const r = sid(81);
+  writeTranscript(remote.transcripts, "zeta", r, [
+    user("2026-11-02T01:00:00Z", "remote task", { cwd: "/srv/elsewhere/zeta" }),
+    assistant("2026-11-02T01:00:05Z", "r1", { output_tokens: 250, input_tokens: 7 }, { rec: { cwd: "/srv/elsewhere/zeta" } }),
+    assistant("2026-11-02T01:00:09Z", "r2", { output_tokens: 30, input_tokens: 1 }, { rec: { cwd: "/srv/elsewhere/zeta" } }),
+    cost(3),
+  ]);
+  await scan(loadConfig(remote.config));
+  const home = makeHome({ machines: { box: { host: "box" } } });
+  const l = sid(80);
+  writeTranscript(home.transcripts, "local", l, [user("2026-11-01T01:00:00Z", "local task"), assistant("2026-11-01T01:00:05Z", "l1", { output_tokens: 100, input_tokens: 3 }), cost(2)]);
+  cpSync(join(remote.data, "archive"), join(home.data, "remotes", "box", "archive"), { recursive: true });
+  await scan(loadConfig(home.config));
+  return { home, l, r };
+}
+
+test("usage and the page give the same totals per machine, and the machines add up to everything", async () => {
+  const { home } = await machinesHome();
+  const known = { local: { q: 1, i: 3, o: 100, c: 2, sessions: 1 }, box: { q: 2, i: 8, o: 280, c: 3, sessions: 1 }, all: { q: 3, i: 11, o: 380, c: 5, sessions: 2 } };
+  const M = buildModel(buildUsageRows(loadConfig(home.config)));
+  assert.deepEqual(M.machines, ["local", "box"]);
+  const window = { from: "2026-11-01", to: "2026-11-03", provider: -1, project: -1, model: -1, effort: -1 };
+  for (const [name, want] of Object.entries(known)) {
+    const cli = usage(home, ...(name === "all" ? [] : ["--machine", name])).total;
+    assert.deepEqual({ q: cli.q, i: cli.i, o: cli.o, c: Math.round(cli.c * 1e6) / 1e6, sessions: cli.sessions }, want, `usage ${name}`);
+    const page = totals(M, slice(M, { ...window, machine: M.machines.indexOf(name) }));
+    assert.deepEqual({ q: page.q, i: page.i, o: page.o, c: Math.round(page.c * 1e6) / 1e6, sessions: page.n }, want, `page ${name}`);
+  }
+  assert.deepEqual(Object.fromEntries(usage(home, "--by", "machine").groups[0].rows.map((g) => [g.key, g.o])), { box: 280, local: 100 });
+  assert.equal(usage(home, "--machine", "box").machine, "box");
+  assert.match(home.run("usage", "--since", "2026-11-01", "--until", "2026-11-03", "--machine", "box").stdout, /^Usage 2026-11-01 to 2026-11-03, machine box: 1 sessions/);
+  const unknown = home.run("usage", "--machine", "nope");
+  assert.equal(unknown.code, 1);
+  assert.match(unknown.stderr, /no machine named nope; known: local, box/);
+});
+
+test("without machines every session is local, and usage prints the fixture's figures with a null machine filter", () => {
+  const { home, c } = usageHome();
+  assert.deepEqual(buildUsageRows(loadConfig(home.config)).machineNames, ["local"]);
+  // Five requests: 10 + 4 × 1 input, 4 thinking, 100 read from and 20 written to the cache each; $5 + $2 of host cost;
+  // 1450 output tokens over the two minutes of API time of the two sessions with a cost record.
+  const none = { n: 0, tokens: 0, extra: 0 };
+  const total = {
+    q: 5, i: 14, o: 100 + 300 + 50 + 1000 + 7, th: 20, cr: 500, cw: 100, c: 7,
+    rebuild: { start: none, compaction: none, idle: { ...none, gaps: [0, 0, 0] }, other: none },
+    sessions: 3, hit: 500 / (500 + 100 + 14), tps: 1450 / 120, costGaps: [{ id: c, costState: "unknown" }], unpriced: ["claude-fable-5-2", "claude-opus-5-5"],
+  };
+  const all = usage(home);
+  assert.deepEqual(Object.keys(all), ["from", "to", "provider", "machine", "project", "model", "effort", "unpriced", "total", "groups"]);
+  assert.equal(all.machine, null);
+  assert.deepEqual(all.total, total);
+  assert.deepEqual(all.groups.map((g) => [g.by, g.rows.map((r) => [r.key, r.o])]), [
+    ["day", [["2026-11-01", 450], ["2026-11-02", 7], ["2026-11-03", 1000]]],
+    ["model", [["Fable", 1000], ["Opus", 407], ["Sonnet", 50], ["Haiku", 0]]],
+  ]);
+  assert.deepEqual(usage(home, "--by", "machine").groups[0].rows, [{ key: "local", ...total }]);
+  assert.deepEqual(usage(home, "--machine", "local").total, total);
+});
+
+test("show reads a record of a session that ran on another machine, and one held by both is one session", async () => {
+  const { home, l, r } = await machinesHome();
+  const remote = home.run("show", `${r.slice(0, 8)}:3`);
+  assert.equal(remote.code, 0, remote.stderr);
+  assert.equal(JSON.parse(remote.stdout).message.id, "r2");
+  assert.equal(JSON.parse(home.run("show", `${l.slice(0, 8)}:2`).stdout).message.id, "l1");
+  // The remote session's transcript now also exists on this machine, one request shorter.
+  writeTranscript(home.transcripts, "zeta", r, [
+    user("2026-11-02T01:00:00Z", "remote task", { cwd: "/srv/elsewhere/zeta" }),
+    assistant("2026-11-02T01:00:05Z", "r1", { output_tokens: 250, input_tokens: 7 }, { rec: { cwd: "/srv/elsewhere/zeta" } }),
+  ]);
+  // ...with a subagent transcript the machine does not hold.
+  writeTranscript(home.transcripts, "zeta", r, [assistant("2026-11-02T01:00:07Z", "r-sub", { output_tokens: 11 }, { rec: { isSidechain: true } })], { agent: "s1" });
+  await scan(loadConfig(home.config));
+  assert.equal(JSON.parse(home.run("show", `${r.slice(0, 8)}:2`).stdout).message.id, "r1");
+  assert.equal(JSON.parse(home.run("show", `${r.slice(0, 8)}:3`).stdout).message.id, "r2");
+  assert.match(home.run("show", `${r.slice(0, 8)}:9`).stderr, /the archive has no line 9/);
+  // The session is counted for the machine, whose copy is the longer one, and only that copy is read: not this
+  // machine's subagent transcript, and not this machine's lines once the machine's copy is gone.
+  const sub = home.run("show", `${r.slice(0, 8)}/s1:1`);
+  assert.equal(sub.code, 1);
+  assert.match(sub.stderr, /no archived transcript matches .*\/s1/);
+  rmSync(join(home.data, "remotes", "box", "archive", "claude", "zeta", `${r}.jsonl.zst`));
+  const gone = home.run("show", `${r.slice(0, 8)}:2`);
+  assert.equal(gone.code, 1);
+  assert.match(gone.stderr, /:2: the transcript's copy is gone \(.*remotes.box.archive.claude.zeta.*\); sync machine box again/);
 });

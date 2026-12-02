@@ -41,7 +41,7 @@ export function SessionDetail({ sessionKey: key, onClose }: { sessionKey: string
   return <MobileSheet title={t("sessionDetails")} closeLabel={t("close")} onClose={onClose}>
     {session ? <article className="session-detail">
       <h3>{session.title || t("untitled")}</h3>
-      <p className="session-detail-meta">{[provider, M.projects[session.p], f.startText(session), sessionReference(M.sessions, session)].filter(Boolean).join(" · ")}</p>
+      <p className="session-detail-meta">{[provider, M.machines.length > 1 ? M.machines[session.mc ?? 0] : "", M.projects[session.p], f.startText(session), sessionReference(M.sessions, session)].filter(Boolean).join(" · ")}</p>
       <p className="session-detail-note">{t("wholeSession")}</p>
       <dl className="session-detail-metrics">
         {fact(t(session.costState === "estimated" ? "estimatedCost" : "cost"), cost, costStatus)}

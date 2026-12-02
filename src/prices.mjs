@@ -3,6 +3,7 @@
 // and checks the host's figures. It is never the source of a cost the host recorded.
 import { existsSync, readFileSync } from "node:fs";
 import { basename } from "node:path";
+import { COPY_ORDER } from "./db.mjs";
 
 export const PRICE_COLUMNS = ["model", "from", "input", "output", "cache read", "cache write 5m", "cache write 1h"];
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -150,8 +151,10 @@ export function priceReport(db) {
 // from every complete host record that splits its cache writes and ran no web search.
 export function pricesView(db, config) {
   const { rows, errors } = readPrices(config);
-  const last = db.prepare(`SELECT c.model_usage, c.incomplete FROM cost_states c JOIN files f ON f.id = c.file_id AND f.kind = 'main'
-    WHERE c.line = (SELECT MAX(line) FROM cost_states d WHERE d.file_id = c.file_id)`).all();
+  // Each session's latest record, as derive takes it: one, however many sources hold the session's transcript.
+  const last = db.prepare(`SELECT model_usage, incomplete FROM (SELECT c.file_id, c.model_usage, c.incomplete,
+      ROW_NUMBER() OVER (PARTITION BY f.session_id ORDER BY c.line DESC, ${COPY_ORDER}) nth
+    FROM cost_states c JOIN files f ON f.id = c.file_id AND f.kind = 'main') WHERE nth = 1 ORDER BY file_id`).all();
   const samples = new Map();
   for (const c of last) {
     if (c.incomplete) continue;

@@ -13,7 +13,7 @@ const TOKENS = [
   ["cost", (r) => `${usd(r.c)}${r.costGaps.length ? "*" : ""}`, "r"],
 ];
 
-// Resolve --project, --model and --provider to the indexes the rows use; an unknown name is an error, not an empty result.
+// Resolve --project, --model, --provider and --machine to the indexes the rows use; an unknown name is an error, not an empty result.
 function filters(rows, options) {
   const project = options.project === undefined ? -1 : rows.projects.indexOf(options.project);
   if (project < 0 && options.project !== undefined) throw new Error(`no project named ${options.project}; known: ${rows.projects.join(", ")}`);
@@ -26,7 +26,9 @@ function filters(rows, options) {
   const provider = wantedProvider === undefined ? -1
     : rows.providerKeys.findIndex((k, i) => k.toLowerCase() === wantedProvider || rows.providers[i].toLowerCase() === wantedProvider);
   if (provider < 0 && wantedProvider !== undefined) throw new Error(`no provider named ${options.provider}; known: ${rows.providerKeys.join(", ")}`);
-  return { project, model, effort, provider };
+  const machine = options.machine === undefined ? -1 : rows.machineNames.indexOf(options.machine);
+  if (machine < 0 && options.machine !== undefined) throw new Error(`no machine named ${options.machine}; known: ${rows.machineNames.join(", ")}`);
+  return { project, model, effort, provider, machine };
 }
 
 const tokens = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}K` : String(n));
@@ -70,11 +72,11 @@ export async function usageCommand({ config, options, out }) {
 
   if (options.json) {
     const clean = (r) => ({ ...r, costGaps: r.costGaps?.map((s) => ({ id: s.id, costState: s.costState })) });
-    out.write(`${JSON.stringify({ from: range.from, to: range.to, provider: options.provider ?? null, project: options.project ?? null, model: options.model ?? null, effort: filter.effort, unpriced: total.unpriced, total: clean(total), groups: sections.map((s) => ({ by: s.by, rows: s.rows.map(clean) })) }, null, 1)}\n`);
+    out.write(`${JSON.stringify({ from: range.from, to: range.to, provider: options.provider ?? null, machine: options.machine ?? null, project: options.project ?? null, model: options.model ?? null, effort: filter.effort, unpriced: total.unpriced, total: clean(total), groups: sections.map((s) => ({ by: s.by, rows: s.rows.map(clean) })) }, null, 1)}\n`);
     return 0;
   }
 
-  const lines = [`Usage ${range.from} to ${range.to}${options.provider ? `, provider ${options.provider}` : ""}${options.project ? `, project ${options.project}` : ""}${options.model ? `, model ${options.model}` : ""}${filter.effort ? `, effort ${filter.effort}` : ""}: ${int(total.sessions)} sessions`, ""];
+  const lines = [`Usage ${range.from} to ${range.to}${options.provider ? `, provider ${options.provider}` : ""}${options.machine ? `, machine ${options.machine}` : ""}${options.project ? `, project ${options.project}` : ""}${options.model ? `, model ${options.model}` : ""}${filter.effort ? `, effort ${filter.effort}` : ""}: ${int(total.sessions)} sessions`, ""];
   for (const s of sections) {
     let columns;
     if (s.by === "tool") columns = [["tool", (r) => r.key], ["calls", (r) => int(r.calls), "r"], ["errors", (r) => int(r.errors), "r"]];
@@ -87,7 +89,7 @@ export async function usageCommand({ config, options, out }) {
         ["duration", (r) => minutes(r.duration), "r"], ["owner", (r) => int(r.owner), "r"], ["compact", (r) => int(r.compactions), "r"], ["+lines", (r) => int(r.added), "r"],
         ["-lines", (r) => int(r.removed), "r"], ["output", (r) => int(r.o), "r"], ["tok/s", (r) => (r.tps === null ? "—" : r.tps.toFixed(0)), "r"], ["cost", (r) => (r.costState === "unknown" ? "unknown" : `${usd(r.c)}${r.costState === "ok" ? "" : "*"}`), "r"]];
     else {
-      const label = { day: "day", hour: "hour", model: "model", provider: "provider", effort: "effort", project: "project" }[s.by];
+      const label = { day: "day", hour: "hour", model: "model", provider: "provider", machine: "machine", effort: "effort", project: "project" }[s.by];
       const rowsWithTotal = [...s.rows, { key: "total", ...total }];
       lines.push(table(rowsWithTotal, [[label, (r) => (s.by === "hour" && r.key !== "total" ? `${String(r.key).padStart(2, "0")}:00` : r.key)], ...TOKENS]), "");
       continue;

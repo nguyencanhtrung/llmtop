@@ -10,7 +10,7 @@ import { bootVM, emptyRangeInfo, errorInfo, scanShare, searchScope, type ScanPro
 import "../styles/states.css";
 
 const reason = { first: "bootFirst", rebuild: "bootRebuild", update: "bootUpdate" } as const;
-const reset = { provider: "", project: "", model: "", effort: "" };
+const reset = { provider: "", project: "", model: "", effort: "", machine: "" };
 
 type BootProps = {
   brand: ReactNode; progress: ScanProgress | null; busy: boolean; error?: string; retry: () => void;
@@ -38,7 +38,7 @@ export function Boot(props: BootProps) {
   if (style === "classic") return <ClassicBoot {...props} />;
 
   const vm = bootVM(progress, busy, error);
-  const title = t(vm.phase === "error" ? "loadFail" : vm.phase === "loading" ? "loading" : reason[vm.reason]);
+  const title = t(vm.phase === "error" ? "loadFail" : vm.phase === "loading" ? "loading" : vm.phase === "sync" ? "bootSync" : reason[vm.reason]);
   const View = style === "donut" ? DonutBoot : ConsoleBoot;
   return <View {...{ vm, title, brand, retry, t, f }} />;
 }
@@ -47,7 +47,7 @@ function ClassicBoot({ brand, progress, busy, error, retry, t, f }: BootProps) {
   const share = scanShare(progress);
   const status = error ? errorInfo(error).status : undefined;
   const message = !busy ? t("loading") : !progress || progress.step === "find" ? t("bootFind")
-    : progress.step === "finish" ? t("bootFinish") : t(reason[progress.reason]);
+    : progress.step === "sync" ? t("bootSync") : progress.step === "finish" ? t("bootFinish") : t(reason[progress.reason]);
 
   return (
     <main className="boot">
@@ -60,7 +60,7 @@ function ClassicBoot({ brand, progress, busy, error, retry, t, f }: BootProps) {
           <button type="button" className="shell-button" onClick={retry}>{t("retry")}</button>
         </div> : <div role="status" className="special-state">
           <h1>{message}</h1>
-          {progress?.total ? <p className="num">{f.int(progress.done)} / {f.int(progress.total)} {t("transcripts")}</p> : null}
+          {progress?.total && progress.step !== "sync" ? <p className="num">{f.int(progress.done)} / {f.int(progress.total)} {t("transcripts")}</p> : null}
           {share !== null ? <p className="num">{f.pct(share)}</p> : null}
           <div className={`boot-bar${share === null ? " wait" : ""}`} role="progressbar" aria-label={message}
             aria-valuenow={share === null ? undefined : Math.round(share * 100)}>
@@ -119,6 +119,25 @@ export function ScanError({ error, retry, busy }: { error: string; retry: () => 
       <button type="button" className="shell-button" onClick={retry} disabled={busy}>{t("retry")}</button>
       <details><summary>{t("scanDetails")}</summary><p>{status ? `HTTP ${status} · ` : ""}{file ?? t("scanFail")}</p></details>
     </div>
+  );
+}
+
+// Each registered machine's last sync. Data copied before a failed sync stays counted, so its age is shown with the error.
+export function MachineStatus() {
+  const { M, t, L, f } = useDash();
+  if (!M.machineStatus.length) return null;
+  return (
+    <ul className="machine-status" aria-label={t("machines")}>
+      {M.machineStatus.map((m) => (
+        <li key={m.name} data-stale={m.ok ? undefined : ""}>
+          <b>{m.name}</b>
+          {m.ok && m.lastSuccess ? <span>{L.machineSynced(f.scanTime(m.lastSuccess))}</span> : <>
+            <span>{m.error ?? t("machineNotSynced")}</span>
+            <span>{m.lastSuccess ? L.machineDataFrom(f.scanTime(m.lastSuccess)) : t("machineNoData")}</span>
+          </>}
+        </li>
+      ))}
+    </ul>
   );
 }
 

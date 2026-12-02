@@ -100,8 +100,9 @@ export function restartInstalledDaemon({ port, ...opts } = {}) {
 }
 
 // After an upgrade the new binary scans, so the database matches its schema before anything reads it.
-export function rescanInstalled(opts = {}) {
-  return runInstalled(["scan"], opts);
+// LLMTOP_NO_SYNC keeps that scan on this machine: an update is no request to reach the registered machines.
+export function rescanInstalled({ env = process.env, ...opts } = {}) {
+  return runInstalled(["scan"], { ...opts, env: { ...env, LLMTOP_NO_SYNC: "1" } });
 }
 
 export async function updateCommand({ config, options = {}, out, err = process.stderr, deps = {} }) {

@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSy
 import { join, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
+import { readRegular } from "../archive.mjs";
 import { createPathTracker, extractCommandDirs } from "../paths.mjs";
 import { zoner } from "../zone.mjs";
 
@@ -383,25 +384,30 @@ export function createIngester(db, timeZone) {
   return ingestLine;
 }
 
-export function postScan(db, archiveDir) {
-  const path = join(archiveDir, "summaries.json");
-  if (!existsSync(path)) return new Set();
-  let meta;
+// Titles, folders and subagent links of one source's conversations: this machine's, or a machine's mirror, whose
+// summaries name and link that machine's conversations only. The summaries of a mirror are another machine's file:
+// read only when regular, a conversation only under its own key, and only its strings.
+export function postScan(db, archiveDir, source = "local") {
+  const meta = new Map();
   try {
-    meta = JSON.parse(readFileSync(path, "utf8"));
+    const str = (v) => (typeof v === "string" && v ? v : null);
+    for (const [id, m] of Object.entries(JSON.parse(readRegular(join(archiveDir, "summaries.json"))) ?? {})) {
+      if (m && typeof m === "object") meta.set(id, { title: str(m.title), cwd: str(m.cwd), parentId: str(m.parentId), agentName: str(m.agentName) });
+    }
   } catch {
     return new Set();
   }
+  if (!meta.size) return new Set();
 
-  const allFiles = db.prepare("SELECT id, kind, session_id, agent_id, cwd FROM files WHERE provider = 'agy'").all();
+  const allFiles = db.prepare("SELECT id, kind, session_id, agent_id, cwd FROM files WHERE provider = 'agy' AND source = ?").all(source);
   const byOwn = new Map();
   for (const f of allFiles) byOwn.set(f.agent_id ?? f.session_id, f);
 
   const rootOf = (id) => {
     let cur = id;
     const seen = new Set([cur]);
-    while (meta[cur]?.parentId) {
-      const next = meta[cur].parentId;
+    while (meta.get(cur)?.parentId) {
+      const next = meta.get(cur).parentId;
       if (!next || seen.has(next) || !byOwn.has(next)) break;
       seen.add(next);
       cur = next;
@@ -427,7 +433,7 @@ export function postScan(db, archiveDir) {
   try {
     for (const f of allFiles) {
       const ownId = f.agent_id ?? f.session_id;
-      const m = meta[ownId];
+      const m = meta.get(ownId);
       if (!m) continue;
       const root = rootOf(ownId);
       const sess = root ?? f.session_id;

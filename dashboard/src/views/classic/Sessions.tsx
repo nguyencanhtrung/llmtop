@@ -29,7 +29,7 @@ export function Sessions({ F }: { F: Fact[] }) {
           <tr key={r.s}>
             <td>
               <SessionLink session={r.x} />
-              <span className="sub">{[M.providers.length > 1 ? M.providers[r.x.pr ?? 0] : "", M.projects[r.x.p], when(r), r.x.subs.length ? L.nSubs(r.x.subs.length) : "", r.lapses ? L.nLapses(r.lapses) : ""].filter(Boolean).map((p, k) => <span key={k}>{k ? " · " : ""}<span className="nw">{p}</span></span>)}</span>
+              <span className="sub">{[M.providers.length > 1 ? M.providers[r.x.pr ?? 0] : "", M.machines.length > 1 ? M.machines[r.x.mc ?? 0] : "", M.projects[r.x.p], when(r), r.x.subs.length ? L.nSubs(r.x.subs.length) : "", r.lapses ? L.nLapses(r.lapses) : ""].filter(Boolean).map((p, k) => <span key={k}>{k ? " · " : ""}<span className="nw">{p}</span></span>)}</span>
             </td>
             <td className="num o1">{f.dur(r.x.dur)}</td>
             <td className="num o2">{r.x.owner}</td>

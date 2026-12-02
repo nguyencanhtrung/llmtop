@@ -14,6 +14,7 @@ test("the address bar holds the view and every filter, and reads back the same",
     [{ metric: "cost", split: "kind", heat: "out" }, "/?metric=cost&split=kind&heat=out"],
     [{ split: "project", chart: "share" }, "/?split=project&chart=share"],
     [{ provider: "Codex", split: "provider" }, "/?provider=Codex&split=provider"],
+    [{ view: "sessions", machine: "box", project: "alpha" }, "/sessions?project=alpha&machine=box"],
   ];
   for (const [patch, url] of cases) {
     const s = { ...DEFAULTS, ...patch };

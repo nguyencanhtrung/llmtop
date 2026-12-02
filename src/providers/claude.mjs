@@ -1,8 +1,9 @@
 // Everything that knows the Claude Code transcript format: where transcripts sit in the projects folder,
 // the shapes of their records, and the subagent meta files. Tool output is never stored.
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, relative, resolve, sep } from "node:path";
+import { readRegular } from "../archive.mjs";
 import { createPathTracker, extractCommandDirs } from "../paths.mjs";
 import { zoner } from "../zone.mjs";
 
@@ -261,11 +262,13 @@ export function createIngester(db, timeZone, hasFile = () => false) {
   return ingestLine;
 }
 
-// The type and parent tool call of a subagent, from the meta file archived beside its transcript.
+// The type and parent tool call of a subagent, from the meta file archived beside its transcript. The file may be
+// another machine's: only a regular file is read, and only strings are taken from it.
 export function subagentMeta(archiveDir, d) {
+  const str = (v) => (typeof v === "string" ? v : null);
   try {
-    const m = JSON.parse(readFileSync(join(archiveDir, d.rel.replace(/\.jsonl$/, ".meta.json")), "utf8"));
-    return { type: m.agentType ?? null, toolUseId: m.toolUseId ?? null };
+    const m = JSON.parse(readRegular(join(archiveDir, d.rel.replace(/\.jsonl$/, ".meta.json"))));
+    return { type: str(m.agentType), toolUseId: str(m.toolUseId) };
   } catch {
     // No readable meta file: the subagent has no recorded type.
     return { type: null, toolUseId: null };

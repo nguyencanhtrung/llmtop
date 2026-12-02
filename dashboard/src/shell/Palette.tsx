@@ -39,7 +39,7 @@ export function Palette({ onClose, refresh, settings, theme, language }: Actions
   const found = search ? sessions.filter((session) =>
     searchable([session.title, M.projects[session.p], sessionKey(session)].join(" ")).includes(search)).slice(0, 8).map((session): Result => ({
     label: session.title || t("untitled"),
-    meta: [M.projects[session.p], M.providers[session.pr ?? 0], f.startText(session), sessionReference(sessions, session)].filter(Boolean).join(" · "),
+    meta: [M.projects[session.p], M.providers[session.pr ?? 0], M.machines.length > 1 ? M.machines[session.mc ?? 0] : "", f.startText(session), sessionReference(sessions, session)].filter(Boolean).join(" · "),
     run: () => set({ session: sessionKey(session) }),
   })) : [];
   const commands: (Result & { terms: string })[] = [

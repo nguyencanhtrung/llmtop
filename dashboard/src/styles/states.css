@@ -25,6 +25,30 @@
 }
 .special-scan-error small { display: block; }
 .special-scan-error p { margin: 0; }
+.machine-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  list-style: none;
+  color: var(--ink-2);
+  font-size: var(--fs-sm);
+}
+.machine-status li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-2);
+  min-width: 0;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  overflow-wrap: anywhere;
+}
+.machine-status li[data-stale] { border-color: var(--bad); }
+.machine-status b { color: var(--ink); }
+.machine-status span + span::before { content: "· "; }
 .special-state .boot-bar { margin: var(--space-3) 0 0; }
 @media (max-width: 639px) {
   .special-state { padding: var(--space-4); }

@@ -1,26 +1,66 @@
 // The dashboard's JSON API, shared by `serve` and the Vite dev server (`npm run dev`).
-//   GET  /api/data  the rows of the views
-//   POST /api/scan  scans, then answers what it added
-//   GET  /api/scan/progress  the running scan's progress (see scan in scan.mjs), or null; answered at once, outside the queue
-// Other requests run one at a time, so a read never sees a scan half done and two scans never overlap.
+//   GET  /api/data  the rows of the views, plus `machines`: each registered machine's last sync, read from disk, with
+//                   what the last scan found wrong in its mirror
+//   POST /api/scan  scans, then answers what it added; with ?machines=1 (an explicit refresh) it first syncs the
+//                   registered machines over ssh. Without it nothing leaves this machine.
+//   GET  /api/scan/progress  the running scan's or sync's progress (see scan in scan.mjs), or null; answered at once, outside the queue
+// Other requests run one at a time, so a read never sees a scan half done and two scans never overlap. The sync of the
+// machines runs before its scan enters that queue: reads are answered while a slow machine is still copying.
+// A POST is answered only to the page itself (see foreign).
 import { buildUsageRows } from "./dashboard.mjs";
+import { machineStatus, syncMachines, withScanErrors } from "./machines.mjs";
 import { scan } from "./scan.mjs";
 
 const JSON_TYPE = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
 
+// True for a POST another web site could have sent. A page elsewhere can make the browser POST here, but only as a
+// "simple" request: x-llmtop is not allowed on one without a CORS preflight, which this server never approves (OPTIONS
+// has no route and no access-control header). The browser's own account of the sender is checked as well.
+function foreign(req) {
+  if (req.headers["x-llmtop"] !== "1") return true;
+  const site = req.headers["sec-fetch-site"];
+  if (site && site !== "same-origin" && site !== "none") return true;
+  if (!req.headers.origin) return false;
+  try {
+    return new URL(req.headers.origin).host !== req.headers.host;
+  } catch {
+    return true;
+  }
+}
+
+// The server listens on this machine only, so a request naming any other host reached it through a domain rebound to
+// 127.0.0.1: to the browser that page is same-origin and may send any header.
+function rebound(req) {
+  try {
+    return !["localhost", "127.0.0.1", "[::1]"].includes(new URL(`http://${req.headers.host}`).hostname);
+  } catch {
+    return true;
+  }
+}
+
 // Returns a handler that answers /api/* and resolves true, or resolves false for any other path.
-// onScan receives each scan's totals. `extra` adds handlers, "METHOD /api/path": () => value, that run in the
+// onScan receives each scan's totals and the machines it synced. `extra` adds handlers, "METHOD /api/path": () => value, that run in the
 // same queue; a built-in route wins over an extra one of the same name.
 export function createApi(config, { onScan = () => {}, routes: extra = {} } = {}) {
   let queue = Promise.resolve();
   let progress = null;
+  let syncProgress = null;
+  let syncing = null;
+  let machineErrors = [];
+  // One sync at a time: a refresh that arrives during one waits for it instead of starting ssh and rsync again.
+  const sync = () => {
+    syncing ??= syncMachines(config, { onProgress: ({ done, total }) => { syncProgress = { reason: "update", step: "sync", done, total, bytes: 0, totalBytes: 0 }; } })
+      .finally(() => { syncing = null; syncProgress = null; });
+    return syncing;
+  };
   const routes = {
     ...extra,
-    "GET /api/data": () => buildUsageRows(config),
-    "POST /api/scan": async () => {
+    "GET /api/data": () => ({ ...buildUsageRows(config), machines: withScanErrors(machineStatus(config), machineErrors) }),
+    "POST /api/scan": async (url, machines) => {
       try {
         const t = await scan(config, { onProgress: (p) => { progress = p; } });
-        onScan(t);
+        machineErrors = t.machineErrors;
+        onScan(t, withScanErrors(machines, machineErrors));
         return { files: t.files, sessions: t.sessions, records: t.records, errors: t.prices.errors };
       } finally {
         progress = null;
@@ -28,15 +68,24 @@ export function createApi(config, { onScan = () => {}, routes: extra = {} } = {}
     },
   };
   return (req, res) => {
-    let path;
+    let url;
     try {
-      path = new URL(req.url, "http://localhost").pathname;
+      url = new URL(req.url, "http://localhost");
     } catch {
       return Promise.resolve(false);
     }
+    const path = url.pathname;
     if (!path.startsWith("/api/")) return Promise.resolve(false);
+    if (rebound(req)) {
+      res.writeHead(403, JSON_TYPE).end(JSON.stringify({ error: "the llmtop API answers only on localhost" }));
+      return Promise.resolve(true);
+    }
+    if (req.method === "POST" && foreign(req)) {
+      res.writeHead(403, JSON_TYPE).end(JSON.stringify({ error: "POST is answered only to the llmtop page" }));
+      return Promise.resolve(true);
+    }
     if (req.method === "GET" && path === "/api/scan/progress") {
-      res.writeHead(200, JSON_TYPE).end(JSON.stringify(progress));
+      res.writeHead(200, JSON_TYPE).end(JSON.stringify(progress ?? syncProgress));
       return Promise.resolve(true);
     }
     const route = routes[`${req.method} ${path}`];
@@ -44,15 +93,19 @@ export function createApi(config, { onScan = () => {}, routes: extra = {} } = {}
       res.writeHead(404, JSON_TYPE).end(JSON.stringify({ error: "not found" }));
       return Promise.resolve(true);
     }
-    const done = queue.then(async () => {
-      try {
-        const body = JSON.stringify(await route());
-        res.writeHead(200, JSON_TYPE).end(body);
-      } catch (err) {
-        res.writeHead(500, JSON_TYPE).end(JSON.stringify({ error: err.message }));
-      }
-    });
-    queue = done;
-    return done.then(() => true);
+    const enqueue = (machines) => {
+      const done = queue.then(async () => {
+        try {
+          const body = JSON.stringify(await route(url, machines));
+          res.writeHead(200, JSON_TYPE).end(body);
+        } catch (err) {
+          res.writeHead(500, JSON_TYPE).end(JSON.stringify({ error: err.message }));
+        }
+      });
+      queue = done;
+      return done;
+    };
+    const synced = req.method === "POST" && path === "/api/scan" && url.searchParams.get("machines") === "1";
+    return (synced ? sync().then(enqueue) : enqueue([])).then(() => true);
   };
 }
