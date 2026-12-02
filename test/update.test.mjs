@@ -161,7 +161,7 @@ test("updateCommand upgrades global install and warns without stopping running s
   assert.equal(code, 0);
   assert.equal(err.toString(), "");
   assert.deepEqual(calls, [["npm", "install", "llmtop@0.2.0"], ["scan"]]);
-  assert.match(out.toString(), /scanned the archive with llmtop 0\.2\.0/);
+  assert.match(out.toString(), /scanning the archive…\nscanned the archive\n/);
   assert.match(out.toString(), /updated llmtop 0\.1\.2 -> 0\.2\.0/);
   assert.match(out.toString(), /llmtop serve is still running \(pid 4242 on port 4310\)/);
   assert.match(out.toString(), /llmtop stop/);
@@ -325,7 +325,8 @@ test("updateCommand warns but succeeds when the new binary's scan fails, and sti
   });
   assert.equal(code, 0);
   assert.deepEqual(order, ["scan", "restart"]);
-  assert.match(err.toString(), /warning: updated to 0\.1\.4 but `llmtop scan` failed: error: disk full; run `llmtop scan` manually/);
+  assert.match(err.toString(), /warning: updated to 0\.1\.4 but scan reported errors: error: disk full\n/);
+  assert.match(out.toString(), /scanning the archive…/);
   assert.doesNotMatch(out.toString(), /scanned the archive/);
 });
 

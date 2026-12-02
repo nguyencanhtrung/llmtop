@@ -185,11 +185,12 @@ export async function updateCommand({ config, options = {}, out, err = process.s
   }
 
   out.write(`updated llmtop ${current} -> ${latest}\n`);
+  out.write("scanning the archive…\n");
   const scanned = rescan({ env });
   if (scanned.ok) {
-    out.write(`scanned the archive with llmtop ${latest}\n`);
+    out.write("scanned the archive\n");
   } else {
-    err.write(`warning: updated to ${latest} but \`llmtop scan\` failed: ${scanned.stderr.trim() || scanned.error || "unknown error"}; run \`llmtop scan\` manually\n`);
+    err.write(`warning: updated to ${latest} but scan reported errors: ${scanned.stderr.trim() || scanned.error || "unknown error"}\n`);
   }
   if (daemons.length > 0) {
     const restarted = restartDaemon({ port: restartPort, env });
