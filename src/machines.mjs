@@ -174,13 +174,18 @@ export async function checkMachine(machine, { env = process.env } = {}) {
 // Finds llmtop on the server, or installs it with the server's npm, and prints the command that runs it without a
 // PATH. Any suitable Node of nvm counts, not only its default; one that has llmtop comes first. Never sudo: a global
 // npm folder the user cannot write is replaced by ~/.local. No single quote or backslash may appear in it, so that its
-// quoting reads the same in sh and fish.
+// quoting reads the same in sh and fish. Node is stored by its real path, as shims and per-shell links (asdf, fnm) need
+// a session's environment, but not inside a Homebrew Cellar, whose path changes at every upgrade. pnpm and bun set
+// their PATH in rc files that only interactive shells read.
 const SETUP = `say() { echo; echo "llmtop-setup $1"; }
+PATH=$PATH:$HOME/.local/share/pnpm:$HOME/Library/pnpm:$HOME/.bun/bin
 n= seen=no-node
 for c in "$(command -v node)" "$HOME"/.nvm/versions/node/*/bin/node; do
   [ -x "$c" ] || continue
   seen=old-node
   "$c" -e "const [a, b] = process.versions.node.split(/[.]/).map(Number); process.exit(a >= 24 || (a === 22 && b >= 18) ? 0 : 1)" || continue
+  x=$("$c" -p process.execPath)
+  case $x in */Cellar/*) ;; *) c=$x ;; esac
   [ "$n" ] || n=$c
   [ -x "$(dirname "$c")/llmtop" ] && n=$c && break
 done

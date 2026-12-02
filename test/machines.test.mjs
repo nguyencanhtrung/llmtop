@@ -534,7 +534,9 @@ test("machine add authorizes the key, installs a missing llmtop and stores its f
   const exe = (path, text) => { writeFileSync(path, text); chmodSync(path, 0o755); };
   // The login shell alone has node and npm on its PATH, as with a version manager loaded by an rc file.
   mkdirSync(join(home, "tools"));
-  symlinkSync(process.execPath, join(home, "tools", "node"));
+  // A node that names itself as its executable: the real one's folder may hold the real npm and llmtop.
+  const NODE = `#!/bin/sh\n[ "$*" = "-p process.execPath" ] && { echo "$0"; exit 0; }\nexec "${process.execPath}" "$@"\n`;
+  exe(join(home, "tools", "node"), NODE);
   exe(join(home, "loginsh"), '#!/bin/sh\n[ "$1" = -lc ] || exit 9\nprintf "rc noise"\nPATH=$HOME/tools:/usr/bin:/bin exec sh -c "$2"\n');
   writeFileSync(join(home, "env"), "export SHELL=$HOME/loginsh\n");
   // The global folder does not exist here, so the install goes to ~/.local.
@@ -603,7 +605,7 @@ else console.log(readFileSync(v, "utf8"));
 
   // A too old default Node gives way to a suitable one of nvm.
   mkdirSync(join(home, ".nvm/versions/node/v24/bin"), { recursive: true });
-  symlinkSync(process.execPath, join(home, ".nvm/versions/node/v24/bin/node"));
+  exe(join(home, ".nvm/versions/node/v24/bin/node"), NODE);
   rmSync(join(home, "tools", "node"));
   exe(join(home, "tools", "node"), "#!/bin/sh\nexit 1\n");
   const nvm = await add("a7", {}, false);
@@ -612,9 +614,10 @@ else console.log(readFileSync(v, "utf8"));
   assert.match((await add("a8", {}, false)).stderr, /alpha has a Node\.js that is too old/);
 
   // An llmtop that Node cannot run as a file (a shell shim) is reported, not doubled by an install.
-  exe(join(home, "tools", "node"), `#!/bin/sh\nexec "${process.execPath}" "$@"\n`);
+  exe(join(home, "tools", "node"), NODE);
   rmSync(join(home, "tools", "llmtop"));
-  exe(join(home, "tools", "llmtop"), "#!/bin/sh\necho 1.0.0\n");
+  mkdirSync(join(home, ".local/share/pnpm"), { recursive: true });
+  exe(join(home, ".local/share/pnpm", "llmtop"), "#!/bin/sh\necho 1.0.0\n");
   rmSync(join(home, "npm.log"), { force: true });
   assert.match((await add("b1", {}, false)).stderr, /only runs with its login PATH/);
   assert.equal(existsSync(join(home, "npm.log")), false);
@@ -634,7 +637,7 @@ else console.log(readFileSync(v, "utf8"));
   // An update that breaks llmtop there is a failure, and a version with more text after it is read.
   exe(join(home, "wrapped"), "#!/bin/sh\necho '0.1.0 (dev build)'\n");
   assert.equal((await add("d1", { command: "./wrapped" }, false)).code, 0);
-  rmSync(join(home, "tools", "llmtop"));
+  rmSync(join(home, ".local/share/pnpm"), { recursive: true });
   writeFileSync(join(home, "version"), "0.1.0");
   writeFileSync(join(home, "llmtop.mjs"), `import { readFileSync, writeFileSync } from "node:fs";
 const v = process.env.HOME + "/version";
