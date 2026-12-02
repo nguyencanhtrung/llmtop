@@ -23,6 +23,7 @@ function rebuildsOnRead(home, config, before) {
   assert.equal(r.stderr.match(new RegExp(REBUILD.source, "gm"))?.length, 1);
   assert.equal(r.stdout, before);
   assert.equal(schemaOf(config.database), SCHEMA_VERSION);
+  assert.equal(userVersion(config.database), SCHEMA_VERSION);
   assert.doesNotMatch(home.run("usage", ...WINDOW).stderr, REBUILD);
 }
 
@@ -34,10 +35,24 @@ function scanned() {
   return { home, config: loadConfig(home.config) };
 }
 
+// Marks the database as built with schema `value`, in both places a version is kept.
 const setSchema = (path, value) => {
   const db = new DatabaseSync(path);
   db.prepare("UPDATE meta SET value = ? WHERE key = 'schema'").run(String(value));
+  db.exec(`PRAGMA user_version = ${value}`);
   db.close();
+};
+// A database made before user_version was set: its version is only in the meta table.
+const clearUserVersion = (path) => {
+  const db = new DatabaseSync(path);
+  db.exec("PRAGMA user_version = 0");
+  db.close();
+};
+const userVersion = (path) => {
+  const db = new DatabaseSync(path, { readOnly: true });
+  const v = db.prepare("PRAGMA user_version").get().user_version;
+  db.close();
+  return v;
 };
 const schemaOf = (path) => {
   const db = new DatabaseSync(path, { readOnly: true });
@@ -60,9 +75,55 @@ test("a database from a newer llmtop is refused by scan, usage, show, prices and
     assert.notEqual(r.code, 0, args[0]);
     assert.match(r.stderr, new RegExp(`schema ${SCHEMA_VERSION + 1}\\); update llmtop`), args[0]);
   }
-  assert.throws(() => buildUsageRows(config), NEWER);
+  assert.throws(() => buildUsageRows(config), { code: "LLMTOP_DB_NEWER", message: NEWER });
   assert.deepEqual(readFileSync(config.database), bytes);
   assert.equal(statSync(config.database).mtimeMs, mtime);
+  assert.deepEqual(dbFiles(config), CLEAN);
+});
+
+test("a newer database whose schema does not parse here is refused by its user_version, never rebuilt", async () => {
+  const { home, config } = scanned();
+  // A newer llmtop may use SQL this SQLite cannot parse; the version in the file header still reads.
+  const db = new DatabaseSync(config.database);
+  db.enableDefensive?.(false);
+  db.exec(`PRAGMA user_version = ${SCHEMA_VERSION + 1}; PRAGMA writable_schema = ON`);
+  db.prepare("UPDATE sqlite_schema SET sql = 'CREATE TABLE subagents(x) WITH FUTURE SYNTAX' WHERE name = 'subagents'").run();
+  db.exec("PRAGMA writable_schema = OFF");
+  db.close();
+  const probe = new DatabaseSync(config.database, { readOnly: true });
+  assert.throws(() => probe.prepare("SELECT value FROM meta").get(), /malformed database schema/);
+  probe.close();
+  const bytes = readFileSync(config.database);
+  for (const args of [["scan"], ["usage"]]) {
+    const r = home.run(...args);
+    assert.notEqual(r.code, 0, args[0]);
+    assert.match(r.stderr, new RegExp(`schema ${SCHEMA_VERSION + 1}\\); update llmtop`), args[0]);
+    assert.doesNotMatch(r.stderr, REBUILD, args[0]);
+  }
+  assert.throws(() => buildUsageRows(config), { code: "LLMTOP_DB_NEWER" });
+  await assert.rejects(scan(config), { code: "LLMTOP_DB_NEWER", message: NEWER });
+  assert.deepEqual(readFileSync(config.database), bytes);
+  assert.deepEqual(dbFiles(config), CLEAN);
+});
+
+test("a scanned database stores its schema in user_version; a current one made before that gets it on scan", async () => {
+  const { config } = scanned();
+  assert.equal(userVersion(config.database), SCHEMA_VERSION);
+  clearUserVersion(config.database);
+  assert.equal(buildUsageRows(config).sessions.length, 2);
+  await scan(config);
+  assert.equal(userVersion(config.database), SCHEMA_VERSION);
+  assert.equal(buildUsageRows(config).sessions.length, 2);
+  assert.deepEqual(dbFiles(config), CLEAN);
+});
+
+test("an older database made before user_version, with its version only in meta, is rebuilt", () => {
+  const { home, config } = scanned();
+  const before = home.run("usage", ...WINDOW).stdout;
+  setSchema(config.database, SCHEMA_VERSION - 1);
+  clearUserVersion(config.database);
+  assert.throws(() => buildUsageRows(config), { code: "LLMTOP_DB_OLDER", message: PREDATES });
+  rebuildsOnRead(home, config, before);
   assert.deepEqual(dbFiles(config), CLEAN);
 });
 
@@ -88,6 +149,7 @@ test("an older database, or one whose version cannot be read, is rebuilt with th
   const before = home.run("usage", ...WINDOW).stdout;
   assert.equal(buildUsageRows(config).sessions.length, 2);
   setSchema(config.database, SCHEMA_VERSION - 1);
+  assert.throws(() => buildUsageRows(config), { code: "LLMTOP_DB_OLDER", message: PREDATES });
   rebuildsOnRead(home, config, before);
   // No meta table, then a file that is not a database at all.
   const db = new DatabaseSync(config.database);
@@ -95,6 +157,7 @@ test("an older database, or one whose version cannot be read, is rebuilt with th
   db.close();
   rebuildsOnRead(home, config, before);
   writeFileSync(config.database, "not a database");
+  assert.throws(() => buildUsageRows(config), { code: "LLMTOP_DB_OLDER" });
   assert.equal(home.run("scan").code, 0);
   assert.equal(home.run("usage", ...WINDOW).stdout, before);
   assert.equal(buildUsageRows(config).sessions.length, 2);
@@ -115,6 +178,7 @@ test("a rebuild writes a temp database and swaps it in only when the scan finish
   });
   assert.ok(checked);
   assert.equal(schemaOf(config.database), SCHEMA_VERSION);
+  assert.equal(userVersion(config.database), SCHEMA_VERSION);
   assert.deepEqual(dbFiles(config), CLEAN);
   assert.equal(buildUsageRows(config).sessions.length, 2);
 });
@@ -124,7 +188,7 @@ test("a failed rebuild keeps the previous database and cleans up after itself", 
   setSchema(config.database, 0);
   await assert.rejects(scan(config, { onProgress: (p) => { if (p.step === "read") throw new Error("stop"); } }), /stop/);
   assert.equal(schemaOf(config.database), 0);
-  assert.throws(() => buildUsageRows(config), PREDATES);
+  assert.throws(() => buildUsageRows(config), { code: "LLMTOP_DB_OLDER", message: PREDATES });
   assert.deepEqual(dbFiles(config), CLEAN);
 });
 
@@ -153,7 +217,7 @@ test("a killed rebuild keeps the previous database; the next scan gets the lock 
   const child = spawnSync(process.execPath, ["--input-type=module", "-e", script, JSON.stringify(config)]);
   assert.equal(child.signal, "SIGKILL");
   assert.equal(schemaOf(config.database), 0);
-  assert.throws(() => buildUsageRows(config), PREDATES);
+  assert.throws(() => buildUsageRows(config), { code: "LLMTOP_DB_OLDER", message: PREDATES });
   assert.ok(dbFiles(config).includes("usage.db.tmp"));
   await scan(config);
   assert.equal(schemaOf(config.database), SCHEMA_VERSION);
@@ -209,6 +273,7 @@ test("a lock file that is not a database, such as a pid file, does not block a r
 test("a database whose meta page is corrupt reads as predating this version and is rebuilt", async () => {
   const { home, config } = scanned();
   const before = home.run("usage", ...WINDOW).stdout;
+  assert.equal(userVersion(config.database), SCHEMA_VERSION);
   const db = new DatabaseSync(config.database);
   const { rootpage } = db.prepare("SELECT rootpage FROM sqlite_master WHERE name = 'meta'").get();
   const { page_size: size } = db.prepare("PRAGMA page_size").get();

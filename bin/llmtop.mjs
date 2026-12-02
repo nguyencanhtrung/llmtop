@@ -56,13 +56,13 @@ function parsePort(options, config) {
 }
 
 // A read command that meets a database from an older schema rebuilds it from the archive once, then answers.
-// Only the "predates" error from readDb triggers this; a missing or newer database keeps its own error.
+// Only readDb's LLMTOP_DB_OLDER error triggers this; a missing or newer database keeps its own error.
 function rebuildingIfStale(run) {
   return async (args) => {
     try {
       return await run(args);
     } catch (err) {
-      if (!/predates/.test(err?.message ?? "")) throw err;
+      if (err?.code !== "LLMTOP_DB_OLDER") throw err;
       process.stderr.write("llmtop: database schema changed, rebuilding from the archive…\n");
       await scan(args.config);
       return run(args);

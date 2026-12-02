@@ -88,17 +88,32 @@ function upgradeInPlace(db) {
 // How long a connection waits for another one's lock, such as a newer llmtop's checkpoint, before failing.
 const BUSY_MS = 5000;
 
-// The schema a database was built with, or undefined when its version cannot be read: no meta table (SQLITE_ERROR),
-// a corrupt file (SQLITE_CORRUPT), not a database (SQLITE_NOTADB) or a bad value. Any other error, such as SQLITE_BUSY
-// or an I/O error, is thrown: a locked database must not pass for an old one.
+// Errors that mean "no readable version": SQLITE_ERROR (no meta table), SQLITE_CORRUPT, SQLITE_NOTADB.
+const UNREADABLE = [1, 11, 26];
+
+// The schema a database was built with, or undefined when its version cannot be read. PRAGMA user_version comes
+// from the file header, so it reads even when a newer schema does not parse here: a newer one is returned without
+// touching the schema. Otherwise the meta table must read too, so a corrupt database is rebuilt; user_version wins
+// when set, and 0 means a database made before it was set, whose version is only in meta. No meta table, a corrupt
+// file, not a database or a bad value give undefined. Any other error, such as SQLITE_BUSY or an I/O error, is thrown:
+// a locked database must not pass for an old one.
 function schemaOf(db) {
   try {
+    const user = db.prepare("PRAGMA user_version").get().user_version;
+    if (user > SCHEMA_VERSION) return user;
     const v = Number(db.prepare("SELECT value FROM meta WHERE key = 'schema'").get()?.value);
+    if (user !== 0) return user;
     return Number.isInteger(v) ? v : undefined;
   } catch (err) {
-    if ([1, 11, 26].includes(err.errcode & 0xff)) return undefined;
+    if (UNREADABLE.includes(err.errcode & 0xff)) return undefined;
     throw err;
   }
+}
+
+// readDb and openDb errors carry a stable code: LLMTOP_DB_OLDER (older or unreadable: a scan rebuilds it),
+// LLMTOP_DB_NEWER (refused) or LLMTOP_DB_MISSING (no database yet).
+function dbError(code, message) {
+  return Object.assign(new Error(message), { code });
 }
 
 // The schema of the file at path, read without writing to it; null when there is no file.
@@ -113,7 +128,7 @@ function probe(path) {
 }
 
 function refuseNewer(version) {
-  if (version > SCHEMA_VERSION) throw new Error(`the database was built by a newer llmtop (schema ${version}); update llmtop`);
+  if (version > SCHEMA_VERSION) throw dbError("LLMTOP_DB_NEWER", `the database was built by a newer llmtop (schema ${version}); update llmtop`);
 }
 
 function createSchema(db) {
@@ -124,6 +139,7 @@ function createSchema(db) {
     throw err;
   }
   db.prepare("INSERT INTO meta(key, value) VALUES ('schema', ?)").run(String(SCHEMA_VERSION));
+  db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
 }
 
 // One rebuild at a time: SQLite's write lock on `<db>.lock`, held until release and dropped by the OS when its holder
@@ -151,7 +167,7 @@ const removeDb = (path) => {
 
 // Opens a database at the current schema for writing, or returns null when it has changed since it was checked.
 function inPlace(path) {
-  const db = new DatabaseSync(path);
+  const db = new DatabaseSync(path, { timeout: BUSY_MS });
   try {
     const version = schemaOf(db);
     if (version !== SCHEMA_VERSION) {
@@ -161,6 +177,15 @@ function inPlace(path) {
     }
     configureDb(db);
     upgradeInPlace(db);
+    // A current database made before user_version was set gets it here; while another connection holds the write
+    // lock past the busy timeout, a later scan sets it instead.
+    if (db.prepare("PRAGMA user_version").get().user_version === 0) {
+      try {
+        db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
+      } catch (err) {
+        if (![5, 6].includes(err.errcode & 0xff)) throw err;
+      }
+    }
   } catch (err) {
     if (db.isOpen) db.close();
     throw err;
@@ -227,7 +252,7 @@ export function openDb(path) {
 
 // For commands that only read: the database must exist at the current schema.
 export function readDb(path) {
-  if (!existsSync(path)) throw new Error("no database yet: run `llmtop scan` first");
+  if (!existsSync(path)) throw dbError("LLMTOP_DB_MISSING", "no database yet: run `llmtop scan` first");
   const db = new DatabaseSync(path, { readOnly: true, timeout: BUSY_MS });
   let version;
   try {
@@ -239,7 +264,7 @@ export function readDb(path) {
   if (version !== SCHEMA_VERSION) {
     db.close();
     refuseNewer(version);
-    throw new Error("the database predates this version of the tool: run `llmtop scan` to rebuild it");
+    throw dbError("LLMTOP_DB_OLDER", "the database predates this version of the tool: run `llmtop scan` to rebuild it");
   }
   return db;
 }

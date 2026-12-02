@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
-import { SCHEMA_VERSION } from "../src/db.mjs";
+import { readDb, SCHEMA_VERSION } from "../src/db.mjs";
 import { assistant, sid, user, writeTranscript } from "./fixtures/build.mjs";
 import { makeHome } from "./fixtures/home.mjs";
 
@@ -17,6 +17,7 @@ function olderSchemaHome() {
   const markOld = () => {
     const db = new DatabaseSync(join(home.data, "usage.db"));
     db.prepare("UPDATE meta SET value = ? WHERE key = 'schema'").run(String(SCHEMA_VERSION - 1));
+    db.exec(`PRAGMA user_version = ${SCHEMA_VERSION - 1}`);
     db.close();
   };
   markOld();
@@ -61,6 +62,7 @@ test("usage refuses a database from a newer llmtop without rebuilding it", () =>
   const { home, schema } = olderSchemaHome();
   const db = new DatabaseSync(join(home.data, "usage.db"));
   db.prepare("UPDATE meta SET value = ? WHERE key = 'schema'").run(String(SCHEMA_VERSION + 1));
+  db.exec(`PRAGMA user_version = ${SCHEMA_VERSION + 1}`);
   db.close();
   const r = home.run("usage");
   assert.equal(r.code, 1);
@@ -75,4 +77,5 @@ test("a read command without any database still asks for a first scan", () => {
   assert.equal(r.code, 1);
   assert.match(r.stderr, /no database yet/);
   assert.doesNotMatch(r.stderr, REBUILD);
+  assert.throws(() => readDb(join(home.data, "usage.db")), { code: "LLMTOP_DB_MISSING", message: /no database yet/ });
 });

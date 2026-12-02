@@ -204,7 +204,7 @@ test("a scan reports its progress over the transcripts and why it runs", async (
   assert.deepEqual([again[0].reason, again.at(-1).totalBytes], ["update", 0]);
   // A database left by an older schema is emptied and read again from the archive.
   const db = new DatabaseSync(config.database);
-  db.prepare("UPDATE meta SET value = '0' WHERE key = 'schema'").run();
+  db.exec("UPDATE meta SET value = '0' WHERE key = 'schema'; PRAGMA user_version = 0");
   db.close();
   const rebuilt = (await run()).at(-1);
   assert.deepEqual([rebuilt.reason, rebuilt.step, rebuilt.done, rebuilt.total], ["rebuild", "finish", 2, 2]);

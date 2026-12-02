@@ -149,7 +149,7 @@ test("incremental updates across all providers match a full archive rebuild byte
 
   // Force full rebuild from archive and assert byte-for-byte parity.
   const db = new DatabaseSync(dbPath);
-  db.exec("UPDATE meta SET value = '0' WHERE key = 'schema'");
+  db.exec("UPDATE meta SET value = '0' WHERE key = 'schema'; PRAGMA user_version = 0");
   db.close();
   assert.equal(h.run("scan").code, 0);
 
@@ -313,7 +313,7 @@ test("codex incremental scans preserve switched turn_context state, deduplicate 
   assert.equal(rwReqs[0].effort, "low");
 
   const db = new DatabaseSync(dbPath);
-  db.exec("UPDATE meta SET value = '0' WHERE key = 'schema'");
+  db.exec("UPDATE meta SET value = '0' WHERE key = 'schema'; PRAGMA user_version = 0");
   db.close();
   assert.equal(h.run("scan").code, 0);
 
