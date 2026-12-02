@@ -1,11 +1,15 @@
 // Other machines of the user (the config's `machines`), read over ssh. Only an explicit scan syncs them: each remote
 // llmtop scans its own transcripts, then rsync mirrors its archive into <data>/remotes/<name>/archive, which the local
-// scan ingests. Nothing here runs on a timer, and nothing is installed or changed on the server beyond its own scan.
-import { spawn } from "node:child_process";
+// scan ingests. Nothing here runs on a timer, and a sync changes nothing on the server beyond its own scan. Only
+// `machine add`, run by the user, sets a machine up: it can authorize the user's ssh key and install or update llmtop there.
+import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { normalizeMachines } from "./config.mjs";
+import { normalizeMachines, ROOT } from "./config.mjs";
 import { localTime, table } from "./format.mjs";
+import { compareSemver, fetchLatestVersion, registryUrl } from "./update.mjs";
+
+const VERSION = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).version;
 
 // BatchMode never prompts: a missing key or unknown host key fails at once. ConnectTimeout bounds an unreachable host,
 // the keep-alive a connection that died; a remote scan that answers nothing is stopped by CHILD_TIMEOUT.
@@ -143,17 +147,119 @@ export function machineReport(results, timeZone) {
 }
 
 // One ssh connection that asks the remote llmtop for its version, to tell a registration that will not sync and why.
+// `reason` names the failures `machine add` can fix: "host-key", "key" or "command".
 export async function checkMachine(machine, { env = process.env } = {}) {
   const r = await run("ssh", [...SSH_OPTIONS, machine.host, remoteCommand(machine, "--version")], env, CHILD_TIMEOUT);
-  const version = r.code === 0 ? r.stdout.trim().split("\n").at(-1) : "";
-  if (/^\d+\.\d+\.\d+/.test(version)) return { ok: true, version };
+  const version = r.code === 0 ? r.stdout.trim().split("\n").at(-1).match(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?/)?.[0] : null;
+  if (version) return { ok: true, version };
+  let reason = null;
   let hint = `\`${machine.command} --version\` did not answer on ${machine.host}: register the machine with --command /full/path/to/llmtop`;
   if (r.missing) hint = "install an OpenSSH client (ssh) on this machine";
-  else if (r.code === 255 && /host key verification failed/i.test(r.stderr)) hint = `the host key is not known yet: run \`ssh ${machine.host}\` once and accept it`;
-  else if (r.code === 255 && /permission denied/i.test(r.stderr)) hint = `no key was accepted without a prompt: load yours into the agent (\`ssh-add\`) or authorize it on the server (\`ssh-copy-id ${machine.host}\`)`;
+  else if (r.code === 255 && /host key verification failed/i.test(r.stderr)) {
+    reason = "host-key";
+    hint = `the host key is not known yet, or changed: run \`ssh ${machine.host}\` to see which and accept a new one`;
+  }
+  else if (r.code === 255 && /permission denied/i.test(r.stderr)) {
+    reason = "key";
+    hint = `no key was accepted without a prompt: load yours into the agent (\`ssh-add\`) or authorize it on the server (\`ssh-copy-id ${machine.host}\`); \`ssh-keygen\` makes one`;
+  }
   else if (r.code === 255) hint = `ssh could not reach ${machine.host}: check the name, the network and ~/.ssh/config`;
-  else if (r.code === 127 || /not found|no such file/i.test(r.stderr)) hint = `llmtop is not on the PATH of a non-interactive ssh session: register the machine with --command /full/path/to/llmtop (with a Node version manager, --command "/full/path/to/node /full/path/to/llmtop")`;
-  return { ok: false, error: failure("ssh", r), hint };
+  else if (r.code === 127 || /not found|no such file/i.test(r.stderr)) {
+    reason = "command";
+    hint = `llmtop is not on the PATH of a non-interactive ssh session: register the machine with --command /full/path/to/llmtop (with a Node version manager, --command "/full/path/to/node /full/path/to/llmtop")`;
+  }
+  return { ok: false, error: failure("ssh", r), hint, reason };
+}
+
+// Finds llmtop on the server, or installs it with the server's npm, and prints the command that runs it without a
+// PATH. Any suitable Node of nvm counts, not only its default; one that has llmtop comes first. Never sudo: a global
+// npm folder the user cannot write is replaced by ~/.local. No single quote or backslash may appear in it, so that its
+// quoting reads the same in sh and fish. Node is stored by its real path, as shims and per-shell links (asdf, fnm) need
+// a session's environment, but not inside a Homebrew Cellar, whose path changes at every upgrade. pnpm and bun set
+// their PATH in rc files that only interactive shells read.
+const SETUP = `say() { echo; echo "llmtop-setup $1"; }
+PATH=$PATH:$HOME/.local/share/pnpm:$HOME/Library/pnpm:$HOME/.bun/bin
+n= seen=no-node
+for c in "$(command -v node)" "$HOME"/.nvm/versions/node/*/bin/node; do
+  [ -x "$c" ] || continue
+  seen=old-node
+  "$c" -e "const [a, b] = process.versions.node.split(/[.]/).map(Number); process.exit(a >= 24 || (a === 22 && b >= 18) ? 0 : 1)" || continue
+  x=$("$c" -p process.execPath)
+  case $x in */Cellar/*) ;; *) c=$x ;; esac
+  [ "$n" ] || n=$c
+  [ -x "$(dirname "$c")/llmtop" ] && n=$c && break
+done
+[ "$n" ] || { say $seen; exit 0; }
+PATH=$(dirname "$n"):$PATH; export PATH
+found=$(command -v llmtop) && found=$("$n" -p "fs.realpathSync(process.argv[1])" "$found") && "$n" "$found" --version >/dev/null 2>&1 && { say "found $n $found"; exit 0; }
+llmtop --version >/dev/null 2>&1 && { say other; exit 0; }
+p=$(npm prefix -g) || { say no-npm; exit 0; }
+[ -w "$p/lib/node_modules" ] || { [ -w "$p" ] && [ ! -e "$p/lib/node_modules" ]; } || p=$HOME/.local
+npm install -g --prefix "$p" llmtop@latest >&2 || exit 1
+say "installed $n $p/lib/node_modules/llmtop/bin/llmtop.mjs"`;
+
+// Runs SETUP in the user's login shell on the server, not an interactive one: its rc files may start anything.
+// What the server answers becomes a command line of ssh, so only plain absolute paths are taken: never an option.
+const PLAIN_PATH = /^\/[A-Za-z0-9_/.:@%+,-]+$/;
+async function setupMachine(machine, { env }) {
+  const command = `exec $SHELL -lc ${quote(`exec sh -c ${quote(SETUP)}`)}`;
+  const r = await run("ssh", [...SSH_OPTIONS, machine.host, command], env, CHILD_TIMEOUT);
+  const [, state, rest] = r.stdout.match(/^llmtop-setup (found|installed|other|no-node|old-node|no-npm)(?: (.*))?$/m) ?? [];
+  if (r.code !== 0 || !state) return { error: failure("ssh", r) };
+  if (state === "no-node" || state === "old-node") return { error: `${machine.host} has ${state === "no-node" ? "no Node.js" : "a Node.js that is too old"}; install Node.js 22.18+ or 24+ there` };
+  if (state === "no-npm") return { error: `npm does not run on ${machine.host}; install it or llmtop there` };
+  if (state === "other") return { error: `${machine.host} has an llmtop that only runs with its login PATH` };
+  const paths = (rest ?? "").split(" ");
+  if (paths.length !== 2 || !paths.every((p) => PLAIN_PATH.test(p))) return { error: `llmtop on ${machine.host} is in a path a machine's command cannot hold` };
+  return { state, command: paths.join(" ") };
+}
+
+// `machine add`'s check, with what it can fix fixed on the way. The prompts (host key, password) are ssh's own, on the
+// terminal; llmtop never sees the password. A configured --command is the user's choice: nothing is installed then.
+async function prepareMachine(machine, { env, out, interactive, install }) {
+  let check = await checkMachine(machine, { env });
+  const attended = (cmd, args) => spawnSync(cmd, args, { env, stdio: "inherit" });
+  if (check.reason === "host-key" && interactive) {
+    attended("ssh", ["-o", "PreferredAuthentications=publickey", machine.host, "true"]);
+    check = await checkMachine(machine, { env });
+  }
+  if (check.reason === "key" && interactive) {
+    out.write(`authorizing your ssh key on ${machine.host}, so that scans need no password…\n`);
+    attended("ssh-copy-id", [machine.host]);
+    check = await checkMachine(machine, { env });
+  }
+  if (check.reason !== "command" || !install) return check;
+  out.write(`looking for llmtop on ${machine.host}, installing it if missing…\n`);
+  const setup = await setupMachine(machine, { env });
+  if (setup.error) return { ...check, error: `llmtop could not be set up: ${setup.error}`, hint: "fix that, run `llmtop machine remove` and add the machine again; or register it with --command /full/path/to/llmtop" };
+  out.write(`${setup.state} llmtop on ${machine.host}\n`);
+  check = await checkMachine({ ...machine, command: setup.command }, { env });
+  return { ...check, command: setup.command };
+}
+
+// Compares a working machine and this one with the latest release. An older machine is updated by its own `llmtop
+// update` (which knows its package manager and restarts its server), unless --command makes it the user's to manage;
+// this machine is only reminded. Answers with the machine's check, made again after an update.
+async function matchVersions(machine, check, { env, out, err, update }) {
+  const latest = await fetchLatestVersion({ registry: registryUrl(env) }).then((v) => (compareSemver(v, v), v)).catch((e) => {
+    err.write(`note: could not look up the latest llmtop (${e.message})\n`);
+    return null;
+  });
+  if (latest && compareSemver(check.version, latest) < 0 && update) {
+    out.write(`updating llmtop ${check.version} on ${machine.host} to ${latest}…\n`);
+    // The same session as a scan's, so the copy that scans is the one updated; for the full path SETUP stored, with
+    // that copy's npm folder (also ~/.local) and Node.
+    const [, node, prefix] = machine.command.match(/^(\S+) (\S+)\/lib\/node_modules\/llmtop\/bin\/llmtop\.mjs$/) ?? [];
+    const line = `env LLMTOP_NO_SYNC=1 ${prefix ? `"PATH=${dirname(node)}:$PATH" ${quote(`npm_config_prefix=${prefix}`)} ` : ""}${remoteCommand(machine, "update")}`;
+    const r = await run("ssh", [...SSH_OPTIONS, machine.host, line], env, CHILD_TIMEOUT);
+    if (r.code !== 0) err.write(`warning: llmtop update on ${machine.host}: ${failure("ssh", r)}\n`);
+    check = await checkMachine(machine, { env });
+    if (!check.ok) return check;
+  }
+  const newest = latest ?? (compareSemver(check.version, VERSION) > 0 ? check.version : VERSION);
+  if (compareSemver(check.version, newest) < 0) err.write(`note: ${machine.host} has llmtop ${check.version}, older than ${newest}; run \`llmtop update\` there\n`);
+  if (compareSemver(VERSION, newest) < 0) err.write(`note: this machine has llmtop ${VERSION}, older than ${newest}; run \`llmtop update\` here\n`);
+  return check;
 }
 
 // Rewrites the config file with `change` applied to its JSON: every other key is kept, a missing file or folder is
@@ -177,7 +283,7 @@ const MACHINE_USAGE = `usage: llmtop machine add <name> <host> [--command <cmd>]
        llmtop machine list [--json]
        llmtop machine remove <name>`;
 
-export async function machineCommand({ config, positional, options = {}, out, err = process.stderr, env = process.env }) {
+export async function machineCommand({ config, positional, options = {}, out, err = process.stderr, env = process.env, interactive = Boolean(process.stdin.isTTY && process.stderr.isTTY) }) {
   const [action, name, host] = positional;
   if (action === "list" && positional.length === 1) {
     const rows = machineStatus(config);
@@ -196,7 +302,11 @@ export async function machineCommand({ config, positional, options = {}, out, er
     if (Object.hasOwn(config.machines ?? {}, name) || existsSync(join(config.remotes, name))) throw new Error(`machine ${name} already exists; run \`llmtop machine remove ${name}\` first`);
     editConfig(config, (raw) => { raw.machines = { ...raw.machines, [name]: entry }; });
     out.write(`registered machine ${name} (${host}) in ${config.configPath}\n`);
-    const check = await checkMachine(machine, { env });
+    let check = await prepareMachine(machine, { env, out, interactive, install: options.command === undefined });
+    const { command = machine.command } = check;
+    // Only while it is still registered: `machine remove` may have run during a long install.
+    if (check.command) editConfig(config, (raw) => { if (raw.machines?.[name]) raw.machines[name] = { ...entry, command }; });
+    if (check.ok) check = await matchVersions({ ...machine, command }, check, { env, out, err, update: options.command === undefined });
     if (check.ok) {
       out.write(`${host} answers with llmtop ${check.version}; \`llmtop scan\` now reads it too\n`);
       return 0;

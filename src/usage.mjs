@@ -396,5 +396,5 @@ export function subagentRows(rows, F) {
     const m = a.m < 0 ? "unknown" : rows.models[a.m];
     r.models[m] = (r.models[m] ?? 0) + 1;
   }
-  return [...out.values()].sort((a, b) => b.count - a.count);
+  return [...out.values()].sort((a, b) => b.count - a.count || a.key.localeCompare(b.key));
 }

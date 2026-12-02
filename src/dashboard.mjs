@@ -9,7 +9,7 @@ export function dashboardData(db, config, now = new Date()) {
   const rows = loadRows(db, config, now);
   const typeCount = new Map();
   for (const a of rows.subagents) typeCount.set(a.type, (typeCount.get(a.type) ?? 0) + 1);
-  const types = [...typeCount.keys()].sort((a, b) => typeCount.get(b) - typeCount.get(a));
+  const types = [...typeCount.keys()].sort((a, b) => typeCount.get(b) - typeCount.get(a) || a.localeCompare(b));
   // Effort as an index: the five levels first, so a level keeps its color, then any other value seen; none is "unknown".
   const runs = effortRuns(db);
   const seen = new Set([...rows.facts.map((f) => f.e || "unknown"), ...[...runs.values()].flat().map((r) => r.level)]);

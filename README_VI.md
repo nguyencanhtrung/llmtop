@@ -130,7 +130,7 @@ Khi phiên bản mới đổi schema cơ sở dữ liệu, `usage`, `prices` và
 llmtop có thể tính chung mức sử dụng trên các máy khác của bạn, ví dụ một máy phát triển từ xa, với máy này. llmtop đọc các máy đó qua ssh và chỉ khi bạn yêu cầu quét.
 
 ```bash
-llmtop machine add devbox me@devbox.example   # Đăng ký máy và kiểm tra kết nối
+llmtop machine add devbox me@devbox.example   # Đăng ký và thiết lập máy
 llmtop scan                                   # Đồng bộ mọi máy đã đăng ký rồi quét
 llmtop machine list                           # Lần đồng bộ cuối và lỗi cuối của từng máy
 llmtop usage --machine devbox                 # Chỉ một máy; `local` là máy này
@@ -138,9 +138,9 @@ llmtop usage --by machine                     # Tổng theo từng máy
 llmtop machine remove devbox                  # Bỏ máy và xóa bản sao của nó
 ```
 
-- **Thiết lập.** Cài llmtop trên máy kia trước; `machine add` không cài gì ở đó. Lệnh ghi máy vào cấu hình rồi mở một kết nối ssh để hỏi `llmtop --version`. Nếu bước kiểm tra lỗi, lệnh in lý do kèm gợi ý, còn máy vẫn được đăng ký. Tên máy gồm chữ thường, chữ số, `.`, `_` và `-`; `local` dành riêng cho máy này.
+- **Thiết lập.** `machine add` ghi máy vào cấu hình rồi kiểm tra bằng `llmtop --version` qua ssh. Trong terminal, lệnh để ssh hỏi bạn chấp nhận host key mới; nếu chưa có khóa nào dùng được, lệnh chạy `ssh-copy-id`, hỏi mật khẩu một lần và cấp quyền cho khóa công khai của bạn ở đó. llmtop không bao giờ thấy mật khẩu. Dù có terminal hay không, lệnh tìm llmtop trong login shell và các thư mục nvm của máy kia; nếu chưa có thì cài `llmtop@latest` bằng npm của máy đó (vào `~/.local` khi không ghi được thư mục global; không bao giờ dùng sudo) và lưu đường dẫn đầy đủ vào `command`. Node.js phải có sẵn ở đó. llmtop cũ ở đó được chính lệnh `llmtop update` của nó đưa lên bản mới nhất (tra trên npmjs); nếu máy này cũ hơn, lệnh nhắc bạn chạy `llmtop update` tại đây. Với `--command`, không có gì được cài hay cập nhật ở đó. Nếu kiểm tra vẫn lỗi, lệnh in lý do kèm gợi ý, còn máy vẫn được đăng ký. Tên máy gồm chữ thường, chữ số, `.`, `_` và `-`; `local` dành riêng cho máy này.
 - **Quét.** `llmtop scan` và nút **Làm mới** của dashboard làm ba việc với từng máy: chạy `llmtop scan` ở đó qua ssh, sao chép kho lưu trữ của nó về đây bằng `rsync`, rồi tính bản sao trong lần quét cục bộ. Sau lần đồng bộ đầu, `rsync` chỉ truyền phần thay đổi. Mở dashboard chỉ quét máy này, và không có gì chạy theo lịch. `LLMTOP_NO_SYNC=1` giữ lần quét trong máy này.
-- **Yêu cầu.** Đăng nhập ssh không cần hỏi: khóa không có passphrase hoặc đã nạp vào `ssh-agent`, và host key đã có trong `known_hosts`. `rsync` trên cả hai máy. `llmtop` nằm trong `PATH` của phiên ssh không tương tác trên máy kia; nếu không, dùng `--command`. Host là bí danh ssh hoặc `user@host`; nếu cần cổng hay địa chỉ IPv6, khai báo bí danh trong `~/.ssh/config`.
+- **Yêu cầu.** Một khóa ssh không có passphrase hoặc đã nạp vào `ssh-agent` (tạo bằng `ssh-keygen`). `rsync` trên cả hai máy. Node.js 22.18+ hoặc 24+ và npm trên máy kia. Host là bí danh ssh hoặc `user@host`; nếu cần cổng hay địa chỉ IPv6, khai báo bí danh trong `~/.ssh/config`.
 - **Lưu trữ.** Kho lưu trữ của mỗi máy được sao chép nguyên trạng vào `remotes/<name>/archive/` trong thư mục dữ liệu (mặc định `~/.config/llmtop/data/`), cạnh tệp `status.json` ghi lần đồng bộ cuối. Bản sao chỉ lớn thêm: tệp đã xóa trên máy kia vẫn còn ở đây. `machine remove` xóa bản sao, và lần quét kế tiếp dựng lại cơ sở dữ liệu không có máy đó.
 - **Quyền riêng tư.** Bản sao chứa transcript gốc của máy kia: prompt, kết quả công cụ và đường dẫn tệp. Chỉ đăng ký máy của chính bạn.
 - **Khi có lỗi.** Máy ngoại tuyến hoặc gặp lỗi được báo trên một dòng riêng, kèm thời điểm của dữ liệu đang hiển thị. Bản sao trước đó được giữ và vẫn được tính, các máy khác đồng bộ như thường. Nếu chỉ lần quét trên máy kia lỗi, kho lưu trữ của nó vẫn được sao chép theo trạng thái sau lần quét gần nhất của nó. Một tệp hỏng trong bản sao được báo là lỗi của máy đó: phần còn lại của máy đó chờ lần đồng bộ sau, mọi thứ khác vẫn được quét. Liên kết (symlink) trong kho lưu trữ của máy kia không được sao chép.
