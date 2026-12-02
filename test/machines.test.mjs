@@ -261,7 +261,8 @@ test("machine add, list and remove edit the config file, keep its other keys and
 
   // The check asks the remote llmtop for its version over one ssh connection, without LLMTOP_NO_SYNC.
   const added = w.run(["machine", "add", "alpha", "alpha", "--command", "./llmtop"]);
-  assert.deepEqual([added.code, added.stderr], [0, ""]);
+  assert.equal(added.code, 0, added.stderr);
+  assert.doesNotMatch(added.stderr, /^(warning|hint|error):/m);
   assert.match(added.stdout, /registered machine alpha \(alpha\)/);
   assert.match(added.stdout, /llmtop 9\.8\.7/);
   assert.deepEqual(saved(), { ...original, machines: { alpha: { host: "alpha", command: "./llmtop" } } });

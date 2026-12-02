@@ -171,13 +171,17 @@ export async function* archiveLines(path, from = 1, maxLine = 0) {
   const size = statSync(path).size;
   let n = 0;
   let open = 0;
+  let ended = true;
   for (let start = 0; start < size; ) {
+    let got = 0;
     const input = createReadStream(path, { start });
     const unzip = createZstdDecompress();
     const lines = maxLine ? new Transform({
       transform(chunk, _encoding, done) {
         const cut = chunk.lastIndexOf(10);
         open = cut < 0 ? open + chunk.length : chunk.length - cut - 1;
+        ended = chunk[chunk.length - 1] === 10;
+        got += chunk.length;
         done(open > maxLine ? new Error(`archive ${path} has a line over ${maxLine} bytes`) : null, chunk);
       },
     }) : null;
@@ -198,6 +202,9 @@ export async function* archiveLines(path, from = 1, maxLine = 0) {
       lines?.destroy();
     }
     if (!unzip.bytesWritten) throw new Error(`archive ${path} has bytes that are not a zstd frame at ${start}`);
+    // Every frame of a mirror holds whole lines: one that gives nothing, or stops inside a line, was cut short. Not every
+    // Node reports that itself.
+    if (lines && (!got || !ended)) throw new Error(`archive ${path} ends in the middle of a frame`);
     start += unzip.bytesWritten;
   }
 }
