@@ -38,6 +38,7 @@ Run `make test` and `make check` after every change; `make build` when the dashb
 
 - Nothing leaves the machine: the server binds `127.0.0.1`, and no code makes background network requests (`llmtop update` contacts npmjs only when explicitly run).
 - The archive is append-only and keeps line numbers stable; never rewrite or delete archived lines.
+- A change to the archive layout must keep reading older archives and bump `ARCHIVE_VERSION` in `src/archive.mjs` (stored in `archive/VERSION`); scan refuses an archive newer than the code.
 - Provider-specific parsing stays in `src/providers/<name>.mjs`; a new provider is a new module plus its entry in `index.mjs` and the config docs.
 - Tests and examples use synthetic data only. Never read `~/.claude`, never commit `data/`, real transcripts, project names or absolute home paths.
 - `usage` and the dashboard must report the same totals for the same window and filters; a change to one changes both.
