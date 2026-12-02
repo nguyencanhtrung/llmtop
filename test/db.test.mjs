@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
@@ -180,5 +180,22 @@ test("a lock file that is not a database, such as a pid file, does not block a r
   writeFileSync(`${config.database}.lock`, "1");
   await scan(config);
   assert.equal(schemaOf(config.database), SCHEMA_VERSION);
+  assert.deepEqual(dbFiles(config), CLEAN);
+});
+
+test("a database whose meta page is corrupt reads as predating this version and is rebuilt", async () => {
+  const { home, config } = scanned();
+  const before = home.run("usage", ...WINDOW).stdout;
+  const db = new DatabaseSync(config.database);
+  const { rootpage } = db.prepare("SELECT rootpage FROM sqlite_master WHERE name = 'meta'").get();
+  const { page_size: size } = db.prepare("PRAGMA page_size").get();
+  db.close();
+  const fd = openSync(config.database, "r+");
+  writeSync(fd, Buffer.alloc(size, 0xab), 0, size, (rootpage - 1) * size);
+  closeSync(fd);
+  assert.match(home.run("usage", ...WINDOW).stderr, PREDATES);
+  assert.equal(home.run("scan").code, 0);
+  assert.equal(schemaOf(config.database), SCHEMA_VERSION);
+  assert.equal(home.run("usage", ...WINDOW).stdout, before);
   assert.deepEqual(dbFiles(config), CLEAN);
 });

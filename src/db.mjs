@@ -88,14 +88,15 @@ function upgradeInPlace(db) {
 // How long a connection waits for another one's lock, such as a newer llmtop's checkpoint, before failing.
 const BUSY_MS = 5000;
 
-// The schema a database was built with, or undefined when the file is not a database or holds no valid version.
-// Any other error, such as SQLITE_BUSY, is thrown: a locked database must not pass for an old one.
+// The schema a database was built with, or undefined when its version cannot be read: no meta table (SQLITE_ERROR),
+// a corrupt file (SQLITE_CORRUPT), not a database (SQLITE_NOTADB) or a bad value. Any other error, such as SQLITE_BUSY
+// or an I/O error, is thrown: a locked database must not pass for an old one.
 function schemaOf(db) {
   try {
     const v = Number(db.prepare("SELECT value FROM meta WHERE key = 'schema'").get()?.value);
     return Number.isInteger(v) ? v : undefined;
   } catch (err) {
-    if (err.errcode === 26 || (err.errcode === 1 && /no such table: meta/.test(err.message))) return undefined;
+    if ([1, 11, 26].includes(err.errcode & 0xff)) return undefined;
     throw err;
   }
 }
@@ -148,10 +149,22 @@ const removeDb = (path) => {
   for (const f of [path, `${path}-wal`, `${path}-shm`]) rmSync(f, { force: true });
 };
 
+// Opens a database at the current schema for writing, or returns null when it has changed since it was checked.
 function inPlace(path) {
   const db = new DatabaseSync(path);
-  configureDb(db);
-  upgradeInPlace(db);
+  try {
+    const version = schemaOf(db);
+    if (version !== SCHEMA_VERSION) {
+      db.close();
+      refuseNewer(version);
+      return null;
+    }
+    configureDb(db);
+    upgradeInPlace(db);
+  } catch (err) {
+    if (db.isOpen) db.close();
+    throw err;
+  }
   return { db, finish: () => db.close(), abort: () => db.close() };
 }
 
@@ -165,7 +178,8 @@ export function openDb(path) {
     refuseNewer(version);
     return version === SCHEMA_VERSION;
   };
-  if (check()) return inPlace(path);
+  const current = check() && inPlace(path);
+  if (current) return current;
   const release = takeLock(`${path}.lock`);
   const tmp = `${path}.tmp`;
   let db;
@@ -180,9 +194,10 @@ export function openDb(path) {
   };
   try {
     // Another process may have finished a rebuild while this one checked.
-    if (check()) {
+    const current = check() && inPlace(path);
+    if (current) {
       release();
-      return inPlace(path);
+      return current;
     }
     removeDb(tmp);
     db = new DatabaseSync(tmp);
