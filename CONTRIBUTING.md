@@ -86,7 +86,7 @@ Review the changes since the previous release to make sure both lists are comple
 
 - **Nothing leaves the machine.** The server listens on `127.0.0.1`; the page and the CLI make no background network requests (`llmtop update` contacts npmjs only when explicitly run).
 - **The archive is append-only.** A transcript line keeps its line number forever, so `session:line` references stay valid. Never rewrite or delete archived lines.
-- **The database is disposable.** It is rebuilt from the archive whenever `SCHEMA_VERSION` in `src/db.mjs` changes; bump it with every schema change.
+- **The database is disposable.** It is rebuilt from the archive, into a temp file swapped in when the scan ends, whenever it is older than `SCHEMA_VERSION` in `src/db.mjs`; a newer one is refused. Bump it with every schema change.
 - **One provider, one module.** Everything that knows a tool's transcript format lives in `src/providers/<name>.mjs` and is listed in `src/providers/index.mjs`. Generic code never parses a provider's records.
 - **Tests use synthetic data only**, in temp folders, built with `test/fixtures/`. Never read `~/.claude` or commit real transcripts, project names or paths.
 - **Docs describe the present.** When behavior changes, update README.md and README_VI.md together, without "previously" or "no longer" notes.
