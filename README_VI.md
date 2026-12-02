@@ -122,6 +122,8 @@ llmtop --help
 
 CLI và dashboard cho cùng tổng số khi dùng chung khoảng ngày và bộ lọc.
 
+Khi phiên bản mới đổi schema cơ sở dữ liệu, `usage`, `prices` và `show` dựng lại cơ sở dữ liệu từ kho lưu trữ trước rồi báo trên stderr.
+
 ## Cập nhật và gỡ cài đặt
 
 ```bash
@@ -131,7 +133,7 @@ llmtop uninstall --dry-run
 llmtop uninstall
 ```
 
-Lệnh cập nhật chỉ liên hệ npm khi được gọi. Khi gỡ cài đặt, dùng `--purge` nếu muốn xóa cả cấu hình, kho lưu trữ và cơ sở dữ liệu. Transcript gốc được giữ nguyên.
+Lệnh cập nhật chỉ liên hệ npm khi được gọi. Sau khi nâng cấp, phiên bản mới chạy `llmtop scan` để cơ sở dữ liệu khớp với nó. Khi gỡ cài đặt, dùng `--purge` nếu muốn xóa cả cấu hình, kho lưu trữ và cơ sở dữ liệu. Transcript gốc được giữ nguyên.
 
 ## Cấu hình
 
