@@ -55,16 +55,31 @@ function parsePort(options, config) {
   return port;
 }
 
+// A read command that meets a database from an older schema rebuilds it from the archive once, then answers.
+// Only the "predates" error from readDb triggers this; a missing or newer database keeps its own error.
+function rebuildingIfStale(run) {
+  return async (args) => {
+    try {
+      return await run(args);
+    } catch (err) {
+      if (!/predates/.test(err?.message ?? "")) throw err;
+      process.stderr.write("llmtop: database schema changed, rebuilding from the archive…\n");
+      await scan(args.config);
+      return run(args);
+    }
+  };
+}
+
 const COMMANDS = {
   async scan({ config, out }) {
     const t = await scan(config);
     reportScan(t, out);
     return t.prices.errors.length ? 1 : 0;
   },
-  async show({ config, positional, out }) {
+  show: rebuildingIfStale(async ({ config, positional, out }) => {
     out.write(`${await show(config, positional[0])}\n`);
-  },
-  usage: usageCommand,
+  }),
+  usage: rebuildingIfStale(usageCommand),
   async serve({ config, options, out }) {
     const port = parsePort(options, config);
     if (options.daemon) {
@@ -99,7 +114,7 @@ const COMMANDS = {
     const port = parsePort(options, config);
     return startCommand({ config, options: { ...options, port }, out });
   },
-  prices: pricesCommand,
+  prices: rebuildingIfStale(pricesCommand),
   stop: stopCommand,
   update: updateCommand,
   uninstall: uninstallCommand,
