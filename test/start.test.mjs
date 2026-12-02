@@ -6,6 +6,7 @@ import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
+  readProcEnv,
   canUseSystemdUser,
   isPidAlive,
   serverLogPath,
@@ -205,4 +206,22 @@ test("startBackgroundServer uses systemd-run --user when available and falls bac
   assert.equal(spawned.opts.detached, true);
   assert.equal(spawned.opts.env.LLMTOP_DAEMON, "1");
   assert.deepEqual(spawned.args.slice(-3), ["serve", "--port", "4400"]);
+});
+
+test("readProcEnv on macOS parses ps -E output and treats a hidden environment as unknown", () => {
+  const ps = (stdout, status = 0) => () => ({ status, stdout });
+  const out = "/usr/local/bin/node /x/bin/llmtop.mjs serve --port=4310 PATH=/usr/bin LLMTOP_DATA=/tmp/d XDG_CONFIG_HOME=/tmp/x\n";
+  assert.deepEqual(readProcEnv(1, undefined, { platform: "darwin", spawn: ps(out) }), { PATH: "/usr/bin", LLMTOP_DATA: "/tmp/d", XDG_CONFIG_HOME: "/tmp/x" });
+  assert.equal(readProcEnv(1, undefined, { platform: "darwin", spawn: ps("/usr/local/bin/node llmtop.mjs serve\n") }), null);
+  assert.equal(readProcEnv(1, undefined, { platform: "darwin", spawn: ps("", 1) }), null);
+});
+
+test("readProcEnv reads a live child's environment on this OS", { skip: !["linux", "darwin"].includes(process.platform) }, async () => {
+  const child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 5000)"], { env: { ...process.env, LLMTOP_DATA: "/tmp/llmtop-env-probe" }, stdio: "ignore" });
+  try {
+    await new Promise((r) => setTimeout(r, 200));
+    assert.equal(readProcEnv(child.pid)?.LLMTOP_DATA, "/tmp/llmtop-env-probe");
+  } finally {
+    child.kill();
+  }
 });

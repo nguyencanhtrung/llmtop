@@ -94,7 +94,8 @@ function parsePortFromCommand(command) {
   return match ? Number(match[1]) : null;
 }
 
-function readProcEnv(pid, readFile = readFileSync) {
+export function readProcEnv(pid, readFile = readFileSync, { platform = process.platform, spawn = spawnSync } = {}) {
+  if (platform === "darwin") return readPsEnv(pid, spawn);
   try {
     const raw = readFile(`/proc/${pid}/environ`, "utf8");
     const env = {};
@@ -108,7 +109,23 @@ function readProcEnv(pid, readFile = readFileSync) {
   }
 }
 
-// ponytail: no /proc on macOS, so any llmtop serve counts as ours there; read env via `ps -E` if instances must be told apart.
+// macOS has no /proc: `ps -E` appends the environment to the command line as NAME=value words.
+// ponytail: a value with spaces is cut at the first space; fine for the paths compared here in practice.
+function readPsEnv(pid, spawn) {
+  try {
+    const res = spawn("ps", ["-E", "-ww", "-o", "command=", "-p", String(pid)], { encoding: "utf8", stdio: "pipe" });
+    if (res.status !== 0 || !res.stdout) return null;
+    const env = {};
+    for (const word of res.stdout.trim().split(/\s+/)) {
+      const m = word.match(/^([A-Z_][A-Z0-9_]*)=(.*)$/);
+      if (m) env[m[1]] = m[2];
+    }
+    return env.PATH === undefined ? null : env; // no PATH: ps hid the environment, so it is unknown
+  } catch {
+    return null;
+  }
+}
+
 function belongsToConfig(pid, config, env, readFile) {
   const procEnv = readProcEnv(pid, readFile);
   if (!procEnv) return true;
