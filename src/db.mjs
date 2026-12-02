@@ -92,15 +92,17 @@ const BUSY_MS = 5000;
 const UNREADABLE = [1, 11, 26];
 
 // The schema a database was built with, or undefined when its version cannot be read. PRAGMA user_version comes
-// from the file header, so it reads even when a newer schema does not parse here; 0 means a database made before it
-// was set, whose version is in the meta table. No meta table, a corrupt file, not a database or a bad value give
-// undefined. Any other error, such as SQLITE_BUSY or an I/O error, is thrown: a locked database must not pass for an
-// old one.
+// from the file header, so it reads even when a newer schema does not parse here: a newer one is returned without
+// touching the schema. Otherwise the meta table must read too, so a corrupt database is rebuilt; user_version wins
+// when set, and 0 means a database made before it was set, whose version is only in meta. No meta table, a corrupt
+// file, not a database or a bad value give undefined. Any other error, such as SQLITE_BUSY or an I/O error, is thrown:
+// a locked database must not pass for an old one.
 function schemaOf(db) {
   try {
     const user = db.prepare("PRAGMA user_version").get().user_version;
-    if (user !== 0) return user;
+    if (user > SCHEMA_VERSION) return user;
     const v = Number(db.prepare("SELECT value FROM meta WHERE key = 'schema'").get()?.value);
+    if (user !== 0) return user;
     return Number.isInteger(v) ? v : undefined;
   } catch (err) {
     if (UNREADABLE.includes(err.errcode & 0xff)) return undefined;
@@ -165,7 +167,7 @@ const removeDb = (path) => {
 
 // Opens a database at the current schema for writing, or returns null when it has changed since it was checked.
 function inPlace(path) {
-  const db = new DatabaseSync(path);
+  const db = new DatabaseSync(path, { timeout: BUSY_MS });
   try {
     const version = schemaOf(db);
     if (version !== SCHEMA_VERSION) {
@@ -175,8 +177,15 @@ function inPlace(path) {
     }
     configureDb(db);
     upgradeInPlace(db);
-    // A current database made before user_version was set gets it here.
-    if (db.prepare("PRAGMA user_version").get().user_version === 0) db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
+    // A current database made before user_version was set gets it here; while another connection holds the write
+    // lock past the busy timeout, a later scan sets it instead.
+    if (db.prepare("PRAGMA user_version").get().user_version === 0) {
+      try {
+        db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
+      } catch (err) {
+        if (![5, 6].includes(err.errcode & 0xff)) throw err;
+      }
+    }
   } catch (err) {
     if (db.isOpen) db.close();
     throw err;

@@ -151,9 +151,9 @@ test("an older database, or one whose version cannot be read, is rebuilt with th
   setSchema(config.database, SCHEMA_VERSION - 1);
   assert.throws(() => buildUsageRows(config), { code: "LLMTOP_DB_OLDER", message: PREDATES });
   rebuildsOnRead(home, config, before);
-  // No meta table and no user_version, then a file that is not a database at all.
+  // No meta table, then a file that is not a database at all.
   const db = new DatabaseSync(config.database);
-  db.exec("DROP TABLE meta; PRAGMA user_version = 0");
+  db.exec("DROP TABLE meta");
   db.close();
   rebuildsOnRead(home, config, before);
   writeFileSync(config.database, "not a database");
@@ -270,10 +270,10 @@ test("a lock file that is not a database, such as a pid file, does not block a r
   assert.deepEqual(dbFiles(config), CLEAN);
 });
 
-test("a database without user_version whose meta page is corrupt reads as predating this version and is rebuilt", async () => {
+test("a database whose meta page is corrupt reads as predating this version and is rebuilt", async () => {
   const { home, config } = scanned();
   const before = home.run("usage", ...WINDOW).stdout;
-  clearUserVersion(config.database);
+  assert.equal(userVersion(config.database), SCHEMA_VERSION);
   const db = new DatabaseSync(config.database);
   const { rootpage } = db.prepare("SELECT rootpage FROM sqlite_master WHERE name = 'meta'").get();
   const { page_size: size } = db.prepare("PRAGMA page_size").get();
