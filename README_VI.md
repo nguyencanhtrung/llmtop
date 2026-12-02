@@ -147,6 +147,16 @@ llmtop machine remove devbox                  # Bỏ máy và xóa bản sao c�
 - **Cách tính.** Một request có trên hai máy chỉ được tính một lần. Các dự án trùng tên trên nhiều máy hiển thị thành một dự án; tên là tên được xác định trên máy đã chạy phiên.
 - **Phiên bản.** Các máy có thể chạy phiên bản llmtop khác nhau; chỉ định dạng kho lưu trữ là quan trọng. Bản sao ghi bằng định dạng kho mới hơn mức llmtop này đọc được sẽ bị bỏ qua khi quét và được báo là lỗi của máy đó; phần còn lại vẫn được quét.
 - **Dashboard.** Khi có máy đã đăng ký, dashboard lọc theo máy và hiển thị trạng thái đồng bộ cuối của từng máy.
+### Hạn chế đã biết
+
+- **Trùng tên dự án.** Các repository khác nhau có cùng tên hiển thị thành một dự án ([#45](https://github.com/nguyencanhtrung/llmtop/issues/45)).
+- **Quét đồng thời.** Hai lần quét cùng lúc trên một máy có thể lưu trùng một dòng, ví dụ khi hai client cùng đồng bộ máy đó. Request vẫn chỉ được tính một lần, nhưng tham chiếu `session:line` có thể bị lệch ([#46](https://github.com/nguyencanhtrung/llmtop/issues/46)).
+- **Bản sao hỏng.** Một tệp hỏng, hoặc một dòng trên 64 MiB, giữ lại các tệp phía sau của máy đó cho đến lần đồng bộ tốt kế tiếp.
+- **Mã thoát.** `llmtop scan` thoát với mã 0 khi chỉ có máy khác lỗi; xem dòng lỗi của máy hoặc `llmtop machine list`.
+- **Giới hạn thời gian.** Mỗi lệnh ssh hoặc rsync dừng sau 30 phút. rsync bị dừng có thể để lại tiến trình ssh của nó, và tiến trình nền do login profile trên server khởi động có thể khiến `machine add` chờ lâu đến mức đó.
+- **Node trên server.** Node.js không được cài giúp. Node chỉ được nạp bởi shell tương tác (fnm, asdf hoặc mise trong `.bashrc`) có thể không được tìm thấy; hãy dùng `--command`. Gỡ phiên bản Node có đường dẫn đã lưu làm đồng bộ lỗi cho đến khi thêm lại máy.
+- **Cập nhật trên server.** Chỉ `machine add` cài hoặc cập nhật llmtop ở đó, lần quét thì không. Nếu npm ở đó dùng prefix khác với llmtop đã đăng ký, lệnh có thể cài thêm bản thứ hai; hãy tự chạy `llmtop update` ở đó hoặc dùng `--command`.
+- **Windows.** Chưa hỗ trợ ([#42](https://github.com/nguyencanhtrung/llmtop/issues/42)).
 
 `machine add` lưu máy dưới khóa `machines` trong cấu hình. `--command` và `--archive` đặt hai khóa tùy chọn:
 
