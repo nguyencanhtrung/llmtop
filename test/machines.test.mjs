@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
-import { request } from "node:http";
+import { createServer, request } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { zstdDecompressSync } from "node:zlib";
 import { loadConfig } from "../src/config.mjs";
-import { machineStatus, syncMachines } from "../src/machines.mjs";
+import { machineCommand, machineStatus, syncMachines } from "../src/machines.mjs";
 import { serve } from "../src/serve.mjs";
 import { assistant, sid, user, writeTranscript } from "./fixtures/build.mjs";
 import { makeHome } from "./fixtures/home.mjs";
@@ -32,6 +32,7 @@ const FAKE_SSH = `#!/bin/sh
 while [ $# -gt 0 ]; do case "$1" in -o) shift 2 ;; -*) shift ;; *) break ;; esac; done
 host=$1; shift
 if [ -e "$FAKE_SSH/down/$host" ]; then echo "ssh: connect to host $host port 22: Connection refused" >&2; exit 255; fi
+if [ -e "$FAKE_SSH/locked-$host" ]; then echo "$host: Permission denied (publickey,password)." >&2; exit 255; fi
 if [ -e "$FAKE_SSH/hung/$host" ]; then exec sleep 60; fi
 cd "$FAKE_SSH/home/$host" || exit 255
 exec env -i HOME="$PWD" PATH="${REMOTE_PATH}" /bin/sh -c 'if [ -f env ]; then . ./env; fi
@@ -71,7 +72,7 @@ function world(hosts, extra = {}) {
   const lines = (path) => (existsSync(path) ? readFileSync(path, "utf8").split("\n").filter(Boolean) : []);
   return {
     dir, file,
-    env: { ...process.env, PATH: `${join(dir, "bin")}:${process.env.PATH}`, FAKE_SSH: dir, LLMTOP_CONFIG: file, LLMTOP_NO_SYNC: "" },
+    env: { ...process.env, PATH: `${join(dir, "bin")}:${process.env.PATH}`, FAKE_SSH: dir, LLMTOP_CONFIG: file, LLMTOP_NO_SYNC: "", LLMTOP_REGISTRY: "http://127.0.0.1:1" },
     config: () => loadConfig(file),
     home: (host) => join(dir, "home", host),
     remote: (host, ...path) => join(dir, "home", host, ARCHIVE, ...path),
@@ -82,7 +83,7 @@ function world(hosts, extra = {}) {
     calls: (host) => lines(join(dir, "home", host, "calls.log")),
     ssh: () => (existsSync(join(dir, "log")) ? readFileSync(join(dir, "log"), "utf8").split("---\n").filter(Boolean).map((c) => c.split("\n").slice(0, -1)) : []),
     run: (args, env = {}) => {
-      const r = spawnSync(process.execPath, [BIN, ...args], { encoding: "utf8", env: { ...process.env, PATH: `${join(dir, "bin")}:${process.env.PATH}`, FAKE_SSH: dir, LLMTOP_CONFIG: file, LLMTOP_NO_SYNC: "", ...env } });
+      const r = spawnSync(process.execPath, [BIN, ...args], { encoding: "utf8", env: { ...process.env, PATH: `${join(dir, "bin")}:${process.env.PATH}`, FAKE_SSH: dir, LLMTOP_CONFIG: file, LLMTOP_NO_SYNC: "", LLMTOP_REGISTRY: "http://127.0.0.1:1", ...env } });
       return { code: r.status, stdout: r.stdout, stderr: r.stderr };
     },
   };
@@ -522,4 +523,98 @@ test("while a slow machine syncs, the rows are still served, the progress says s
     assert.deepEqual(scans.slice(1).map((s) => s.map((m) => [m.name, m.ok])), [[["alpha", true]], [["alpha", true]]]);
     assert.equal(await get("/api/scan/progress"), null);
   });
+});
+
+test("machine add authorizes the key, installs a missing llmtop and stores its full path; --command installs nothing", async () => {
+  const w = world(["alpha"], { machines: {} });
+  const home = w.home("alpha");
+  const exe = (path, text) => { writeFileSync(path, text); chmodSync(path, 0o755); };
+  // The login shell alone has node and npm on its PATH, as with a version manager loaded by an rc file.
+  mkdirSync(join(home, "tools"));
+  // A node that names itself as its executable: the real one's folder may hold the real npm and llmtop.
+  const NODE = `#!/bin/sh\n[ "$*" = "-p process.execPath" ] && { echo "$0"; exit 0; }\nexec "${process.execPath}" "$@"\n`;
+  exe(join(home, "tools", "node"), NODE);
+  exe(join(home, "loginsh"), '#!/bin/sh\n[ "$1" = -lic ] || exit 9\necho "rc noise"\nPATH=$HOME/tools:/usr/bin:/bin exec sh -c "$2"\n');
+  writeFileSync(join(home, "env"), "export SHELL=$HOME/loginsh\n");
+  // The global folder does not exist here, so the install goes to ~/.local.
+  exe(join(home, "tools", "npm"), `#!/bin/sh
+echo "$*" >> "$HOME/npm.log"
+if [ "$1" = prefix ]; then echo /nonexistent; exit 0; fi
+mkdir -p "$4/lib/node_modules/llmtop/bin"
+cat "$HOME/llmtop.mjs" > "$4/lib/node_modules/llmtop/bin/llmtop.mjs"
+chmod +x "$4/lib/node_modules/llmtop/bin/llmtop.mjs"
+`);
+  // `update` moves it to 9.9.9, and records the npm prefix it was given.
+  writeFileSync(join(home, "version"), "9.9.9");
+  writeFileSync(join(home, "llmtop.mjs"), `import { readFileSync, writeFileSync } from "node:fs";
+const v = process.env.HOME + "/version";
+if (process.argv[2] === "update") { writeFileSync(v, "9.9.9"); writeFileSync(process.env.HOME + "/updated", process.env.npm_config_prefix ?? ""); }
+else console.log(readFileSync(v, "utf8"));
+`);
+  const registry = createServer((_, res) => res.end('{"version":"9.9.9"}'));
+  await new Promise((done) => registry.listen(0, "127.0.0.1", done));
+  registry.unref();
+  w.env.LLMTOP_REGISTRY = `http://127.0.0.1:${registry.address().port}`;
+  writeFileSync(join(w.dir, "locked-alpha"), "");
+  exe(join(w.dir, "bin", "ssh-copy-id"), '#!/bin/sh\necho "$@" > "$FAKE_SSH/copied"\nrm "$FAKE_SSH/locked-$1"\n');
+  const add = async (name, options, interactive) => {
+    let stdout = "", stderr = "";
+    const code = await machineCommand({ config: w.config(), positional: ["add", name, "alpha"], options, env: w.env, interactive, out: { write: (s) => { stdout += s; } }, err: { write: (s) => { stderr += s; } } });
+    return { code, stdout, stderr };
+  };
+  // Without a terminal nothing is authorized or installed.
+  const unattended = await add("a1", {}, false);
+  assert.equal(unattended.code, 1);
+  assert.match(unattended.stderr, /ssh-copy-id alpha/);
+  assert.equal(existsSync(join(w.dir, "copied")), false);
+
+  const given = await add("a2", { command: "./absent" }, true);
+  assert.equal(given.code, 1);
+  assert.equal(readFileSync(join(w.dir, "copied"), "utf8"), "alpha\n");
+  assert.equal(existsSync(join(home, "npm.log")), false);
+
+  const added = await add("a3", {}, false);
+  assert.equal(added.code, 0, added.stderr);
+  assert.match(added.stdout, /installed llmtop on alpha\nalpha answers with llmtop 9\.9\.9/);
+  assert.match(readFileSync(join(home, "npm.log"), "utf8"), /^prefix -g\ninstall -g --prefix \S+\/\.local llmtop@latest\n$/);
+  assert.equal(w.config().machines.a3.command, `${home}/tools/node ${home}/.local/lib/node_modules/llmtop/bin/llmtop.mjs`);
+
+  assert.match(added.stderr, /note: this machine has llmtop \S+, older than 9\.9\.9; run `llmtop update` here/);
+  assert.equal(existsSync(join(home, "updated")), false);
+
+  // Already installed, only off the non-interactive PATH: found, not installed again.
+  symlinkSync(join(home, ".local/lib/node_modules/llmtop/bin/llmtop.mjs"), join(home, "tools", "llmtop"));
+  rmSync(join(home, "npm.log"));
+  writeFileSync(join(home, "version"), "0.1.0");
+  const again = await add("a4", {}, false);
+  assert.match(again.stdout, /found llmtop on alpha/);
+  assert.match(again.stdout, /updating llmtop 0\.1\.0 on alpha to 9\.9\.9…\nalpha answers with llmtop 9\.9\.9/);
+  assert.equal(readFileSync(join(home, "updated"), "utf8"), join(home, ".local"));
+  assert.equal(existsSync(join(home, "npm.log")), false);
+
+  // An old llmtop under --command is the user's to update: only a note.
+  writeFileSync(join(home, "version"), "0.1.0");
+  const old = await add("a6", { command: w.config().machines.a4.command }, false);
+  assert.equal(old.code, 0);
+  assert.match(old.stderr, /note: alpha has llmtop 0\.1\.0, older than 9\.9\.9; run `llmtop update` there/);
+  assert.equal(readFileSync(join(home, "version"), "utf8"), "0.1.0");
+
+  // A too old default Node gives way to a suitable one of nvm.
+  mkdirSync(join(home, ".nvm/versions/node/v24/bin"), { recursive: true });
+  exe(join(home, ".nvm/versions/node/v24/bin/node"), NODE);
+  rmSync(join(home, "tools", "node"));
+  exe(join(home, "tools", "node"), "#!/bin/sh\nexit 1\n");
+  const nvm = await add("a7", {}, false);
+  assert.equal(nvm.code, 0, nvm.stderr);
+  rmSync(join(home, ".nvm"), { recursive: true });
+  assert.match((await add("a8", {}, false)).stderr, /alpha has a Node\.js that is too old/);
+
+  // No Node on the server: registered, with the reason.
+  rmSync(join(home, "tools"), { recursive: true });
+  writeFileSync(join(home, "loginsh"), '#!/bin/sh\nPATH=/nonexistent exec /bin/sh -c "PATH=/nonexistent; $(printf %s "$2" | /usr/bin/sed "s/^exec sh/exec \\/bin\\/sh/")"\n');
+  const bare = await add("a5", {}, false);
+  assert.equal(bare.code, 1);
+  registry.close();
+  assert.match(bare.stderr, /alpha has no Node\.js; install Node\.js/);
+  rmSync(w.dir, { recursive: true });
 });

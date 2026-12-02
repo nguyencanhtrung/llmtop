@@ -19,7 +19,8 @@ const USAGE = `usage: llmtop <command> [options]
 
   scan                                  sync the registered machines, archive new transcript lines and ingest them
   machine add <name> <host> [--command <cmd>] [--archive <path>]
-                                        register another machine of yours, read over ssh by scan
+                                        register another machine of yours, read over ssh by scan;
+                                        without --command, installs or updates llmtop there
   machine list [--json]                 the registered machines with their last sync
   machine remove <name>                 forget a machine and delete its copied archive
   show <session>:<line>                 print one archived record
