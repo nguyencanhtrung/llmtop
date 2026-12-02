@@ -53,6 +53,10 @@ try {
   run(process.execPath, [published, "scan"], { env: a });
   const old = JSON.parse(run(process.execPath, [published, "usage", ...WINDOW], { env: a }));
   if (!old.total.q) throw new Error(`llmtop ${version} read no requests from the demo data`);
+  // Baseline from the checkout, so a deliberate change in how requests are counted does not fail this check.
+  const before = config("before");
+  checkout(before, "scan");
+  const q0 = JSON.parse(checkout(before, "usage", ...WINDOW)).total.q;
   appendRecord(join(tmp, "src", "projects"));
   checkout(a, "scan");
   const upgraded = usage(a);
@@ -61,7 +65,7 @@ try {
   checkout(b, "scan");
   const fresh = usage(b);
 
-  if (fresh.day.total.q !== old.total.q + 1) throw new Error(`fresh build has ${fresh.day.total.q} requests, expected ${old.total.q} + 1`);
+  if (fresh.day.total.q !== q0 + 1) throw new Error(`fresh build has ${fresh.day.total.q} requests, expected ${q0} + 1`);
   if (!isDeepStrictEqual(upgraded, fresh)) {
     for (const by of GROUPS) if (!isDeepStrictEqual(upgraded[by], fresh[by])) {
       console.error(`--by ${by} differs\nupgraded: ${JSON.stringify(upgraded[by])}\nfresh:    ${JSON.stringify(fresh[by])}`);
