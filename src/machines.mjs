@@ -9,7 +9,7 @@ import { normalizeMachines, ROOT } from "./config.mjs";
 import { localTime, table } from "./format.mjs";
 import { compareSemver, fetchLatestVersion, registryUrl } from "./update.mjs";
 
-const VERSION = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).version;
+export const VERSION = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).version;
 
 // BatchMode never prompts: a missing key or unknown host key fails at once. ConnectTimeout bounds an unreachable host,
 // the keep-alive a connection that died; a remote scan that answers nothing is stopped by CHILD_TIMEOUT.

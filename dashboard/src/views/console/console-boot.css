@@ -102,7 +102,7 @@
 .console-boot-error-row,
 .console-boot-error-row > :nth-child(3) { color: var(--bad); }
 
-.console-boot-help { margin: var(--space-3) 0; color: var(--ink-2); }
+.console-boot-help { margin: var(--space-3) 0; color: var(--ink-2); overflow-wrap: anywhere; }
 .console-boot-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-3); color: var(--muted); }
 
 .console-boot-retry {

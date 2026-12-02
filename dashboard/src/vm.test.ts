@@ -138,6 +138,10 @@ test("special states widen the current window and keep scan paths out of labels"
     last: today, from: today, to: emptyDay, days: 2,
   });
   assert.deepEqual(errorInfo("500 could not read /synthetic/transcripts/example.jsonl"), { status: "500", file: "example.jsonl" });
+  assert.deepEqual(errorInfo("403 the llmtop API answers only on localhost; add the host to allowedHosts"), { status: "403", file: undefined, reason: "the llmtop API answers only on localhost; add the host to allowedHosts" });
+  assert.deepEqual(errorInfo("500 403 not a reason"), { status: "500", file: undefined });
+  assert.equal(bootVM(null, false, "403 add the host to allowedHosts").detail, "add the host to allowedHosts");
+  assert.equal(bootVM(null, false, "500 add the host").detail, undefined);
   assert.equal(scanShare({ reason: "first", step: "read", done: 1, total: 4, bytes: 300, totalBytes: 400 }), .75);
 });
 

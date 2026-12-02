@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -183,6 +183,64 @@ test("serve returns 400 for malformed URLs without crashing", async () => {
     const ok = await fetch(`${url}/`);
     assert.equal(ok.status, 200);
     assert.match(await ok.text(), /<title>app<\/title>/);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+});
+
+test("allowedHosts lets a proxy's host and Origin through; look-alikes, foreign origins and cross-site posts stay refused", async () => {
+  const home = makeHome();
+  const server = await serve({ ...loadConfig(home.config), allowedHosts: ["llmtop.example.com"] }, { port: 0, dist: fakeDist() });
+  const port = server.address().port;
+  const send = (method, path, headers) => new Promise((resolve, reject) => {
+    const req = httpRequest({ host: "127.0.0.1", port, method, path, headers }, (res) => {
+      let body = "";
+      res.setEncoding("utf8").on("data", (chunk) => { body += chunk; }).on("end", () => resolve({ status: res.statusCode, headers: res.headers, body: JSON.parse(body) }));
+    });
+    req.on("error", reject).end();
+  });
+  const page = { "x-llmtop": "1" };
+  try {
+    for (const host of ["llmtop.example.com", "LLMTOP.example.com:443"]) {
+      const get = await send("GET", "/api/scan/progress", { host });
+      assert.equal(get.status, 200, host);
+      assert.equal(get.headers["x-llmtop-version"], JSON.parse(readFileSync(new URL("../package.json", import.meta.url))).version);
+      const post = await send("POST", "/api/scan", { ...page, host, origin: `https://${host}`, "sec-fetch-site": "same-origin" });
+      assert.equal(post.status, 200, host);
+    }
+    for (const host of ["example.com", "evil-llmtop.example.com", "llmtop.example.com.evil.net", "xllmtop.example.com"]) {
+      const r = await send("GET", "/api/scan/progress", { host });
+      assert.equal(r.status, 403, host);
+      assert.match(r.body.error, /allowedHosts/);
+      assert.ok(!r.body.error.includes(host), "the reason does not echo the Host");
+    }
+    // A proxy that rewrites Host to localhost: the Origin of the page is its allowed host.
+    const rewritten = { ...page, host: `localhost:${port}`, "sec-fetch-site": "same-origin" };
+    assert.equal((await send("POST", "/api/scan", { ...rewritten, origin: "https://llmtop.example.com" })).status, 200);
+    assert.equal((await send("POST", "/api/scan", { ...rewritten, origin: "https://evil.example" })).status, 403);
+    assert.equal((await send("POST", "/api/scan", { ...rewritten, origin: "https://llmtop.example.com.evil.net" })).status, 403);
+    assert.equal((await send("POST", "/api/scan", { ...rewritten, origin: "https://llmtop.example.com", "sec-fetch-site": "cross-site" })).status, 403);
+    assert.equal((await send("POST", "/api/scan", { host: "llmtop.example.com", origin: "https://llmtop.example.com", "sec-fetch-site": "same-origin" })).status, 403, "no x-llmtop header");
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+});
+
+test("without allowedHosts only localhost is answered, and every API answer names the version", async () => {
+  const home = makeHome();
+  const server = await serve(loadConfig(home.config), { port: 0, dist: fakeDist() });
+  const port = server.address().port;
+  try {
+    const own = await fetch(`http://127.0.0.1:${port}/api/scan/progress`);
+    assert.equal(own.status, 200);
+    assert.match(own.headers.get("x-llmtop-version"), /^\d+\.\d+\.\d+/);
+    const other = await new Promise((resolve, reject) => {
+      httpRequest({ host: "127.0.0.1", port, path: "/api/scan/progress", headers: { host: "llmtop.example.com" } }, (res) => { res.resume(); resolve(res); }).on("error", reject).end();
+    });
+    assert.equal(other.statusCode, 403);
+    assert.ok(other.headers["x-llmtop-version"]);
   } finally {
     server.closeAllConnections();
     server.close();

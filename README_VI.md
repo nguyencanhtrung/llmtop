@@ -192,10 +192,23 @@ Cấu hình tùy chọn nằm trong `~/.config/llmtop/config.json`. Bạn có th
 | Tài liệu | Nội dung |
 | --- | --- |
 | [Cấu hình mẫu](llmtop.config.example.json) | Các tùy chọn đọc dữ liệu và chạy dashboard |
+| [Reverse proxy](#reverse-proxy) | Khóa `allowedHosts` |
 | [Nhiều máy](#nhiều-máy) | Khóa `machines` |
 | [Bảng giá](prices.md) | Giá token theo model và thời điểm |
 | [Hướng dẫn đóng góp](CONTRIBUTING.md) | Quy trình phát triển và kiểm tra |
 | [Bộ nhận diện](docs/brand/README.md) | Logo và tài nguyên thiết kế |
+
+### Reverse proxy
+
+Server lắng nghe ở `127.0.0.1` và từ chối request `/api/*` có `Host` không phải `localhost`, `127.0.0.1` hoặc `[::1]`, cũng như POST có `Origin` khác `Host`. Cơ chế này chống DNS rebinding và POST từ trang khác. Để mở dashboard qua reverse proxy hoặc tunnel, liệt kê các tên host mà proxy phục vụ trong `allowedHosts`:
+
+```json
+{ "allowedHosts": ["llmtop.example.com"] }
+```
+
+Mỗi mục là một tên host chính xác, không có scheme, cổng, đường dẫn hay ký tự đại diện; mặc định là rỗng. Host được liệt kê vượt qua kiểm tra `Host`, và POST có `Origin` là host được liệt kê vượt qua kiểm tra khi proxy ghi đè `Host`. Header `x-llmtop` và kiểm tra same-site vẫn áp dụng.
+
+llmtop không có đăng nhập, nên proxy phải xác thực mọi request trước khi tới llmtop. Khởi động lại llmtop sau khi đổi cấu hình.
 
 ## Phát triển
 

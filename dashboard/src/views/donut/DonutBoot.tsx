@@ -10,7 +10,7 @@ const activeStep = { loading: 0, sync: 0, find: 0, read: 1, finish: 2, error: -1
 export function DonutBoot({ brand, vm, retry, t, f, title }: {
   brand: ReactNode; vm: BootVM; retry: () => void; t: (key: Key) => string; f: Fmt; title: string;
 }) {
-  const { phase, reason, share, done, total, mb, mbTotal, status } = vm;
+  const { phase, reason, share, done, total, mb, mbTotal, status, detail } = vm;
   const failed = phase === "error";
   const finding = phase === "loading" || phase === "find";
   const step = activeStep[phase];
@@ -58,6 +58,7 @@ export function DonutBoot({ brand, vm, retry, t, f, title }: {
             ? <p className="donut-boot-bytes">{f.int(mb)} MB / {f.int(mbTotal)} MB</p> : null}
           {phase === "find" && reason === "first" ? <p className="donut-boot-hint">{t("bootHint")}</p> : null}
           {failed ? <>
+            {detail ? <p className="donut-boot-help">{detail}</p> : null}
             <p className="donut-boot-help">{t("loadFailHelp")}</p>
             <button type="button" className="donut-boot-retry" onClick={retry} aria-keyshortcuts="R">{t("retry")}</button>
           </> : null}

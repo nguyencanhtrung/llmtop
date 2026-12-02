@@ -21,6 +21,7 @@ export function scanShare(progress: ScanProgress | null) {
 export function bootVM(progress: ScanProgress | null, busy: boolean, error?: string) {
   const phase: ScanProgress["step"] | "loading" | "error" = error ? "error" : busy ? progress?.step ?? "find" : "loading";
   // During a sync the counts are machines, not transcripts: the views show none.
+  const { status, reason: detail } = errorInfo(error ?? "");
   const scan = phase === "find" || phase === "read" || phase === "finish" ? progress : null;
   return {
     phase,
@@ -30,7 +31,8 @@ export function bootVM(progress: ScanProgress | null, busy: boolean, error?: str
     total: scan?.total ?? null,
     mb: scan ? Math.round(scan.bytes / 1e6) : null,
     mbTotal: scan ? Math.round(scan.totalBytes / 1e6) : null,
-    status: error ? errorInfo(error).status : undefined,
+    status,
+    ...(detail && { detail }),
   };
 }
 
@@ -58,8 +60,10 @@ export function searchScope(M: Model, F: Fact[], filter: Filter, S: Pick<UrlStat
 }
 
 // Keep an error's status and transcript basename. Server messages can contain absolute paths or transcript content.
+// Only a 403 keeps its text: it is the server's fixed reason for refusing the request (see src/api.mjs).
 export function errorInfo(message: string) {
   const status = /^(?:HTTP\s+)?([45]\d\d)\b/i.exec(message)?.[1];
   const file = /([\p{L}\p{N}_.-]+\.(?:jsonl|json|zst|db))\b/iu.exec(message)?.[1];
-  return { status, file };
+  const reason = status === "403" ? message.replace(/^(?:HTTP\s+)?403\s*/i, "") : "";
+  return { status, file, ...(reason && { reason }) };
 }

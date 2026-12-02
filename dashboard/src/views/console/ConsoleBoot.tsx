@@ -15,7 +15,7 @@ export function ConsoleBoot({ brand, vm, retry, t, f, title }: {
   f: Fmt;
   title: string;
 }) {
-  const { phase, reason, share, done, total, mb, mbTotal, status } = vm;
+  const { phase, reason, share, done, total, mb, mbTotal, status, detail } = vm;
   const failed = phase === "error";
   const finding = phase === "loading" || phase === "find";
   const activeStep = phase === "finish" ? 2 : phase === "read" ? 1 : 0;
@@ -39,6 +39,7 @@ export function ConsoleBoot({ brand, vm, retry, t, f, title }: {
               <strong aria-hidden="true">[✗]</strong><span>{t("bootLoadData")}</span>
               {status && <span>HTTP {status}</span>}
             </div>
+            {detail ? <p className="console-boot-help">{detail}</p> : null}
             <p className="console-boot-help">{t("loadFailHelp")}</p>
             <div className="console-boot-actions">
               <button type="button" className="console-boot-retry" onClick={retry} aria-keyshortcuts="R">{t("retry")}</button>

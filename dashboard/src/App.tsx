@@ -78,6 +78,7 @@ export function App({ extra }: { extra?: Extra }) {
   const [payload, setPayload] = useState<Payload | null>(null);
   const [loadError, setLoadError] = useState("");
   const [scan, setScan] = useState<ScanState>({ busy: false });
+  const [updated, setUpdated] = useState(false); // the server's version changed since this page loaded (see getJson)
   const [limit, setLimit] = useState(25);
   const L = T[lang];
   const t = useCallback((k: Key) => L[k] as string, [L]);
@@ -99,6 +100,12 @@ export function App({ extra }: { extra?: Extra }) {
     addEventListener("popstate", back);
     return () => removeEventListener("popstate", back);
   }, [extraIds]);
+
+  useEffect(() => {
+    const changed = () => setUpdated(true);
+    addEventListener("llmtop:version", changed);
+    return () => removeEventListener("llmtop:version", changed);
+  }, []);
 
   // Scans, then reloads the rows in place; the view and filters stay as they are.
   // Only a refresh the user asks for (machines) also syncs the registered machines over ssh; the scan on open does not.
@@ -327,6 +334,10 @@ export function App({ extra }: { extra?: Extra }) {
           {ev?.filters === false ? null : renderer === "classic"
             ? <div className="classic-mobile-filters"><ConsoleFilters onPalette={showPalette} /></div>
             : <ConsoleFilters variant={renderer} onPalette={showPalette} />}
+          {updated ? <div role="status" className="special-scan-error">
+            <strong>{t("updated")}</strong>
+            <button type="button" className="shell-button" onClick={() => location.reload()}>{t("reload")}</button>
+          </div> : null}
           <MachineStatus />
           {scan.error ? <ScanError error={scan.error} retry={refresh} busy={scan.busy} /> : null}
           {ev ? ev.render() : !payload?.transcripts ? <NoProviders refresh={refresh} busy={scan.busy} /> :
