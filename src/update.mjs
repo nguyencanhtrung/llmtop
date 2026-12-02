@@ -81,8 +81,8 @@ export async function fetchLatestVersion({
   return data.version.trim();
 }
 
-export function restartInstalledDaemon({ port, env = process.env, platform = process.platform, spawn = spawnSync } = {}) {
-  const args = ["start", ...(port ? ["--port", String(port)] : [])];
+// Run the installed `llmtop` (the new version after an upgrade); fall back to this checkout's entry when it is not on PATH.
+function runInstalled(args, { env = process.env, platform = process.platform, spawn = spawnSync } = {}) {
   let res = spawn("llmtop", args, { encoding: "utf8", stdio: "pipe", env, shell: platform === "win32" });
   if (res.error?.code === "ENOENT") {
     res = spawn(process.execPath, [join(ROOT, "bin", "llmtop.mjs"), ...args], { encoding: "utf8", stdio: "pipe", env });
@@ -93,6 +93,15 @@ export function restartInstalledDaemon({ port, env = process.env, platform = pro
     stderr: res.stderr ?? "",
     error: res.error?.message ?? "",
   };
+}
+
+export function restartInstalledDaemon({ port, ...opts } = {}) {
+  return runInstalled(["start", ...(port ? ["--port", String(port)] : [])], opts);
+}
+
+// After an upgrade the new binary scans, so the database matches its schema before anything reads it.
+export function rescanInstalled(opts = {}) {
+  return runInstalled(["scan"], opts);
 }
 
 export async function updateCommand({ config, options = {}, out, err = process.stderr, deps = {} }) {
@@ -138,6 +147,7 @@ export async function updateCommand({ config, options = {}, out, err = process.s
   const findServers = deps.findRunningServers ?? findRunningServers;
   const stopServers = deps.stopRunningServers ?? stopRunningServers;
   const restartDaemon = deps.restartDaemon ?? restartInstalledDaemon;
+  const rescan = deps.rescan ?? rescanInstalled;
 
   const before = findServers(config);
   const daemons = before.servers.filter((s) => s.daemon);
@@ -175,6 +185,12 @@ export async function updateCommand({ config, options = {}, out, err = process.s
   }
 
   out.write(`updated llmtop ${current} -> ${latest}\n`);
+  const scanned = rescan({ env });
+  if (scanned.ok) {
+    out.write(`scanned the archive with llmtop ${latest}\n`);
+  } else {
+    err.write(`warning: updated to ${latest} but \`llmtop scan\` failed: ${scanned.stderr.trim() || scanned.error || "unknown error"}; run \`llmtop scan\` manually\n`);
+  }
   if (daemons.length > 0) {
     const restarted = restartDaemon({ port: restartPort, env });
     if (restarted.ok) {
