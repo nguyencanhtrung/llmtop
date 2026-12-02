@@ -71,6 +71,15 @@ Without `make`, use `npm test`, `npm run check` and `npm run build`.
 
 A merge commit is the default; squash only when the branch history is not worth keeping. After merge, delete the branch, update `main` and start the next change on a new branch.
 
+## Releasing llmtop
+
+Every version must have GitHub release notes before the release tag is pushed for npm publishing. Prepare a draft GitHub Release for the version and include both sections:
+
+- **Bug fixes** lists each fix and what now works.
+- **New features** lists each addition and what users can do with it.
+
+Review the changes since the previous release to make sure both lists are complete. Write `None` in a section with no entries. Publish the GitHub Release with those notes when releasing the version.
+
 ## Rules for the code
 
 - **Nothing leaves the machine.** The server listens on `127.0.0.1`; the page and the CLI make no background network requests (`llmtop update` contacts npmjs only when explicitly run).
