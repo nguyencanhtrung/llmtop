@@ -147,6 +147,16 @@ llmtop machine remove devbox                  # Forget the machine and delete it
 - **Counting.** A request found on two machines is counted once. Projects with the same name on different machines are shown as one project; the name is the one resolved on the machine that ran the session.
 - **Versions.** The machines can run different llmtop versions; only the archive format matters. A copy written in a newer archive format than this llmtop reads is left out of the scan and reported as that machine's error; the rest is still scanned.
 - **Dashboard.** With machines registered, the dashboard filters by machine and shows each machine's last sync status.
+### Known limitations
+
+- **Same project name.** Different repositories with the same name are shown as one project ([#45](https://github.com/nguyencanhtrung/llmtop/issues/45)).
+- **Concurrent scans.** Two scans of one machine at the same time can archive a line twice, for example when two clients sync it. Requests are still counted once, but `session:line` references can shift ([#46](https://github.com/nguyencanhtrung/llmtop/issues/46)).
+- **Damaged copy.** One damaged file, or a line over 64 MiB, holds back the later files of that machine until a good sync.
+- **Exit code.** `llmtop scan` exits 0 when only a machine failed; read its error line or `llmtop machine list`.
+- **Time limit.** Each ssh or rsync call stops after 30 minutes. A stopped rsync can leave its ssh process running, and a background process started by a login profile on the server can make `machine add` wait that long.
+- **Node on the server.** Node.js is not installed for you. A Node loaded only by an interactive shell (fnm, asdf or mise in `.bashrc`) may not be found; use `--command`. Removing the Node version whose path was stored breaks the sync until the machine is added again.
+- **Update on the server.** Only `machine add` installs or updates llmtop there, never a scan. If npm there uses another prefix than the registered llmtop, the update can install a second copy; run `llmtop update` there yourself or use `--command`.
+- **Windows.** Not supported ([#42](https://github.com/nguyencanhtrung/llmtop/issues/42)).
 
 `machine add` stores the entry under `machines` in the config. `--command` and `--archive` set the two optional keys:
 
