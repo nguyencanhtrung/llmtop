@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, request } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
@@ -24,18 +24,21 @@ const REMOTE_PATH = [...new Set([...(rsync ? [dirname(rsync)] : []), "/usr/bin",
 // Stands in for ssh, first on PATH. Like ssh it hands the words after the host, joined by spaces, to a shell; here
 // that shell runs on this machine, in home/<host>, so rsync speaks its real protocol with a real rsync "server".
 // Like sshd it starts that shell in the server's own environment: nothing of the client's reaches the command but its
-// words. The file env in the remote home stands for what the server's login sets.
+// words. The file env in the remote home stands for what the server's login sets; without it the login shell runs nothing,
+// and no llmtop found there reaches a registry.
 // Every invocation is recorded in log (one argument per line, then ---). A host with a file in down/ refuses the
 // connection; one with a file in hung/ accepts it and never answers.
 const FAKE_SSH = `#!/bin/sh
 { printf '%s\\n' "$@"; echo ---; } >> "$FAKE_SSH/log"
+asked="$*"
 while [ $# -gt 0 ]; do case "$1" in -o) shift 2 ;; -*) shift ;; *) break ;; esac; done
 host=$1; shift
 if [ -e "$FAKE_SSH/down/$host" ]; then echo "ssh: connect to host $host port 22: Connection refused" >&2; exit 255; fi
+if [ -e "$FAKE_SSH/newkey-$host" ]; then case "$asked" in *BatchMode*) echo "Host key verification failed." >&2; exit 255 ;; *) rm "$FAKE_SSH/newkey-$host" ;; esac; fi
 if [ -e "$FAKE_SSH/locked-$host" ]; then echo "$host: Permission denied (publickey,password)." >&2; exit 255; fi
 if [ -e "$FAKE_SSH/hung/$host" ]; then exec sleep 60; fi
 cd "$FAKE_SSH/home/$host" || exit 255
-exec env -i HOME="$PWD" PATH="${REMOTE_PATH}" /bin/sh -c 'if [ -f env ]; then . ./env; fi
+exec env -i HOME="$PWD" PATH="${REMOTE_PATH}" SHELL=/bin/false LLMTOP_REGISTRY=http://127.0.0.1:1 /bin/sh -c 'if [ -f env ]; then . ./env; fi
 '"$*"
 `;
 
@@ -55,7 +58,7 @@ const ARCHIVE = join(".config", "llmtop", "data", "archive");
 
 // A temp folder holding this machine (config, data) and one remote home per host, each with the fake llmtop.
 function world(hosts, extra = {}) {
-  const dir = mkdtempSync(join(tmpdir(), "llmtop-machines-"));
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "llmtop-machines-")));
   mkdirSync(join(dir, "bin"));
   mkdirSync(join(dir, "down"));
   mkdirSync(join(dir, "hung"));
@@ -531,10 +534,8 @@ test("machine add authorizes the key, installs a missing llmtop and stores its f
   const exe = (path, text) => { writeFileSync(path, text); chmodSync(path, 0o755); };
   // The login shell alone has node and npm on its PATH, as with a version manager loaded by an rc file.
   mkdirSync(join(home, "tools"));
-  // A node that names itself as its executable: the real one's folder may hold the real npm and llmtop.
-  const NODE = `#!/bin/sh\n[ "$*" = "-p process.execPath" ] && { echo "$0"; exit 0; }\nexec "${process.execPath}" "$@"\n`;
-  exe(join(home, "tools", "node"), NODE);
-  exe(join(home, "loginsh"), '#!/bin/sh\n[ "$1" = -lic ] || exit 9\necho "rc noise"\nPATH=$HOME/tools:/usr/bin:/bin exec sh -c "$2"\n');
+  symlinkSync(process.execPath, join(home, "tools", "node"));
+  exe(join(home, "loginsh"), '#!/bin/sh\n[ "$1" = -lc ] || exit 9\nprintf "rc noise"\nPATH=$HOME/tools:/usr/bin:/bin exec sh -c "$2"\n');
   writeFileSync(join(home, "env"), "export SHELL=$HOME/loginsh\n");
   // The global folder does not exist here, so the install goes to ~/.local.
   exe(join(home, "tools", "npm"), `#!/bin/sh
@@ -555,6 +556,7 @@ else console.log(readFileSync(v, "utf8"));
   await new Promise((done) => registry.listen(0, "127.0.0.1", done));
   registry.unref();
   w.env.LLMTOP_REGISTRY = `http://127.0.0.1:${registry.address().port}`;
+  writeFileSync(join(w.dir, "newkey-alpha"), "");
   writeFileSync(join(w.dir, "locked-alpha"), "");
   exe(join(w.dir, "bin", "ssh-copy-id"), '#!/bin/sh\necho "$@" > "$FAKE_SSH/copied"\nrm "$FAKE_SSH/locked-$1"\n');
   const add = async (name, options, interactive) => {
@@ -562,10 +564,10 @@ else console.log(readFileSync(v, "utf8"));
     const code = await machineCommand({ config: w.config(), positional: ["add", name, "alpha"], options, env: w.env, interactive, out: { write: (s) => { stdout += s; } }, err: { write: (s) => { stderr += s; } } });
     return { code, stdout, stderr };
   };
-  // Without a terminal nothing is authorized or installed.
+  // Without a terminal no key is accepted and nothing is authorized or installed.
   const unattended = await add("a1", {}, false);
   assert.equal(unattended.code, 1);
-  assert.match(unattended.stderr, /ssh-copy-id alpha/);
+  assert.match(unattended.stderr, /Host key verification failed\.\nhint: .*`ssh alpha`/);
   assert.equal(existsSync(join(w.dir, "copied")), false);
 
   const given = await add("a2", { command: "./absent" }, true);
@@ -601,13 +603,47 @@ else console.log(readFileSync(v, "utf8"));
 
   // A too old default Node gives way to a suitable one of nvm.
   mkdirSync(join(home, ".nvm/versions/node/v24/bin"), { recursive: true });
-  exe(join(home, ".nvm/versions/node/v24/bin/node"), NODE);
+  symlinkSync(process.execPath, join(home, ".nvm/versions/node/v24/bin/node"));
   rmSync(join(home, "tools", "node"));
   exe(join(home, "tools", "node"), "#!/bin/sh\nexit 1\n");
   const nvm = await add("a7", {}, false);
   assert.equal(nvm.code, 0, nvm.stderr);
   rmSync(join(home, ".nvm"), { recursive: true });
   assert.match((await add("a8", {}, false)).stderr, /alpha has a Node\.js that is too old/);
+
+  // An llmtop that Node cannot run as a file (a shell shim) is reported, not doubled by an install.
+  exe(join(home, "tools", "node"), `#!/bin/sh\nexec "${process.execPath}" "$@"\n`);
+  rmSync(join(home, "tools", "llmtop"));
+  exe(join(home, "tools", "llmtop"), "#!/bin/sh\necho 1.0.0\n");
+  rmSync(join(home, "npm.log"), { force: true });
+  assert.match((await add("b1", {}, false)).stderr, /only runs with its login PATH/);
+  assert.equal(existsSync(join(home, "npm.log")), false);
+
+  // What the server answers is never run as an ssh option, stored or printed unless it is two plain paths.
+  const login = readFileSync(join(home, "loginsh"), "utf8");
+  for (const [i, answer] of ["found -oProxyCommand /path/evil", "found", "found /a/node /b /c", "found /a/node /b;id", "\x1b[31mx /a /b"].entries()) {
+    exe(join(home, "loginsh"), `#!/bin/sh\necho "llmtop-setup ${answer}"\n`);
+    const hostile = await add(`c${i}`, {}, false);
+    assert.equal(hostile.code, 1);
+    assert.equal(w.config().machines[`c${i}`].command, "llmtop");
+    assert.ok(!hostile.stdout.includes("\x1b"));
+  }
+  assert.ok(!w.ssh().flat().some((arg) => arg.includes("ProxyCommand")));
+  exe(join(home, "loginsh"), login);
+
+  // An update that breaks llmtop there is a failure, and a version with more text after it is read.
+  exe(join(home, "wrapped"), "#!/bin/sh\necho '0.1.0 (dev build)'\n");
+  assert.equal((await add("d1", { command: "./wrapped" }, false)).code, 0);
+  rmSync(join(home, "tools", "llmtop"));
+  writeFileSync(join(home, "version"), "0.1.0");
+  writeFileSync(join(home, "llmtop.mjs"), `import { readFileSync, writeFileSync } from "node:fs";
+const v = process.env.HOME + "/version";
+if (process.argv[2] === "update") writeFileSync(v, "broken");
+else console.log(readFileSync(v, "utf8"));
+`);
+  const broken = await add("d2", {}, false);
+  assert.equal(broken.code, 1);
+  assert.doesNotMatch(broken.stdout, /answers with/);
 
   // No Node on the server: registered, with the reason.
   rmSync(join(home, "tools"), { recursive: true });

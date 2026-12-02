@@ -84,7 +84,7 @@ Review the changes since the previous release to make sure both lists are comple
 
 ## Rules for the code
 
-- **No background network.** The server listens on `127.0.0.1`; the page and the CLI make no background network requests. The only outbound connections are `llmtop update` (npmjs) and the machine sync (ssh and rsync, only to machines the user registered), each only when the user explicitly runs or refreshes. Only `machine add` changes a server (`ssh-copy-id`, install or update of llmtop); it also asks npmjs for the latest version.
+- **No background network.** The server listens on `127.0.0.1`; the page and the CLI make no background network requests. The only outbound connections are `llmtop update` and `llmtop machine add` (npmjs) and the machine setup and sync (ssh and rsync, only to machines the user registered), each only when the user explicitly runs or refreshes. Only `machine add` changes a server (`ssh-copy-id`, install or update of llmtop).
 - **Mirrors are read-only for the scanner.** A registered machine's archive is copied to `remotes/<name>/archive/`. Scan never writes, rotates or deletes there; only `machine remove` deletes a mirror.
 - **The archive is append-only.** A transcript line keeps its line number forever, so `session:line` references stay valid. Never rewrite or delete archived lines.
 - **The database is disposable.** It is rebuilt from the archive, into a temp file swapped in when the scan ends, whenever it is older than `SCHEMA_VERSION` in `src/db.mjs`; a newer one is refused. Bump it with every schema change.
