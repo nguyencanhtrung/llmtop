@@ -73,7 +73,7 @@ export function loadRows(db, config, now = new Date()) {
   const skillUses = db.prepare("SELECT session_id, name, via, source, is_error, ts FROM skills").all();
   // One row per subagent, however many sources hold its transcript.
   const subs = db.prepare(`SELECT f.agent_id, f.session_id, a.type, a.tool_use_id, (SELECT model FROM tool_calls t WHERE t.id = a.tool_use_id) parent_model, MIN(f.id) first
-    FROM files f LEFT JOIN subagents a ON a.agent_id = f.agent_id WHERE f.kind = 'sub' GROUP BY f.agent_id ORDER BY first`).all();
+    FROM files f LEFT JOIN subagents a ON a.agent_id = f.agent_id WHERE f.kind = 'sub' GROUP BY f.provider, f.session_id, f.agent_id ORDER BY first`).all();
 
   // A tool call belongs to the request whose message holds it: the last request of its transcript at or before its line.
   // An owner message opens its turn on the next request of its transcript.

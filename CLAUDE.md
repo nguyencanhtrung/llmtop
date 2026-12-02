@@ -40,7 +40,7 @@ Run `make test` and `make check` after every change; `make build` when the dashb
 ## Constraints
 
 - The server binds `127.0.0.1`, and no code makes background network requests. The only outbound connections are `llmtop update` (npmjs) and the machine sync (ssh and rsync, only to machines the user registered), each only when the user explicitly runs it: `llmtop update`, `llmtop machine add`, `llmtop scan`, or `POST /api/scan?machines=1` from the dashboard's Refresh. The sync only pulls; no local data is sent.
-- Every `POST /api/*` must carry `x-llmtop: 1` and be same-origin, or it is answered 403 before anything runs: a web page on another origin must never start a scan or a sync. The page's `getJson` (`dashboard/src/api.ts`) sends the header.
+- Every `/api/*` request must name `localhost`, `127.0.0.1` or `[::1]` as its Host, and every `POST /api/*` must carry `x-llmtop: 1` and be same-origin, or it is answered 403 before anything runs: a web page on another origin must never start a scan or a sync. The page's `getJson` (`dashboard/src/api.ts`) sends the header.
 - The mirrors under `remotes/` are read-only for the scanner: it never writes, rotates or deletes there. Only the sync writes them (rsync without `--delete`, plus `status.json`), and only `machine remove` deletes one.
 - The archive is append-only and keeps line numbers stable; never rewrite or delete archived lines.
 - A change to the archive layout must keep reading older archives and bump `ARCHIVE_VERSION` in `src/archive.mjs` (stored in `archive/VERSION`); scan refuses an archive newer than the code.

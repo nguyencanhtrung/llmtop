@@ -28,6 +28,16 @@ function foreign(req) {
   }
 }
 
+// The server listens on this machine only, so a request naming any other host reached it through a domain rebound to
+// 127.0.0.1: to the browser that page is same-origin and may send any header.
+function rebound(req) {
+  try {
+    return !["localhost", "127.0.0.1", "[::1]"].includes(new URL(`http://${req.headers.host}`).hostname);
+  } catch {
+    return true;
+  }
+}
+
 // Returns a handler that answers /api/* and resolves true, or resolves false for any other path.
 // onScan receives each scan's totals and the machines it synced. `extra` adds handlers, "METHOD /api/path": () => value, that run in the
 // same queue; a built-in route wins over an extra one of the same name.
@@ -66,6 +76,10 @@ export function createApi(config, { onScan = () => {}, routes: extra = {} } = {}
     }
     const path = url.pathname;
     if (!path.startsWith("/api/")) return Promise.resolve(false);
+    if (rebound(req)) {
+      res.writeHead(403, JSON_TYPE).end(JSON.stringify({ error: "the llmtop API answers only on localhost" }));
+      return Promise.resolve(true);
+    }
     if (req.method === "POST" && foreign(req)) {
       res.writeHead(403, JSON_TYPE).end(JSON.stringify({ error: "POST is answered only to the llmtop page" }));
       return Promise.resolve(true);

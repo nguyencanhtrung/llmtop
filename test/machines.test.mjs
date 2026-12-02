@@ -477,6 +477,7 @@ test("a POST another web site could send is refused: no scan runs and no ssh sta
       ["the header, from another origin", { ...PAGE, origin: "https://evil.example" }],
       ["the header, from another port of this machine", { ...PAGE, origin: `http://127.0.0.1:${port + 1}` }],
       ["the header, from an opaque origin", { ...PAGE, origin: "null" }],
+      ["a domain rebound to this machine, same-origin to the browser", { ...PAGE, host: `evil.example:${port}`, origin: `http://evil.example:${port}`, "sec-fetch-site": "same-origin" }],
       ["the header, cross-site by the browser's account", { ...PAGE, "sec-fetch-site": "cross-site" }],
       ["the header, same-site only", { ...PAGE, "sec-fetch-site": "same-site" }],
     ]) {
