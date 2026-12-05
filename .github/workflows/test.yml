@@ -25,6 +25,19 @@ jobs:
       - run: npm run check
       - run: npm run build
 
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+
+      - run: npm ci
+      - run: npm run check:browser
+
   upgrade:
     runs-on: ubuntu-latest
     timeout-minutes: 10

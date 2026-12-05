@@ -63,6 +63,7 @@
     "prepack": "npm run build",
     "prepublishOnly": "npm test && npm run check",
     "check": "tsc --noEmit -p dashboard",
+    "check:browser": "npm run build && node test/fixtures/browser-smoke.mjs",
     "test": "node --test \"test/*.test.mjs\" \"dashboard/src/*.test.ts\""
   },
   "devDependencies": {
