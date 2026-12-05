@@ -19,6 +19,11 @@ function filters(rows, options) {
   let project = -1;
   if (options.project !== undefined) {
     project = rows.projectIds.indexOf(options.project);
+    if (project < 0 && rows.projectAliases && Object.hasOwn(rows.projectAliases, options.project)) {
+      const canonical = rows.projectAliases[options.project];
+      project = rows.projectIds.indexOf(canonical);
+      if (project < 0) throw new Error(`project ${options.project} maps to ${canonical}, which has no indexed usage; known IDs: ${rows.projectIds.join(", ")}`);
+    }
     if (project < 0) {
       const matches = (rows.projectAllNames ?? rows.projectNames.map((n) => [n]))
         .flatMap((names, i) => names.includes(options.project) ? [i] : []);

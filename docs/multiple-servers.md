@@ -33,6 +33,22 @@ A machine that is offline or fails is reported on its own line with the time of 
 ## Counting
 
 A request found on two machines is counted once. Sessions with a proven Git remote identity (`git:<host>/<namespace>/<repo>`) group together across checkouts and machines, even when local folder names differ. Sessions without a proven identity stay scoped to their source machine and project name (`unknown:<machine>:<name>`).
+
+## Project aliases
+
+Use `projectAliases` in `config.json` to map exact raw project IDs (`git:<host>/<path>` or `unknown:<machine>:<name>`) to one canonical ID—for example to group a GitHub/GitLab mirror, a renamed repository path, or a no-remote folder:
+
+```json
+{
+  "projectAliases": {
+    "git:gitlab.example/team/app": "git:github.com/team/app",
+    "unknown:devbox:app": "git:github.com/team/app"
+  }
+}
+```
+
+Mappings are one-level only: chains, cycles, self-mappings, wildcards, and credential-bearing IDs are rejected. Edits take effect at query time without rescanning transcripts; a running dashboard picks up `config.json` changes on reload or refresh without restarting the server, while archived raw identities and mirrors remain untouched. A merged group keeps the canonical ID's own display name when present (otherwise the alphabetically first alias name). Links or `--project` filters using a mapped raw ID resolve to its canonical ID; if that canonical target has no indexed usage, the CLI exits with an error and the dashboard reports an unknown project.
+
 ## Versions
 
 The machines can run different llmtop versions; only the archive format matters. Upgrade the receiver first when the archive format version increases (format 2 adds `project-ids.json`). A copy written in a newer archive format than this llmtop reads is left out of the scan and reported as that machine's error; the rest is still scanned.

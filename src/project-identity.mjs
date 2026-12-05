@@ -36,6 +36,24 @@ export const validRepositoryId = (id) => typeof id === "string" && id.startsWith
   && (normalizeRepositoryId(`https://${id.slice(4)}`) === id || normalizeRepositoryId(`ssh://${id.slice(4)}`) === id);
 export const fallbackProjectId = (source, name) => !name || name === "(no project)" ? "none:" : `unknown:${encodeURIComponent(source)}:${encodeURIComponent(name)}`;
 
+const hasDecodedCredentials = (s) => /^[a-z][a-z0-9+.-]*:\/\/[^/]*@/i.test(s) || /^[^/@]+:[^/@]*@/.test(s);
+
+export function validProjectId(id) {
+  if (typeof id !== "string" || id.includes("*")) return false;
+  if (validRepositoryId(id)) return true;
+  if (id.length > 2048 || /[\x00-\x1f\x7f]/.test(id)) return false;
+  const parts = id.split(":");
+  if (parts.length !== 3 || parts[0] !== "unknown" || !parts[1] || !parts[2]) return false;
+  try {
+    const src = decodeURIComponent(parts[1]);
+    const name = decodeURIComponent(parts[2]);
+    return Boolean(src && name && name !== "(no project)" && !/[\x00-\x1f\x7f]/.test(src) && !/[\x00-\x1f\x7f]/.test(name)
+      && !hasDecodedCredentials(src) && !hasDecodedCredentials(name) && fallbackProjectId(src, name) === id);
+  } catch {
+    return false;
+  }
+}
+
 export function remoteOf(gitDir, cache = new Map()) {
   if (cache.has(gitDir)) return cache.get(gitDir);
   let common = gitDir;

@@ -118,7 +118,7 @@ See the [command reference](docs/command.md) for agent queries, token accounting
 
 ## Known limitations
 
-- [Same project name](docs/known-limitations.md#same-project-name): Legacy or remote-less projects fall back to source-machine + name; alias mapping is pending.
+- [Same project name](docs/known-limitations.md#same-project-name): Legacy or remote-less projects fall back to source-machine + name; use `projectAliases` to group mirrors or renames.
 - [Concurrent scans](docs/known-limitations.md#concurrent-scans): All writers must be upgraded for scan locking.
 - [Consistency](docs/known-limitations.md#consistency): A pull is not a snapshot of the source.
 - [Invalid source files](docs/known-limitations.md#invalid-source-files): Damaged files or lines over 64 MiB block publication.

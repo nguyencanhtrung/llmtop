@@ -6,7 +6,7 @@
 
 ## Same project name
 
-Repositories with proven Git remote identities stay separate even when they share a folder name. Legacy archives without `project-ids.json` and folders without a recognized remote fall back to source-machine plus name (`unknown:<machine>:<name>`). Explicit alias grouping for mirrors, renamed remotes, or SSH host aliases is tracked in [#58](https://github.com/nguyencanhtrung/llmtop/issues/58).
+Repositories with proven Git remote identities stay separate even when they share a folder name. Legacy archives without `project-ids.json` and folders without a recognized remote fall back to source-machine plus name (`unknown:<machine>:<name>`). To group known mirrors, renamed remotes, SSH host aliases, or no-remote folders without rewriting archives, configure `projectAliases` in `config.json` (see [Project aliases](multiple-servers.md#project-aliases)).
 
 <a id="concurrent-scans"></a>
 

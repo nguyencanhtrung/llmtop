@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PROVIDERS } from "./providers/index.mjs";
+import { validProjectId } from "./project-identity.mjs";
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -70,6 +71,49 @@ function normalizeAllowedHosts(raw, where) {
   return raw.map((h) => h.toLowerCase());
 }
 
+export function normalizeProjectAliases(raw, where = "config") {
+  if (raw === undefined) return {};
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    throw new Error(`projectAliases in ${where} must be an object mapping raw project IDs to canonical project IDs`);
+  }
+  const map = Object.create(null);
+  for (const [from, to] of Object.entries(raw)) {
+    if (!validProjectId(from)) {
+      throw new Error(`projectAliases in ${where}: invalid source project ID ${JSON.stringify(from)}; expected git:<host>/<path> or unknown:<machine>:<name> without credentials or wildcards`);
+    }
+    if (!validProjectId(to)) {
+      throw new Error(`projectAliases in ${where}: invalid canonical project ID ${JSON.stringify(to)} for ${JSON.stringify(from)}; expected git:<host>/<path> or unknown:<machine>:<name> without credentials or wildcards`);
+    }
+    if (from === to) {
+      throw new Error(`projectAliases in ${where}: self-mapping ${JSON.stringify(from)} -> ${JSON.stringify(to)} is not allowed`);
+    }
+    map[from] = to;
+  }
+  for (const [from, to] of Object.entries(map)) {
+    if (Object.hasOwn(map, to)) {
+      if (map[to] === from) {
+        throw new Error(`projectAliases in ${where}: cycle detected (${JSON.stringify(from)} <-> ${JSON.stringify(to)}); mappings must be one-level`);
+      }
+      throw new Error(`projectAliases in ${where}: chained mapping (${JSON.stringify(from)} -> ${JSON.stringify(to)} -> ${JSON.stringify(map[to])}) is not allowed; map ${JSON.stringify(from)} directly to its final canonical ID`);
+    }
+  }
+  return Object.fromEntries(Object.entries(map).sort(([a], [b]) => a.localeCompare(b)));
+}
+
+export function reloadProjectAliases(config) {
+  if (config?.configPath) {
+    if (!existsSync(config.configPath)) return {};
+    let raw;
+    try {
+      raw = JSON.parse(readFileSync(config.configPath, "utf8"));
+    } catch (err) {
+      throw new Error(`cannot read config ${config.configPath}: ${err.message}`);
+    }
+    return normalizeProjectAliases(raw?.projectAliases, config.configPath);
+  }
+  return normalizeProjectAliases(config?.projectAliases, "config");
+}
+
 // Reads the optional config file (~/.config/llmtop/config.json by default; LLMTOP_CONFIG points elsewhere).
 // A missing file means all defaults; relative paths resolve against the config's folder. An unknown
 // provider name is an error. Keys this module does not know are returned untouched. tolerantMachines keeps invalid
@@ -92,6 +136,7 @@ export function loadConfig(path, env = process.env, { tolerantMachines = false }
   return {
     ...raw,
     allowedHosts: normalizeAllowedHosts(raw.allowedHosts, file),
+    projectAliases: normalizeProjectAliases(raw.projectAliases, file),
     machines: normalizeMachines(raw.machines, file, { tolerant: tolerantMachines }),
     remotes: join(data, "remotes"),
     configPath: file,
