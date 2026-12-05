@@ -1,11 +1,12 @@
 // The archive mirrors a provider's transcripts folder: each transcript as zstd frames appended in
 // order, so line numbers never change, and every other session-folder file copied as is.
 import { createHash } from "node:crypto";
-import { appendFileSync, closeSync, copyFileSync, createReadStream, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, statSync, utimesSync, writeFileSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { appendFileSync, closeSync, constants as fsConstants, copyFileSync, createReadStream, existsSync, fstatSync, ftruncateSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, statSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { createInterface } from "node:readline";
 import { Transform } from "node:stream";
 import { constants, createZstdDecompress, zstdCompressSync } from "node:zlib";
+import { mirrorArchiveRoot } from "./mirror-path.mjs";
 
 export const HEAD_BYTES = 4096;
 const BLOCK = 64 * 1024 * 1024;
@@ -47,10 +48,17 @@ export function checkArchiveVersion(archiveDir) {
   return ARCHIVE_VERSION;
 }
 
-// The archive of each registered machine (config.machines), mirrored as is under <data>/remotes/<name>/archive/;
-// a machine whose mirror is not there yet is left out. Scan reads these and never writes to them.
+// Only the published generation is visible to scan. Keep a broken pointer in
+// the source list so scan reports it without removing the machine's indexed history.
 export function remoteArchives(config) {
-  return Object.keys(config.machines ?? {}).map((machine) => ({ machine, root: join(config.data, "remotes", machine, "archive") })).filter((r) => isDir(r.root));
+  return Object.keys(config.machines ?? {}).flatMap((machine) => {
+    try {
+      const root = mirrorArchiveRoot(join(config.remotes, machine));
+      return lstatSync(root, { throwIfNoEntry: false })?.isDirectory() ? [{ machine, root }] : [];
+    } catch (err) {
+      return [{ machine, root: null, error: err.message }];
+    }
+  });
 }
 
 const isDir = (p) => {
@@ -87,7 +95,7 @@ export const archivePath = (archiveRoot, rel) => join(archiveRoot, `${rel}.zst`)
 
 // The archive file of a files row: in this machine's archive, or in the mirror of the machine its source names.
 export const archiveFileOf = (config, { source, provider, path }) =>
-  archivePath(join(source === "local" ? config.archive : join(config.data, "remotes", source, "archive"), provider), path);
+  archivePath(join(source === "local" ? config.archive : mirrorArchiveRoot(join(config.remotes, source)), provider), path);
 
 export function sizeOf(path) {
   try {
@@ -136,10 +144,101 @@ export function* newChunks(path, offset, size) {
 }
 
 // Level 3: about half of gzip's size on transcripts heavy with base64 images, and over ten times faster to write.
-export function appendChunk(path, chunk) {
+export function appendChunk(path, chunk, { intentPath, archiveRoot } = {}) {
   mkdirSync(dirname(path), { recursive: true });
-  appendFileSync(path, zstdCompressSync(chunk, { params: { [constants.ZSTD_c_compressionLevel]: 3 } }));
-  return statSync(path).size;
+  const frame = zstdCompressSync(chunk, { params: { [constants.ZSTD_c_compressionLevel]: 3 } });
+  if (!intentPath) {
+    appendFileSync(path, frame);
+    return statSync(path).size;
+  }
+
+  // The caller holds the data directory's writer lock. Publish the intent before
+  // appending, so recovery can distinguish a partial write from archive corruption.
+  const file = archiveRelative(archiveRoot, path);
+  if (existsSync(intentPath)) throw new Error("an archive append is still pending");
+  const fd = openSync(path, fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_APPEND | fsConstants.O_NOFOLLOW);
+  try {
+    const { identity, size: start } = appendFileState(fd);
+    const length = frame.length;
+    const prefix = frame.subarray(0, 16).toString("hex");
+    const sha256 = createHash("sha256").update(frame).digest("hex");
+    const tmp = `${intentPath}.tmp`;
+    writeFileSync(tmp, JSON.stringify({ file, identity, start, length, prefix, sha256 }), { mode: 0o600 });
+    renameSync(tmp, intentPath);
+    appendFileSync(fd, frame);
+    unlinkSync(intentPath);
+    return start + length;
+  } finally {
+    closeSync(fd);
+  }
+}
+
+export const appendIntentPath = (config) => join(config.data, "append.pending");
+
+function archiveRelative(root, path) {
+  const file = relative(root, path);
+  if (!file.endsWith(".jsonl.zst") || file === ".." || file.startsWith(`..${sep}`) || isAbsolute(file)) {
+    throw new Error("pending append path must name a transcript inside the local archive");
+  }
+  return file;
+}
+
+function appendFileState(fd) {
+  const stat = fstatSync(fd, { bigint: true });
+  const size = Number(stat.size);
+  if (!stat.isFile() || !Number.isSafeInteger(size)) throw new Error("pending append must name a regular archive file");
+  return { identity: `${stat.dev}:${stat.ino}`, size };
+}
+
+// Called under the writer lock before reading or appending to the archive.
+// Keep a fully written frame for the usual replay. Discard only bytes that
+// belong to an interrupted append with a verified target and prefix.
+export async function recoverPendingAppend(config) {
+  const intentPath = appendIntentPath(config);
+  let raw;
+  try {
+    raw = readFileSync(intentPath, "utf8");
+  } catch (err) {
+    if (err.code === "ENOENT") return;
+    throw err;
+  }
+  let pending;
+  try {
+    pending = JSON.parse(raw);
+  } catch {
+    throw new Error("invalid pending archive append");
+  }
+  const { file, identity, start, length, prefix, sha256 } = pending ?? {};
+  const end = start + length;
+  if (typeof file !== "string" || typeof identity !== "string" || !/^\d+:\d+$/.test(identity) ||
+      !Number.isSafeInteger(start) || start < 0 || !Number.isSafeInteger(length) || length < 1 || !Number.isSafeInteger(end) ||
+      typeof prefix !== "string" || !/^(?:[\da-f]{2}){1,16}$/.test(prefix) || prefix.length !== Math.min(length, 16) * 2 ||
+      typeof sha256 !== "string" || !/^[\da-f]{64}$/.test(sha256)) {
+    throw new Error("invalid pending archive append");
+  }
+  const path = resolve(config.archive, file);
+  if (archiveRelative(config.archive, path) !== file) throw new Error("invalid pending archive path");
+  const fd = openSync(path, fsConstants.O_RDWR | fsConstants.O_NOFOLLOW);
+  try {
+    const actual = appendFileState(fd);
+    if (actual.identity !== identity || actual.size < start || actual.size > end) {
+      throw new Error(`archive ${path} does not match its pending append`);
+    }
+    if (actual.size === end) {
+      const hash = createHash("sha256");
+      for await (const bytes of createReadStream(path, { fd, autoClose: false, start, end: end - 1 })) hash.update(bytes);
+      if (hash.digest("hex") !== sha256) throw new Error(`archive ${path} failed its pending append checksum`);
+    } else if (actual.size > start) {
+      const bytes = Buffer.alloc(Math.min(actual.size - start, prefix.length / 2));
+      if (readSync(fd, bytes, 0, bytes.length, start) !== bytes.length || !prefix.startsWith(bytes.toString("hex"))) {
+        throw new Error(`archive ${path} does not match its pending append prefix`);
+      }
+      ftruncateSync(fd, start);
+    }
+    unlinkSync(intentPath);
+  } finally {
+    closeSync(fd);
+  }
 }
 
 // hashHead of an archive file's first `consumed` decompressed bytes, as the scan records it for a file read from the archive.

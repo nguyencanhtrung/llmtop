@@ -53,3 +53,15 @@ Compare the same provider, cutoff, timezone and machine coverage. Codex account 
 | `llmtop uninstall [--dry-run] [--purge] [--yes]` | Remove the global install. Use `--dry-run` to preview, or `--purge` to also remove llmtop's config and data |
 
 Use `LLMTOP_CONFIG` to select a config file and `LLMTOP_DATA` to select a data directory. See the [example config](../llmtop.config.example.json) and [multi-machine setup](../README.md#multiple-machines).
+
+## Sync and recovery
+
+Each machine serves its own archive. If A registers B and B registers C, A gets B’s usage. Register C directly on A to include C’s usage. A and B can both pull C while C keeps a single archive.
+
+The local writer lock serializes scans, index rebuilds and mirror publication. If a process stops partway through appending a frame, the next scan discards the verified partial frame and reads those transcript lines again. It indexes a fully written frame left behind by an interrupted scan. [Concurrent scan and recovery tests](../test/concurrent-scan.test.mjs) · [Issue #46](https://github.com/nguyencanhtrung/llmtop/issues/46)
+
+Pulls for the same registered machine run one at a time. Each pull stages and validates the received archive before publication. A failed transfer keeps the last published mirror available. SSH and rsync run outside the local writer lock, so local scans can proceed during a transfer. A successful mirror can contain files from different points in time if the source changes during the transfer. [Machine sync tests](../test/machines.test.mjs) · [Issue #53](https://github.com/nguyencanhtrung/llmtop/issues/53)
+
+A damaged transcript archive or a line over 64 MiB after decompression blocks publication while that file is present on the source. `llmtop machine list --json` reports the sync error and last successful pull. During migration, llmtop keeps valid legacy history and skips damaged legacy transcripts that are absent from the source.
+
+If one mirror delays reconciliation after migration, local usage and healthy mirrors continue to update. The scan reports which machine is waiting for its index to be reconciled.

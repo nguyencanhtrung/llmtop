@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chmodSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
@@ -123,13 +123,13 @@ test("an archive from a newer llmtop or with an unreadable VERSION fails scan an
   }
 });
 
-test("a fresh data folder with a newer archive creates no database", () => {
+test("a fresh data folder with a newer archive creates no usage database", () => {
   const home = makeHome();
   mkdirSync(join(home.data, "archive"), { recursive: true });
   writeFileSync(join(home.data, "archive", "VERSION"), "9\n");
   writeTranscript(home.transcripts, "slug", sid(58), [user("2026-11-01T01:00:00Z", "p")]);
   assert.equal(home.run("scan").code, 1);
-  assert.deepEqual(readdirSync(home.data), ["archive"]);
+  assert.equal(existsSync(join(home.data, "usage.db")), false);
   assert.deepEqual(readdirSync(join(home.data, "archive")), ["VERSION"]);
 });
 

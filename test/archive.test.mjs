@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import fs, { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { zstdDecompressSync } from "node:zlib";
-import { appendChunk, archiveLines, readLine } from "../src/archive.mjs";
+import { appendChunk, appendIntentPath, archiveLines, readLine, recoverPendingAppend } from "../src/archive.mjs";
 import { assistant, jsonl, sid, user, writeTranscript } from "./fixtures/build.mjs";
 import { makeHome } from "./fixtures/home.mjs";
 
@@ -31,6 +32,77 @@ test("an archive file of many large frames reads back every line in order", asyn
   assert.equal(await readLine(path, 25), lines[24]);
   assert.equal(await readLine(path, 31), null);
 });
+
+test("an interrupted append drops only its incomplete bytes and the same line can be appended again", async (t) => {
+  const fixture = pendingFixture(t);
+  const { config, path, options, first } = fixture;
+  const original = fs.appendFileSync;
+  interruptAppend(t, (fd, bytes) => original(fd, bytes.subarray(0, -1)));
+  assert.throws(() => appendChunk(path, Buffer.from('{"n":2}\n'), options), /interrupted append/);
+  restoreAppend(t);
+  assert.ok(readFileSync(path).length > first.length);
+  assert.ok(existsSync(options.intentPath));
+
+  await recoverPendingAppend(config);
+  assert.deepEqual(readFileSync(path), first);
+  assert.ok(!existsSync(options.intentPath));
+  appendChunk(path, Buffer.from('{"n":2}\n'), options);
+  assert.equal(await readLine(path, 1), '{"n":1}');
+  assert.equal(await readLine(path, 2), '{"n":2}');
+  assert.equal(await readLine(path, 3), null);
+});
+
+test("a complete append survives an interruption before cleanup for replay", async (t) => {
+  const { config, path, options } = pendingFixture(t);
+  interruptAppend(t, fs.appendFileSync);
+  assert.throws(() => appendChunk(path, Buffer.from('{"n":2}\n'), options), /interrupted append/);
+  restoreAppend(t);
+  const saved = readFileSync(path);
+  await recoverPendingAppend(config);
+  assert.deepEqual(readFileSync(path), saved);
+  assert.ok(!existsSync(options.intentPath));
+  assert.equal(await readLine(path, 2), '{"n":2}');
+});
+
+test("a pending append with a mismatched checksum preserves the archive and fails closed", async (t) => {
+  const { config, path, options } = pendingFixture(t);
+  const original = fs.appendFileSync;
+  interruptAppend(t, (fd, bytes) => {
+    bytes[bytes.length - 1] ^= 1;
+    original(fd, bytes);
+  });
+  assert.throws(() => appendChunk(path, Buffer.from('{"n":2}\n'), options), /interrupted append/);
+  restoreAppend(t);
+  const saved = readFileSync(path);
+  await assert.rejects(recoverPendingAppend(config), /failed its pending append checksum/);
+  assert.deepEqual(readFileSync(path), saved);
+  assert.ok(existsSync(options.intentPath));
+});
+
+function pendingFixture(t) {
+  const data = mkdtempSync(join(tmpdir(), "llmtop-append-"));
+  t.after(() => rmSync(data, { recursive: true, force: true }));
+  const config = { data, archive: join(data, "archive") };
+  const path = join(config.archive, "claude", "example", "thread.jsonl.zst");
+  const options = { archiveRoot: config.archive, intentPath: appendIntentPath(config) };
+  appendChunk(path, Buffer.from('{"n":1}\n'), options);
+  return { config, path, options, first: readFileSync(path) };
+}
+
+// Stop the real archive writer at the append call, after it published its intent.
+function interruptAppend(t, write) {
+  t.mock.method(fs, "appendFileSync", (fd, bytes) => {
+    write(fd, bytes);
+    throw new Error("interrupted append");
+  });
+  syncBuiltinESMExports();
+  t.after(() => restoreAppend(t));
+}
+
+function restoreAppend(t) {
+  t.mock.restoreAll();
+  syncBuiltinESMExports();
+}
 
 test("archive appends only complete new lines and keeps line numbers", () => {
   const home = makeHome();

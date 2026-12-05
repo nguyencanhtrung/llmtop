@@ -311,7 +311,7 @@ export function derive(db, config, { dirtySessions = null, full = false } = {}) 
       ROW_NUMBER() OVER (PARTITION BY session_id ORDER BY ${COPY_ORDER}) nth FROM files WHERE kind = 'main')
     WHERE nth = 1 ORDER BY id`).all();
   const savedProjects = readProjects(config);
-  const remoteProjects = new Map(remoteArchives(config).map((r) => [r.machine, readProjects(config, r.root)]));
+  const remoteProjects = new Map(remoteArchives(config).filter((r) => r.root).map((r) => [r.machine, readProjects(config, r.root)]));
   const existing = new Map(Object.values(savedProjects).flatMap((m) => Object.entries(m)));
   for (const s of db.prepare("SELECT id, project FROM sessions WHERE project IS NOT NULL").all()) existing.set(s.id, s.project);
   const titles = db.prepare("SELECT kind, title FROM titles WHERE file_id = ? ORDER BY line DESC");

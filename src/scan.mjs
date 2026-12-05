@@ -1,8 +1,11 @@
-import { closeSync, existsSync, lstatSync, openSync, readSync, statSync } from "node:fs";
-import { join } from "node:path";
-import { appendChunk, archiveHead, archiveLines, archivePath, hashHead, HEAD_BYTES, listArchived, liveHead, MIRROR_LINE_MAX, newChunks, readArchiveVersion, remoteArchives, rotate, sizeOf, copyOther, checkArchiveVersion } from "./archive.mjs";
+import { createHash } from "node:crypto";
+import { closeSync, createReadStream, existsSync, lstatSync, openSync, readSync, statSync } from "node:fs";
+import { basename, join } from "node:path";
+import { appendChunk, appendIntentPath, archiveHead, archiveLines, archivePath, hashHead, HEAD_BYTES, listArchived, liveHead, MIRROR_LINE_MAX, newChunks, readArchiveVersion, recoverPendingAppend, remoteArchives, rotate, sizeOf, copyOther, checkArchiveVersion } from "./archive.mjs";
 import { FILE_TABLES, openDb, transaction } from "./db.mjs";
 import { derive } from "./derive.mjs";
+import { withLock } from "./lock.mjs";
+import { isMirrorGeneration } from "./mirror-path.mjs";
 import { priceReport, readPrices } from "./prices.mjs";
 import { PROVIDERS } from "./providers/index.mjs";
 
@@ -27,6 +30,23 @@ function lineCount(chunk) {
 // Lets the server answer other requests, such as the progress, between steps of a long scan.
 const yieldToLoop = () => new Promise((resolve) => setImmediate(resolve));
 
+// Hash the new copy and its previously indexed prefix in one pass. A rewrite
+// can keep the original opening lines, size and timestamps.
+async function mirrorHashes(path, prefixLength) {
+  const hash = createHash("sha256");
+  let length = 0;
+  let prefix = null;
+  for await (const chunk of createReadStream(path)) {
+    const cut = prefixLength - length;
+    if (prefix === null && cut >= 0 && cut <= chunk.length) {
+      prefix = hash.copy().update(chunk.subarray(0, cut)).digest("hex");
+    }
+    hash.update(chunk);
+    length += chunk.length;
+  }
+  return { prefix, full: hash.digest("hex") };
+}
+
 // onProgress({ reason, step, done, total, bytes, totalBytes }) follows the scan: step "find" opens each transcript to order
 // them, "read" ingests them (bytes ingested of totalBytes), "finish" builds the figures. reason is "first" for a new
 // database, "rebuild" when a schema change or a removed machine emptied it, "update" otherwise. A new or rebuilt
@@ -36,42 +56,109 @@ const yieldToLoop = () => new Promise((resolve) => setImmediate(resolve));
 // is read ends that machine's part of this scan and is reported in totals.machineErrors as { machine, error }, once per
 // machine. The rows it gave before stay, and this machine and the others are scanned to the end. A failure in this
 // machine's own archive still stops the scan.
-export async function scan(config, options = {}) {
+export function scan(config, options = {}) {
+  // Lock before listing work or reading offsets. Remote transfers run before this phase.
+  return withLock(join(config.data, "write.lock"), () => scanLocked(config, options));
+}
+
+async function scanLocked(config, options) {
   checkArchiveVersion(config.archive);
   const had = existsSync(config.database);
   const remotes = remoteArchives(config);
-  let store = openDb(config.database);
+  const providers = Object.entries(config.providers).map(([name, p]) => ({ ...PROVIDERS[name], root: p.transcripts, archive: join(config.archive, name) }));
+  const mirrors = scanMirrors(remotes, providers);
+  const input = { providers, remotes, mirrors };
+  const store = openDb(config.database);
+  let removedSource;
+  const omittedSources = new Set();
   // Rows of a machine that is no longer registered, or whose mirror is gone: records are shared between sources,
   // so the database is built anew from the archives that remain.
   const sources = new Set(["local", ...remotes.map((r) => r.machine)]);
-  if (store.db.prepare("SELECT DISTINCT source FROM files").all().some((r) => !sources.has(r.source))) {
-    store.abort();
-    store = openDb(config.database, { fresh: true });
-  }
-  let totals;
   try {
-    totals = await scanInto(store.db, config, had, remotes, options);
+    removedSource = store.db.prepare("SELECT DISTINCT source FROM files").all().some((r) => !sources.has(r.source));
+    if (!removedSource && mirrors.published.size) {
+      for (const { source, provider, path } of store.db.prepare("SELECT source, provider, path FROM files WHERE source <> 'local'").iterate()) {
+        if (mirrors.published.has(source) && Object.hasOwn(config.providers, provider) && !mirrors.work.has(`${source}:${provider}/${path}`)) {
+          omittedSources.add(source);
+        }
+      }
+    }
+    await recoverPendingAppend(config);
   } catch (err) {
     store.abort();
     throw err;
   }
-  store.finish();
+
+  async function run(target, discardOnMirrorError = false) {
+    let totals;
+    try {
+      totals = await scanInto(target.db, config, had, input, options);
+    } catch (err) {
+      target.abort();
+      throw err;
+    }
+    if (discardOnMirrorError && totals.machineErrors.length) target.abort();
+    else target.finish();
+    return totals;
+  }
+
+  if (removedSource) {
+    store.abort();
+    return run(openDb(config.database, { fresh: true }));
+  }
+
+  // Keep new local usage and healthy mirror updates even if another mirror
+  // prevents rebuilding ownership after a legacy file was omitted.
+  const totals = await run(store);
+  if (!omittedSources.size) return totals;
+  if (!totals.machineErrors.length) {
+    const rebuilt = await run(openDb(config.database, { fresh: true }), true);
+    if (!rebuilt.machineErrors.length) return rebuilt;
+    totals.machineErrors.push(...rebuilt.machineErrors);
+  }
+  const { machine, error } = totals.machineErrors[0];
+  for (const source of omittedSources) {
+    totals.machineErrors.push({ machine: source, error: `index reconciliation is pending (${machine}: ${error})` });
+  }
   return totals;
 }
 
-async function scanInto(db, config, had, remotes, { onProgress = () => {} }) {
-  const providers = Object.entries(config.providers).map(([name, p]) => ({ ...PROVIDERS[name], root: p.transcripts, archive: join(config.archive, name) }));
+function scanMirrors(remotes, providers) {
+  const work = new Map();
+  const errors = [];
+  const published = new Set();
+  for (const { machine, root, error } of remotes) {
+    try {
+      if (error) throw new Error(error);
+      readArchiveVersion(root, true);
+      const found = [];
+      for (const p of providers) {
+        const base = { source: machine, remote: true, provider: p.name, dir: join(root, p.name), src: null };
+        for (const d of listArchived(base.dir, p.describe, true)) found.push({ ...d, ...base });
+      }
+      for (const d of found) work.set(`${machine}:${d.provider}/${d.rel}`, d);
+      if (isMirrorGeneration(basename(root))) published.add(machine);
+    } catch (err) {
+      errors.push({ machine, error: err.message });
+    }
+  }
+  return { work, errors, published };
+}
+
+async function scanInto(db, config, had, { providers, remotes, mirrors }, { onProgress = () => {} }) {
+  const appendIntent = { intentPath: appendIntentPath(config), archiveRoot: config.archive };
   const reason = db.prepare("SELECT COUNT(*) n FROM files").get().n ? "update" : had ? "rebuild" : "first";
   const mains = new Set(db.prepare("SELECT session_id FROM files WHERE kind = 'main'").all().map((r) => r.session_id));
   const ingesters = new Map(providers.map((p) => [p.name, p.createIngester(db, config.timeZone, (id) => mains.has(id))]));
-  const totals = { files: 0, bytes: 0, sessions: 0, records: 0, generations: 0, copied: 0, machineErrors: [] };
+  const totals = { files: 0, bytes: 0, sessions: 0, records: 0, generations: 0, copied: 0, machineErrors: [...mirrors.errors] };
   const sessionsBefore = db.prepare("SELECT COUNT(DISTINCT session_id) n FROM files WHERE kind = 'main' AND lines > 0").get().n;
 
   const getFile = db.prepare("SELECT * FROM files WHERE source = ? AND provider = ? AND path = ?");
   const addFile = db.prepare("INSERT INTO files(source, provider, path, kind, session_id, agent_id) VALUES (?, ?, ?, ?, ?, ?)");
-  const saveCursor = db.prepare("UPDATE files SET offset = ?, lines = ?, head_hash = ?, archive_size = ?, first_ts = coalesce(first_ts, ?), cwd = coalesce(cwd, ?), live = ?, own_first = ?, own_last = ?, ctime_ms = ? WHERE id = ?");
-  const resetFile = db.prepare("UPDATE files SET generation = generation + 1, offset = 0, lines = 0, head_hash = NULL, archive_size = 0, first_ts = NULL, own_first = NULL, own_last = NULL, cwd = NULL, ctime_ms = NULL WHERE id = ?");
+  const saveCursor = db.prepare("UPDATE files SET offset = ?, lines = ?, head_hash = ?, archive_size = ?, first_ts = coalesce(first_ts, ?), cwd = coalesce(cwd, ?), live = ?, own_first = ?, own_last = ?, ctime_ms = ?, mirror_fingerprint = ? WHERE id = ?");
+  const resetFile = db.prepare("UPDATE files SET generation = generation + 1, offset = 0, lines = 0, head_hash = NULL, archive_size = 0, first_ts = NULL, own_first = NULL, own_last = NULL, cwd = NULL, ctime_ms = NULL, mirror_fingerprint = NULL WHERE id = ?");
   const stampCtime = db.prepare("UPDATE files SET ctime_ms = ? WHERE id = ?");
+  const stampMirror = db.prepare("UPDATE files SET ctime_ms = ?, mirror_fingerprint = ? WHERE id = ?");
   const setOffline = db.prepare("UPDATE files SET live = 0 WHERE id = ?");
   const clear = FILE_TABLES.map((t) => db.prepare(`DELETE FROM ${t} WHERE file_id = ?`));
 
@@ -88,24 +175,12 @@ async function scanInto(db, config, had, remotes, { onProgress = () => {} }) {
     for (const d of listArchived(p.archive, p.describe)) if (!work.has(`${p.name}/${d.rel}`)) work.set(`${p.name}/${d.rel}`, { ...d, ...base, src: null });
   }
   // Then what each machine's mirror holds for the providers configured here: read like transcripts the host deleted.
-  const failed = new Set();
+  const failed = new Set(mirrors.errors.map((e) => e.machine));
   const fail = (machine, err, d) => {
     if (!failed.has(machine)) totals.machineErrors.push({ machine, error: d ? `${join(d.provider, d.rel)}: ${err.message}` : err.message });
     failed.add(machine);
   };
-  for (const { machine, root } of remotes) {
-    try {
-      readArchiveVersion(root, true);
-      const found = [];
-      for (const p of providers) {
-        const base = { source: machine, remote: true, provider: p.name, dir: join(root, p.name), src: null };
-        for (const d of listArchived(base.dir, p.describe, true)) found.push({ ...d, ...base });
-      }
-      for (const d of found) work.set(`${machine}:${d.provider}/${d.rel}`, d);
-    } catch (err) {
-      fail(machine, err);
-    }
-  }
+  for (const [key, d] of mirrors.work) work.set(key, d);
   for (const d of work.values()) if (d.kind === "main") mains.add(d.sessionId);
   // Each job weighs the bytes it still has to ingest: the archive when it is ahead of the cursor, then the host's new bytes.
   const jobs = [];
@@ -156,8 +231,10 @@ async function scanInto(db, config, had, remotes, { onProgress = () => {} }) {
       return;
     }
 
-    // Fast-path for unchanged archived-only files; a mirror's file also keeps the modification time it was read at.
-    if (row && arcSize === row.archive_size && !d.src && !(d.remote && row.ctime_ms !== stat.mtimeMs)) {
+    // Consecutive published mirror generations share unchanged files.
+    const mirrorId = d.remote ? `${stat.dev}:${stat.ino}:` : null;
+    const sameMirror = d.remote && row?.ctime_ms === stat.mtimeMs && row.mirror_fingerprint?.startsWith(mirrorId);
+    if (row && arcSize === row.archive_size && !d.src && (!d.remote || sameMirror)) {
       if (row.live) offlineUpdates.push(row.id);
       if (done % 256 === 0) {
         report(done);
@@ -198,10 +275,23 @@ async function scanInto(db, config, had, remotes, { onProgress = () => {} }) {
       firstTs = cwd = ownFirst = ownLast = null;
     };
 
-    // A mirror's file that shrank or whose consumed head changed was rewritten on its machine, which keeps the old
-    // copy as a generation: read the new file from the start. The mirror itself is never written.
     const maxLine = d.remote ? MIRROR_LINE_MAX : 0;
-    if (d.remote && file.offset > 0 && (arcSize < file.archive_size || (await archiveHead(arc, file.offset, maxLine)) !== file.head_hash)) restart();
+    let mirrorFingerprint = null;
+    if (d.remote) {
+      const previous = file.mirror_fingerprint?.split(":");
+      const previousSize = previous ? Number(previous[2]) : file.archive_size;
+      const { full, prefix } = await mirrorHashes(arc, previousSize);
+      if (file.offset > 0 && (arcSize < previousSize ||
+          (previous ? prefix !== previous[3] : (await archiveHead(arc, file.offset, maxLine)) !== file.head_hash))) {
+        if (!mirrors.published.has(d.source)) {
+          // Only published generations have already passed validation. Keep
+          // the old index if a legacy rewrite fails while decoding.
+          for await (const _ of archiveLines(arc, 1, maxLine)) { /* validate before clearing rows */ }
+        }
+        restart();
+      }
+      mirrorFingerprint = `${mirrorId}${arcSize}:${full}`;
+    }
 
     // The archive is ahead of the cursor when a scan died between the append and the commit,
     // or when the database was rebuilt: ingest what the archive holds beyond the cursor, in batches.
@@ -229,14 +319,16 @@ async function scanInto(db, config, had, remotes, { onProgress = () => {} }) {
           lines = l.line;
           if (++batch % 5000 === 0) {
             ingest.flush?.(file.id);
-            saveCursor.run(offset, lines, hashHead(Buffer.concat(head)), file.archive_size, firstTs, cwd, file.live, ownFirst, ownLast, curCtime, file.id);
+            // A later pull can replace this file before the remaining lines are read.
+            // Record which copy supplied this batch while keeping archive_size at the last completed cursor.
+            saveCursor.run(offset, lines, hashHead(Buffer.concat(head)), file.archive_size, firstTs, cwd, file.live, ownFirst, ownLast, curCtime, mirrorFingerprint, file.id);
             db.exec("COMMIT");
             kept = totals.records;
             db.exec("BEGIN");
           }
         }
         ingest.flush?.(file.id);
-        saveCursor.run(offset, lines, hashHead(Buffer.concat(head)), arcSize, firstTs, cwd, d.src ? 1 : 0, ownFirst, ownLast, curCtime, file.id);
+        saveCursor.run(offset, lines, hashHead(Buffer.concat(head)), arcSize, firstTs, cwd, d.src ? 1 : 0, ownFirst, ownLast, curCtime, mirrorFingerprint, file.id);
         db.exec("COMMIT");
       } catch (err) {
         // The lines read since the last commit are dropped with it, and so is what the ingester remembers of the file.
@@ -246,8 +338,8 @@ async function scanInto(db, config, had, remotes, { onProgress = () => {} }) {
         throw err;
       }
       file = getFile.get(d.source, d.provider, d.rel);
-    } else if (d.remote && file.ctime_ms !== stat.mtimeMs) {
-      ctimeUpdates.push([stat.mtimeMs, file.id]);
+    } else if (d.remote) {
+      stampMirror.run(stat.mtimeMs, mirrorFingerprint, file.id);
     }
 
     if (!d.src) {
@@ -271,7 +363,7 @@ async function scanInto(db, config, had, remotes, { onProgress = () => {} }) {
 
     let { offset, lines } = file;
     for (const chunk of newChunks(d.src, offset, size)) {
-      const archived = appendChunk(arc, chunk);
+      const archived = appendChunk(arc, chunk, appendIntent);
       const count = lineCount(chunk);
       const text = chunk.toString("utf8");
       const stamped = safeCtime(ctimeMs);
@@ -285,7 +377,7 @@ async function scanInto(db, config, had, remotes, { onProgress = () => {} }) {
         offset += chunk.length;
         lines += count;
         ingest.flush?.(file.id);
-        saveCursor.run(offset, lines, liveHead(d.src, offset), archived, firstTs, cwd, 1, ownFirst, ownLast, stamped, file.id);
+        saveCursor.run(offset, lines, liveHead(d.src, offset), archived, firstTs, cwd, 1, ownFirst, ownLast, stamped, null, file.id);
       });
       totals.bytes += chunk.length;
       dirtyFiles.add(file.id);

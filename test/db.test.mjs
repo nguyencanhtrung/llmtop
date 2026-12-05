@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
+import { execFile, spawn, spawnSync } from "node:child_process";
 import { closeSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { loadConfig } from "../src/config.mjs";
 import { buildUsageRows } from "../src/dashboard.mjs";
 import { SCHEMA_VERSION } from "../src/db.mjs";
@@ -15,6 +17,12 @@ const NEWER = /the database was built by a newer llmtop \(schema \d+\); update l
 const PREDATES = /the database predates this version of the tool/;
 const WINDOW = ["--since", "2026-11-01", "--until", "2026-11-02"];
 const REBUILD = /^llmtop: database schema changed, rebuilding from the archive…$/m;
+const exec = promisify(execFile);
+const cli = fileURLToPath(new URL("../bin/llmtop.mjs", import.meta.url));
+const runWhileScanning = (home, args) => exec(process.execPath, [cli, ...args], {
+  env: { ...process.env, LLMTOP_CONFIG: home.config, LLMTOP_NO_SYNC: "1" },
+  timeout: 15_000,
+});
 
 // A read command on a database that predates this version rebuilds it once, then answers with the same totals.
 function rebuildsOnRead(home, config, before) {
@@ -225,38 +233,36 @@ test("a killed rebuild keeps the previous database; the next scan gets the lock 
   assert.equal(buildUsageRows(config).sessions.length, 2);
 });
 
-test("a second rebuild while one runs fails clearly and leaves the first to finish", async () => {
+test("scan callers queued behind a rebuild check the finished database again", async () => {
   const { home, config } = scanned();
   setSchema(config.database, 0);
   let second, other;
   await scan(config, {
     onProgress: (p) => {
       if (p.step !== "read" || second) return;
-      second = scan(config).catch((err) => err);
-      other = home.run("scan");
+      second = scan(config);
+      other = runWhileScanning(home, ["scan"]);
     },
   });
-  const busy = /another llmtop is rebuilding the database \(.*usage\.db\.lock\); try again when it finishes/;
-  assert.match((await second).message, busy);
-  assert.notEqual(other.code, 0);
-  assert.match(other.stderr, busy);
+  assert.equal((await second).records, 0);
+  assert.equal((await other).stdout, "nothing new\n");
   assert.equal(schemaOf(config.database), SCHEMA_VERSION);
   assert.deepEqual(dbFiles(config), CLEAN);
 });
 
-test("a read command that meets a rebuild in progress reports it once and does not retry", async () => {
+test("a read command can complete while another process rebuilds the database", async () => {
   const { home, config } = scanned();
+  const before = home.run("usage", ...WINDOW).stdout;
   setSchema(config.database, 0);
   let reading;
   await scan(config, {
     onProgress: (p) => {
-      if (p.step === "read" && !reading) reading = home.run("usage", ...WINDOW);
+      if (p.step === "read" && !reading) reading = runWhileScanning(home, ["usage", ...WINDOW]);
     },
   });
-  assert.equal(reading.code, 1);
-  assert.equal(reading.stderr.match(new RegExp(REBUILD.source, "gm"))?.length, 1);
-  assert.match(reading.stderr, /^error: another llmtop is rebuilding the database \(.*usage\.db\.lock\); try again when it finishes$/m);
-  assert.equal(reading.stdout, "");
+  const result = await reading;
+  assert.equal(result.stdout, before);
+  assert.ok((result.stderr.match(new RegExp(REBUILD.source, "gm"))?.length ?? 0) <= 1);
   assert.equal(schemaOf(config.database), SCHEMA_VERSION);
   assert.deepEqual(dbFiles(config), CLEAN);
 });

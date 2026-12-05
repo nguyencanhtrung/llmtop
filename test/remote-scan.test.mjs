@@ -323,6 +323,67 @@ test("a mirror file cut short is its machine's error: the rest is scanned, and t
   assert.equal((await scan(config)).records, 0);
 });
 
+test("replacing a partially indexed mirror resets committed batches from the previous copy", async () => {
+  const { client } = clientHome();
+  const config = configOf(client, ["box"]);
+  await scan(config);
+
+  const id = sid(85);
+  const file = join(mirrorDir(client, "box"), "claude", "zeta", `${id}.jsonl.zst`);
+  mkdirSync(dirname(file), { recursive: true });
+  const at = "2026-11-02T01:00:00Z";
+  const head = Array.from({ length: 4999 }, () => user(at, "remote task", { sessionId: id }));
+  const frame = (output_tokens) => zstdCompressSync(Buffer.from(jsonl([
+    ...head, assistant(at, "first", { output_tokens }, { rec: { sessionId: id } }),
+  ])));
+  const tail = zstdCompressSync(Buffer.from(jsonl([assistant(at, "tail", { output_tokens: 8 }, { rec: { sessionId: id } })])));
+
+  writeFileSync(file, Buffer.concat([frame(2), tail.subarray(0, tail.length >> 1)]));
+  assert.equal((await scan(config)).machineErrors.length, 1);
+  assert.equal(tokens(client).o, 102);
+
+  writeFileSync(file, Buffer.concat([frame(4), tail]));
+  assert.deepEqual((await scan(config)).machineErrors, []);
+  assert.equal(tokens(client).o, 112);
+});
+
+test("local usage advances while a damaged mirror delays migration reconciliation", async () => {
+  const { client, s } = clientHome();
+  const { remote } = await remoteHome();
+  const { remote: other, s: otherId } = await remoteHome(86);
+  mirror(remote, client, "box");
+  mirror(other, client, "other");
+  const config = configOf(client, ["box", "other"]);
+  const parent = dirname(mirrorDir(client, "box"));
+  const pointer = join(parent, "archive.current");
+  await scan(config);
+  assert.equal(tokens(client).o, 660);
+
+  writeFileSync(pointer, "mirror-123456\n");
+  assert.match((await scan(config)).machineErrors[0].error, /mirror generation missing/);
+  assert.equal(tokens(client).o, 660);
+
+  // Model a successful legacy migration that excluded the damaged transcript.
+  mkdirSync(join(parent, "mirror-123456"));
+  const otherFile = join(mirrorDir(client, "other"), "claude", "zeta", `${otherId}.jsonl.zst`);
+  const complete = readFileSync(otherFile);
+  writeFileSync(otherFile, complete.subarray(0, -1));
+  writeTranscript(client.transcripts, "local", s, [assistant("2026-11-01T01:00:09Z", "local-new", { output_tokens: 7 }, { rec: { sessionId: s } })], { append: true });
+
+  const reasons = new Set();
+  const blocked = await scan(config, { onProgress: ({ reason }) => reasons.add(reason) });
+  assert.deepEqual(blocked.machineErrors.map((r) => r.machine).sort(), ["box", "other"]);
+  assert.match(blocked.machineErrors.find((r) => r.machine === "box").error, /index reconciliation is pending \(other:/);
+  assert.deepEqual([...reasons], ["update"]);
+  assert.equal(tokens(client).o, 667);
+
+  writeFileSync(otherFile, complete);
+  const refreshed = await scan(config);
+  assert.deepEqual(refreshed.machineErrors, []);
+  assert.equal(tokens(client).o, 387);
+  assert.equal(existsSync(mirrorDir(client, "box")), true);
+});
+
 test("a mirror file that is not an archive, or holds a line too long to read, is its machine's error and no one else's", async () => {
   const { remote } = await remoteHome(2);
   const { client, s } = clientHome();

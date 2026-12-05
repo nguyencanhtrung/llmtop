@@ -1,10 +1,17 @@
 import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { archiveFileOf, readLine } from "./archive.mjs";
 import { COPY_ORDER, readDb } from "./db.mjs";
+import { withLock } from "./lock.mjs";
 
 // <session>[/<agent-id>]:<line>, where <session> is an id or an unambiguous prefix. A session held by several machines
 // is one session: its line is read from the copy of the machine the session is counted for, and from no other.
-export async function show(config, ref) {
+export function show(config, ref) {
+  // Keep the chosen archive generation available through the complete line read.
+  return withLock(join(config.data, "write.lock"), () => showLocked(config, ref));
+}
+
+async function showLocked(config, ref) {
   const m = ref?.match(/^([0-9a-f-]+)(?:\/([\w-]+))?:(\d+)$/);
   if (!m) throw new Error(`expected <session>:<line> or <session>/<agent-id>:<line>, got ${ref ?? "nothing"}`);
   const [, prefix, agent, line] = m;
