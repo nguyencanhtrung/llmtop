@@ -181,13 +181,19 @@ function matchFallbackPath(dir, cwdRepo, knownRepos, sortedKnown) {
   return null;
 }
 
-function resolveSessionProject(cwd, repoUrl, pathWeights, existingProject, knownRepos, sortedKnown, gitCache, existsCache) {
+function resolveSessionProject(cwd, repoUrl, pathWeights, existingProject, knownRepos, sortedKnown, gitCache, existsCache, previousWeights) {
+  // Missing paths remove historical votes. Compare only newly observed activity in
+  // that case; a missing checkpoint (upgrade/rebuild) establishes a baseline.
+  if (existingProject && Object.keys(pathWeights ?? {}).some((dir) => !checkExists(dir, existsCache))) {
+    pathWeights = Object.fromEntries(Object.entries(pathWeights ?? {}).map(([dir, pair]) => [dir,
+      pair.map((n, i) => previousWeights ? Math.max(0, n - (previousWeights[dir]?.[i] ?? 0)) : 0)]));
+  }
   const cwdRepo = cwd ? gitRepoOf(cwd, gitCache, existsCache) : null;
   const urlRepo = repoFromUrl(repoUrl);
   const byRepo = new Map();
   for (const [dir, [w, r]] of Object.entries(pathWeights ?? {})) {
     let name = gitRepoOf(dir, gitCache, existsCache)?.name ?? null;
-    if (!name && (!checkExists(dir, existsCache) || inTmpDir(dir))) name = matchFallbackPath(dir, cwdRepo, knownRepos, sortedKnown);
+    if (!name && !existingProject && (!checkExists(dir, existsCache) || inTmpDir(dir))) name = matchFallbackPath(dir, cwdRepo, knownRepos, sortedKnown);
     if (!name) continue;
     const cur = byRepo.get(name) ?? { name, w: 0, r: 0 };
     cur.w += w;
@@ -208,8 +214,13 @@ function resolveSessionProject(cwd, repoUrl, pathWeights, existingProject, known
     if (totalW === 0 && bestOther.r >= 3 && bestOther.r > (cwdEntry?.r ?? 0) && bestOther.r >= 0.5 * totalR) return bestOther.name;
     if (bestOther.r >= 5 && otherScore >= 2 * cwdScore && otherScore >= 0.5 * totalScore) return bestOther.name;
   }
-  if (!cwdRepo && urlRepo) return urlRepo;
+  if (!cwdRepo && !existingProject && urlRepo) return urlRepo;
   if (!cwdRepo && bestOther && (bestOther.w > 0 || bestOther.r >= 2)) return bestOther.name;
+  if (existingProject && cwdEntry && ((cwdEntry.w > 0 && cwdEntry.w >= 0.5 * totalW)
+    || (totalW === 0 && cwdEntry.r >= 3 && cwdEntry.r >= 0.5 * totalR))) return cwdRepo.name;
+  // Saved attribution outranks incomplete evidence and the launch repository alone.
+  // Only resolved target activity above can replace a saved hub-to-target attribution.
+  if (existingProject) return existingProject;
   if (cwdRepo) {
     if (GENERIC_DIR_RE.test(cwdRepo.name)) {
       if (urlRepo && !GENERIC_DIR_RE.test(urlRepo)) return urlRepo;
@@ -234,7 +245,9 @@ function readProjects(config, archive = config.archive) {
   const out = {};
   for (const provider of Object.keys(config.providers)) {
     try {
-      out[provider] = JSON.parse(readRegular(projectsPath(archive, provider)) ?? "{}");
+      const parsed = JSON.parse(readRegular(projectsPath(archive, provider)) ?? "{}");
+      out[provider] = parsed && typeof parsed === "object" && !Array.isArray(parsed)
+        ? Object.fromEntries(Object.entries(parsed).filter(([, name]) => typeof name === "string")) : {};
     } catch {
       out[provider] = {};
     }
@@ -293,11 +306,18 @@ function expandDirtySessions(db, dirtySessions) {
 
 export function derive(db, config, { dirtySessions = null, full = false } = {}) {
   const pricesText = existsSync(config.prices) ? readFileSync(config.prices, "utf8") : "";
+  const savedProjects = readProjects(config);
+  const remoteProjects = new Map(remoteArchives(config).filter((r) => r.root).map((r) => [r.machine, readProjects(config, r.root)]));
+  const projectsHash = () => sha256(JSON.stringify(
+    [["local", savedProjects], ...[...remoteProjects].sort(([a], [b]) => a.localeCompare(b))]
+      .map(([source, providers]) => [source, Object.entries(providers).sort(([a], [b]) => a.localeCompare(b))
+        .map(([provider, names]) => [provider, sortedJson(names)])]),
+  ));
   const deriveKey = sha256(`${config.timeZone}\n${pricesText}`);
   const getMeta = db.prepare("SELECT value FROM meta WHERE key = ?");
   const putMeta = db.prepare("INSERT INTO meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value");
   const prevKey = getMeta.get("derive_key")?.value;
-  const forceFull = full || dirtySessions === null || prevKey !== deriveKey;
+  const forceFull = full || dirtySessions === null || prevKey !== deriveKey || getMeta.get("projects_hash")?.value !== projectsHash();
   if (!forceFull && dirtySessions.size === 0) return;
 
   const expandedDirty = forceFull ? null : expandDirtySessions(db, dirtySessions);
@@ -310,8 +330,6 @@ export function derive(db, config, { dirtySessions = null, full = false } = {}) 
       MIN(own_first) OVER (PARTITION BY session_id) first_ts, MAX(own_last) OVER (PARTITION BY session_id) last_ts,
       ROW_NUMBER() OVER (PARTITION BY session_id ORDER BY ${COPY_ORDER}) nth FROM files WHERE kind = 'main')
     WHERE nth = 1 ORDER BY id`).all();
-  const savedProjects = readProjects(config);
-  const remoteProjects = new Map(remoteArchives(config).filter((r) => r.root).map((r) => [r.machine, readProjects(config, r.root)]));
   const existing = new Map(Object.values(savedProjects).flatMap((m) => Object.entries(m)));
   for (const s of db.prepare("SELECT id, project FROM sessions WHERE project IS NOT NULL").all()) existing.set(s.id, s.project);
   const titles = db.prepare("SELECT kind, title FROM titles WHERE file_id = ? ORDER BY line DESC");
@@ -397,7 +415,15 @@ export function derive(db, config, { dirtySessions = null, full = false } = {}) 
     for (const f of targetFiles) {
       const ms = sessionMeta.get(f.session_id);
       // A session of another machine keeps the project that machine resolved, else its folder's name: its paths are not this disk's.
-      const project = f.source !== "local" ? mirrorProject(remoteProjects.get(f.source)?.[f.provider], f.session_id) ?? (f.cwd ? basename(f.cwd) || "(no project)" : null) : resolveSessionProject(f.cwd, ms?.repo_url ?? null, ms?.pathWeights ?? null, existing.get(f.session_id), knownRepos, sortedKnown, gitCache, existsCache);
+      const weightsKey = `project_weights:${f.session_id}`;
+      const previousWeights = getMeta.get(weightsKey)?.value;
+      const project = f.source !== "local" ? mirrorProject(remoteProjects.get(f.source)?.[f.provider], f.session_id) ?? (f.cwd ? basename(f.cwd) || "(no project)" : null) : resolveSessionProject(f.cwd, ms?.repo_url ?? null, ms?.pathWeights ?? null, existing.get(f.session_id), knownRepos, sortedKnown, gitCache, existsCache, previousWeights ? JSON.parse(previousWeights) : null);
+      // Retain the baseline while evidence is incomplete, so subthreshold work
+      // accumulates across scans instead of being forgotten at each refresh.
+      if (f.source === "local" && (!previousWeights || project !== existing.get(f.session_id)
+        || !Object.keys(ms?.pathWeights ?? {}).some((dir) => !checkExists(dir, existsCache)))) {
+        putMeta.run(weightsKey, JSON.stringify(ms?.pathWeights ?? {}));
+      }
       const t = titles.all(f.id);
       const title = t.find((x) => x.kind === "custom")?.title ?? t.find((x) => x.kind === "ai")?.title ?? (firstOwner.get(f.session_id)?.text ? firstLine(firstOwner.get(f.session_id).text) : null);
 
@@ -475,4 +501,7 @@ export function derive(db, config, { dirtySessions = null, full = false } = {}) 
   }
   markRebuilds(db, prices, forceFull ? null : expandedDirty);
   saveProjects(db, config, savedProjects);
+  // Include names just saved by this derive, so an unchanged scan stays a no-op.
+  Object.assign(savedProjects, readProjects(config));
+  putMeta.run("projects_hash", projectsHash());
 }

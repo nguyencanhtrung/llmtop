@@ -305,3 +305,78 @@ test("auto-discovered repo names recover deleted/moved child targets and review-
   assert.equal(p[sGone], "targetapp");
   assert.equal(p[sWt], "targetapp");
 });
+
+
+for (const removeHub of [false, true]) test(`saved hub target survives deletion and full derive but continued valid target work can reassign (missing hub: ${removeHub})`, () => {
+  const home = makeHome();
+  const hub = join(home.dir, "hubapp");
+  const target = join(hub, "targetapp");
+  const next = join(home.dir, "nextapp");
+  for (const dir of [hub, target, next]) mkdirSync(join(dir, ".git"), { recursive: true });
+  const s = sid(96);
+  const edit = (id, path) => assistant("2026-11-01T01:00:05Z", id, { input_tokens: 10, output_tokens: 5 }, {
+    content: [{ type: "tool_use", id: `tu-${id}`, name: "Edit", input: { file_path: path } }],
+  });
+  const records = [user("2026-11-01T01:00:00Z", "work", { cwd: hub }), edit("target-edit", join(target, "main.ts"))];
+  writeTranscript(home.transcripts, "slug", s, records);
+  assert.equal(home.run("scan").code, 0);
+  assert.equal(projectsOf(home)[s], "targetapp");
+  const original = counts(home);
+  rmSync(target, { recursive: true });
+  // Another discovered repository forces all sessions through project resolution.
+  writeTranscript(home.transcripts, "slug", sid(97), [user("2026-11-01T02:00:00Z", "other", { cwd: next })]);
+  assert.equal(home.run("scan").code, 0);
+  assert.equal(projectsOf(home)[s], "targetapp");
+  rmSync(join(home.data, "usage.db"));
+  assert.equal(home.run("scan").code, 0);
+  assert.equal(projectsOf(home)[s], "targetapp");
+  if (removeHub) rmSync(hub, { recursive: true });
+  // Unresolved historical paths must not defeat valid new target evidence.
+  writeTranscript(home.transcripts, "slug", s, [edit("next-edit", join(next, "main.ts"))], { append: true });
+  assert.equal(home.run("scan").code, 0);
+  assert.equal(projectsOf(home)[s], "nextapp");
+  assert.equal(counts(home).requests, original.requests + 1);
+  const incremental = projectsOf(home);
+  const totals = counts(home);
+  rmSync(join(home.data, "usage.db"));
+  assert.equal(home.run("scan").code, 0);
+  assert.deepEqual(projectsOf(home), incremental);
+  assert.deepEqual(counts(home), totals);
+});
+
+for (const historical of ["none", "hub writes", "hub reads", "other writes", "continued reads"]) test(`saved target uses fresh activity after deletion (${historical})`, () => {
+  const home = makeHome();
+  const hub = join(home.dir, "hubapp"), target = join(hub, "targetapp"), other = join(home.dir, "otherapp");
+  for (const dir of [hub, target, other]) mkdirSync(join(dir, ".git"), { recursive: true });
+  const s = sid(98);
+  const tool = (id, path, name = "Edit") => assistant("2026-11-01T01:00:05Z", id, { input_tokens: 10, output_tokens: 5 }, {
+    content: [{ type: "tool_use", id: `tu-${id}`, name, input: { file_path: path } }],
+  });
+  const old = ["none", "continued reads"].includes(historical) ? [] : [tool("old", join(historical === "other writes" ? other : hub, "main.ts"), historical === "hub reads" ? "Read" : "Edit")];
+  writeTranscript(home.transcripts, "slug", s, [user("2026-11-01T01:00:00Z", "work", { cwd: hub }), ...old,
+    ...Array.from({ length: 3 }, (_, i) => tool(`target-${i}`, join(target, "main.ts")))]);
+  assert.equal(home.run("scan").code, 0);
+  assert.equal(projectsOf(home)[s], "targetapp");
+  rmSync(target, { recursive: true });
+  writeTranscript(home.transcripts, "slug", sid(99), [user("2026-11-01T02:00:00Z", "discover", { cwd: other })]);
+  assert.equal(home.run("scan").code, 0);
+  assert.equal(projectsOf(home)[s], "targetapp", "old surviving activity cannot replace the missing target");
+  rmSync(join(home.data, "usage.db"));
+  assert.equal(home.run("scan").code, 0);
+  assert.equal(projectsOf(home)[s], "targetapp", "rebuild has no proof old activity is new");
+  if (historical === "continued reads") {
+    for (let i = 0; i < 3; i++) {
+      writeTranscript(home.transcripts, "slug", s, [tool(`read-${i}`, join(hub, "main.ts"), "Read")], { append: true });
+      assert.equal(home.run("scan").code, 0);
+      assert.equal(projectsOf(home)[s], i === 2 ? "hubapp" : "targetapp");
+    }
+  }
+  writeTranscript(home.transcripts, "slug", s, Array.from({ length: 10 }, (_, i) => tool(`hub-${i}`, join(hub, "main.ts"))), { append: true });
+  assert.equal(home.run("scan").code, 0);
+  assert.equal(projectsOf(home)[s], "hubapp", "fresh work can select the live launch repository");
+  const totals = counts(home);
+  rmSync(join(home.data, "usage.db"));
+  assert.equal(home.run("scan").code, 0);
+  assert.equal(projectsOf(home)[s], "hubapp");
+  assert.deepEqual(counts(home), totals);
+});

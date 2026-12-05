@@ -650,3 +650,33 @@ test("a mirrored codex archive brings its titles and subagent links from the mir
   await scan(configOf(claudeOnly, ["box"]));
   assert.deepEqual(tokens(claudeOnly), { q: 0, o: 0, i: 0 });
 });
+
+
+test("metadata-only mirror project updates refresh unchanged transcripts and unchanged maps skip derivation", async () => {
+  const { remote, s } = await remoteHome(98);
+  const { client } = clientHome();
+  mirror(remote, client, "box");
+  const config = configOf(client, ["box"]);
+  await scan(config);
+  const beforeTokens = tokens(client);
+  const saved = join(mirrorDir(client, "box"), "claude", "projects.json");
+  writeFileSync(saved, JSON.stringify({ [s]: "renamed-target" }));
+  const mirrorBefore = tree(mirrorDir(client, "box"));
+  const result = await scan(config);
+  assert.equal(result.records + result.files + result.generations, 0);
+  assert.equal(sessions(client).find((r) => r.id === s).project, "renamed-target");
+  assert.deepEqual(tokens(client), beforeTokens);
+  assert.deepEqual(tree(mirrorDir(client, "box")), mirrorBefore);
+  // A trigger witnesses actual session writes, independently of metadata key implementation.
+  const db = new DatabaseSync(config.database);
+  db.exec("CREATE TABLE derive_writes(n INTEGER); CREATE TRIGGER watch_derive AFTER UPDATE ON sessions BEGIN INSERT INTO derive_writes VALUES (1); END");
+  db.close();
+  writeFileSync(saved, JSON.stringify({ ignored: 42, [s]: "renamed-target" }, null, 2));
+  await scan(config);
+  assert.deepEqual(query(client, "SELECT * FROM derive_writes"), []);
+  const incremental = sessions(client);
+  rmSync(config.database);
+  await scan(config);
+  assert.deepEqual(sessions(client), incremental);
+  assert.deepEqual(tokens(client), beforeTokens);
+});

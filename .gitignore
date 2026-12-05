@@ -7,4 +7,5 @@ llmtop.config.json
 llmtop-handoff/
 llmtop-boot-handoff/
 architecture-changes.md
+!/docs/architecture-changes.md
 data-sources.md
