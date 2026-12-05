@@ -1,4 +1,5 @@
 // Usage rows shared by the `usage` command and the dashboard, so their totals cannot differ.
+import { normalizeProjectAliases } from "./config.mjs";
 import { fallbackProjectId } from "./project-identity.mjs";
 import { familyOf, modelName, providerLabel } from "./providers/index.mjs";
 import { zoner } from "./zone.mjs";
@@ -116,7 +117,11 @@ export function loadRows(db, config, now = new Date()) {
     return families.indexOf(family);
   };
 
-  const projectIdOf = (s) => s.project_id ?? fallbackProjectId(s.source, s.project);
+  const projectAliases = normalizeProjectAliases(config.projectAliases, config.configPath ?? "config");
+  const projectIdOf = (s) => {
+    const raw = s.project_id ?? fallbackProjectId(s.source, s.project);
+    return Object.hasOwn(projectAliases, raw) ? projectAliases[raw] : raw;
+  };
   const projectOut = new Map(), namesById = new Map(), allNamesById = new Map();
   for (const s of sessionRows) {
     const id = projectIdOf(s);
@@ -298,7 +303,7 @@ export function loadRows(db, config, now = new Date()) {
   const factList = [...facts.values()];
   const today = zone(now.toISOString()).day;
   return {
-    models: families.map(modelName), providers, providerKeys, machineNames, projects, projectIds, projectNames, projectAllNames, sessions, facts: factList, subagents, tools, skills, skillSources, today,
+    models: families.map(modelName), providers, providerKeys, machineNames, projects, projectIds, projectNames, projectAllNames, projectAliases, sessions, facts: factList, subagents, tools, skills, skillSources, today,
     compactions: compactionList, context: [...ctxRows.values()], levels: Object.fromEntries(families.map((fam, m) => [m, levelOf(fam)])),
     first: factList.reduce((a, f) => (f.d < a ? f.d : a), today), scanned: now.toISOString(),
   };

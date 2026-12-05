@@ -33,6 +33,21 @@ Máy ngoại tuyến hoặc gặp lỗi được báo trên một dòng riêng, 
 ## Cách tính
 
 Một request có trên hai máy chỉ được tính một lần. Các phiên có định danh Git remote đã xác thực (`git:<host>/<namespace>/<repo>`) được gộp chung qua các checkout và máy khác nhau, kể cả khi tên thư mục cục bộ khác nhau. Các phiên chưa có định danh xác thực giữ phạm vi theo máy nguồn và tên dự án (`unknown:<machine>:<name>`).
+
+## Bí danh dự án
+
+Dùng `projectAliases` trong `config.json` để ánh xạ chính xác các ID dự án gốc (`git:<host>/<path>` hoặc `unknown:<machine>:<name>`) về một ID chuẩn—ví dụ để gộp mirror GitHub/GitLab, đường dẫn repository đã đổi tên, hoặc thư mục chưa có remote:
+
+```json
+{
+  "projectAliases": {
+    "git:gitlab.example/team/app": "git:github.com/team/app",
+    "unknown:devbox:app": "git:github.com/team/app"
+  }
+}
+```
+
+Ánh xạ chỉ cho phép một cấp: chuỗi nối tiếp, vòng lặp, tự ánh xạ, ký tự đại diện và ID chứa thông tin đăng nhập đều bị từ chối. Thay đổi có hiệu lực ngay ở thời điểm truy vấn mà không cần quét lại transcript; dashboard đang chạy nhận cấu hình mới khi tải lại hoặc làm mới trang mà không cần khởi động lại server, trong khi định danh gốc trong archive và mirror vẫn giữ nguyên. Liên kết hoặc bộ lọc `--project` dùng ID gốc đã ánh xạ sẽ tự chuyển về ID chuẩn.
 ## Phiên bản
 
 Các máy có thể chạy phiên bản llmtop khác nhau; chỉ định dạng kho lưu trữ là quan trọng. Hãy nâng cấp máy nhận trước khi phiên bản định dạng kho lưu trữ tăng (định dạng 2 bổ sung `project-ids.json`). Bản sao ghi bằng định dạng kho mới hơn mức llmtop này đọc được sẽ bị bỏ qua khi quét và được báo là lỗi của máy đó; phần còn lại vẫn được quét.

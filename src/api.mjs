@@ -9,6 +9,7 @@
 // A POST is answered only to the page itself (see foreign). Every answer carries x-llmtop-version, so a page left open
 // across an upgrade can tell. Hosts other than localhost are answered only when the config's allowedHosts lists them.
 import { buildUsageRows } from "./dashboard.mjs";
+import { reloadProjectAliases } from "./config.mjs";
 import { machineStatus, syncMachines, VERSION, withScanErrors } from "./machines.mjs";
 import { scan } from "./scan.mjs";
 
@@ -60,7 +61,7 @@ export function createApi(config, { onScan = () => {}, routes: extra = {} } = {}
   };
   const routes = {
     ...extra,
-    "GET /api/data": () => ({ ...buildUsageRows(config), machines: withScanErrors(machineStatus(config), machineErrors) }),
+    "GET /api/data": () => ({ ...buildUsageRows({ ...config, projectAliases: reloadProjectAliases(config) }), machines: withScanErrors(machineStatus(config), machineErrors) }),
     "POST /api/scan": async (url, machines) => {
       try {
         const t = await scan(config, { onProgress: (p) => { progress = p; } });

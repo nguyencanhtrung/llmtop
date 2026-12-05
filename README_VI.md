@@ -118,7 +118,7 @@ Xem [tham khảo lệnh](docs/command.md) để biết cách agent đọc JSON, 
 
 ## Hạn chế đã biết
 
-- [Trùng tên dự án](docs/known-limitations-vi.md#same-project-name): Dự án cũ hoặc chưa có remote dùng máy nguồn + tên; gộp bí danh đang chờ hỗ trợ.
+- [Trùng tên dự án](docs/known-limitations-vi.md#same-project-name): Dự án cũ hoặc chưa có remote dùng máy nguồn + tên; dùng `projectAliases` để gộp mirror hoặc repo đổi tên.
 - [Quét đồng thời](docs/known-limitations-vi.md#concurrent-scans): Cần nâng cấp mọi tiến trình ghi để áp dụng khóa quét.
 - [Tính nhất quán](docs/known-limitations-vi.md#consistency): Lượt tải không phải snapshot của máy nguồn.
 - [Tệp nguồn lỗi](docs/known-limitations-vi.md#invalid-source-files): Tệp hỏng hoặc dòng quá 64 MiB chặn cập nhật bản sao.

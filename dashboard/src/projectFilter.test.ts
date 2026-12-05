@@ -44,3 +44,15 @@ test("projectAllNames resolves secondary checkout names and detects cross-ID amb
   assert.deepEqual(resolveProject(M, "dash-fork"), { index: 0, migrated: payload.projectIds![0] });
   assert.deepEqual(resolveProject(M, "dashboard"), { index: -2, error: "projectAmbiguous" });
 });
+
+test("projectAliases resolves mapped raw IDs to their canonical ID", () => {
+  const M = buildModel({
+    ...payload,
+    projectAliases: {
+      "git:gitlab.example/one/dashboard": payload.projectIds![0],
+      "git:gitlab.example/missing/repo": "git:example.com/missing/repo",
+    },
+  });
+  assert.deepEqual(resolveProject(M, "git:gitlab.example/one/dashboard"), { index: 0, migrated: payload.projectIds![0] });
+  assert.deepEqual(resolveProject(M, "git:gitlab.example/missing/repo"), { index: -2, error: "projectUnknown" });
+});
