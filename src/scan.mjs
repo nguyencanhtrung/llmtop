@@ -1,10 +1,11 @@
 import { createHash } from "node:crypto";
 import { closeSync, createReadStream, existsSync, lstatSync, openSync, readSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { appendChunk, appendIntentPath, archiveHead, archiveLines, archivePath, hashHead, HEAD_BYTES, listArchived, liveHead, MIRROR_LINE_MAX, newChunks, readArchiveVersion, recoverPendingAppend, remoteArchives, rotate, sizeOf, copyOther, checkArchiveVersion } from "./archive.mjs";
 import { FILE_TABLES, openDb, transaction } from "./db.mjs";
 import { derive } from "./derive.mjs";
 import { withLock } from "./lock.mjs";
+import { isMirrorGeneration } from "./mirror-path.mjs";
 import { priceReport, readPrices } from "./prices.mjs";
 import { PROVIDERS } from "./providers/index.mjs";
 
@@ -64,18 +65,30 @@ async function scanLocked(config, options) {
   checkArchiveVersion(config.archive);
   const had = existsSync(config.database);
   const remotes = remoteArchives(config);
+  const providers = Object.entries(config.providers).map(([name, p]) => ({ ...PROVIDERS[name], root: p.transcripts, archive: join(config.archive, name) }));
+  const mirrors = scanMirrors(remotes, providers);
   let store = openDb(config.database);
   // Rows of a machine that is no longer registered, or whose mirror is gone: records are shared between sources,
   // so the database is built anew from the archives that remain.
   const sources = new Set(["local", ...remotes.map((r) => r.machine)]);
-  if (store.db.prepare("SELECT DISTINCT source FROM files").all().some((r) => !sources.has(r.source))) {
+  const removedSource = store.db.prepare("SELECT DISTINCT source FROM files").all().some((r) => !sources.has(r.source));
+  // A validated generation can omit a damaged file retained by the legacy mirror.
+  // Rebuild ownership from the visible copies, once the other mirrors are readable too.
+  const omittedFile = !mirrors.errors.length && mirrors.published.size && store.db.prepare("SELECT source, provider, path FROM files WHERE source <> 'local'").all().some(
+    (r) => mirrors.published.has(r.source) && Object.hasOwn(config.providers, r.provider) && !mirrors.work.has(`${r.source}:${r.provider}/${r.path}`),
+  );
+  if (removedSource || omittedFile) {
     store.abort();
     store = openDb(config.database, { fresh: true });
   }
   let totals;
   try {
     await recoverPendingAppend(config);
-    totals = await scanInto(store.db, config, had, remotes, options);
+    totals = await scanInto(store.db, config, had, { providers, remotes, mirrors }, options);
+    if (omittedFile && !removedSource && totals.machineErrors.length) {
+      const { machine, error } = totals.machineErrors[0];
+      throw new Error(`could not rebuild the index after mirror migration (${machine}: ${error})`);
+    }
   } catch (err) {
     store.abort();
     throw err;
@@ -84,13 +97,34 @@ async function scanLocked(config, options) {
   return totals;
 }
 
-async function scanInto(db, config, had, remotes, { onProgress = () => {} }) {
-  const providers = Object.entries(config.providers).map(([name, p]) => ({ ...PROVIDERS[name], root: p.transcripts, archive: join(config.archive, name) }));
+function scanMirrors(remotes, providers) {
+  const work = new Map();
+  const errors = [];
+  const published = new Set();
+  for (const { machine, root, error } of remotes) {
+    try {
+      if (error) throw new Error(error);
+      readArchiveVersion(root, true);
+      const found = [];
+      for (const p of providers) {
+        const base = { source: machine, remote: true, provider: p.name, dir: join(root, p.name), src: null };
+        for (const d of listArchived(base.dir, p.describe, true)) found.push({ ...d, ...base });
+      }
+      for (const d of found) work.set(`${machine}:${d.provider}/${d.rel}`, d);
+      if (isMirrorGeneration(basename(root))) published.add(machine);
+    } catch (err) {
+      errors.push({ machine, error: err.message });
+    }
+  }
+  return { work, errors, published };
+}
+
+async function scanInto(db, config, had, { providers, remotes, mirrors }, { onProgress = () => {} }) {
   const appendIntent = { intentPath: appendIntentPath(config), archiveRoot: config.archive };
   const reason = db.prepare("SELECT COUNT(*) n FROM files").get().n ? "update" : had ? "rebuild" : "first";
   const mains = new Set(db.prepare("SELECT session_id FROM files WHERE kind = 'main'").all().map((r) => r.session_id));
   const ingesters = new Map(providers.map((p) => [p.name, p.createIngester(db, config.timeZone, (id) => mains.has(id))]));
-  const totals = { files: 0, bytes: 0, sessions: 0, records: 0, generations: 0, copied: 0, machineErrors: [] };
+  const totals = { files: 0, bytes: 0, sessions: 0, records: 0, generations: 0, copied: 0, machineErrors: mirrors.errors };
   const sessionsBefore = db.prepare("SELECT COUNT(DISTINCT session_id) n FROM files WHERE kind = 'main' AND lines > 0").get().n;
 
   const getFile = db.prepare("SELECT * FROM files WHERE source = ? AND provider = ? AND path = ?");
@@ -115,28 +149,12 @@ async function scanInto(db, config, had, remotes, { onProgress = () => {} }) {
     for (const d of listArchived(p.archive, p.describe)) if (!work.has(`${p.name}/${d.rel}`)) work.set(`${p.name}/${d.rel}`, { ...d, ...base, src: null });
   }
   // Then what each machine's mirror holds for the providers configured here: read like transcripts the host deleted.
-  const failed = new Set();
+  const failed = new Set(mirrors.errors.map((e) => e.machine));
   const fail = (machine, err, d) => {
     if (!failed.has(machine)) totals.machineErrors.push({ machine, error: d ? `${join(d.provider, d.rel)}: ${err.message}` : err.message });
     failed.add(machine);
   };
-  for (const { machine, root, error } of remotes) {
-    if (error) {
-      fail(machine, { message: error });
-      continue;
-    }
-    try {
-      readArchiveVersion(root, true);
-      const found = [];
-      for (const p of providers) {
-        const base = { source: machine, remote: true, provider: p.name, dir: join(root, p.name), src: null };
-        for (const d of listArchived(base.dir, p.describe, true)) found.push({ ...d, ...base });
-      }
-      for (const d of found) work.set(`${machine}:${d.provider}/${d.rel}`, d);
-    } catch (err) {
-      fail(machine, err);
-    }
-  }
+  for (const [key, d] of mirrors.work) work.set(key, d);
   for (const d of work.values()) if (d.kind === "main") mains.add(d.sessionId);
   // Each job weighs the bytes it still has to ingest: the archive when it is ahead of the cursor, then the host's new bytes.
   const jobs = [];

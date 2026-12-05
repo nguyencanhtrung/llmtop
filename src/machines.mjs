@@ -9,7 +9,7 @@ import { loadConfig, normalizeMachines, ROOT } from "./config.mjs";
 import { localTime, table } from "./format.mjs";
 import { withLock } from "./lock.mjs";
 import { MIRROR_POINTER, MIRROR_PREFIX, mirrorArchiveRoot } from "./mirror-path.mjs";
-import { pruneMirrorGenerations, retainMissing, validateMirror } from "./mirror.mjs";
+import { prepareMirror, pruneMirrorGenerations } from "./mirror.mjs";
 import { compareSemver, fetchLatestVersion, registryUrl } from "./update.mjs";
 
 export const VERSION = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).version;
@@ -103,8 +103,7 @@ async function pullArchive(config, machine, dir, env, timeout) {
     const copied = await run("rsync", ["-rtc", ...reuse, "-e", `ssh ${SSH_OPTIONS.join(" ")}`,
       `${machine.host}:${machine.archive.replace(/\/+$/, "")}/`, `${stage}/`], env, timeout);
     if (copied.code !== 0) throw new Error(failure("rsync", copied));
-    retainMissing(previous, stage);
-    await validateMirror(stage, previous);
+    await prepareMirror(stage, previous);
 
     // Scan and show hold the same lock while resolving a published mirror.
     // A long, slow pull holds only this machine's pull lock.

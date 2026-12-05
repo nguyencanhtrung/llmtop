@@ -269,6 +269,36 @@ if [ -e "$FAKE_SSH/interrupted" ]; then exit 23; fi
   assert.deepEqual(readFileSync(w.mirror("alpha", relative)), valid(2));
 });
 
+test("migration retains readable legacy files and omits a damaged file removed at the source", needsRsync, async () => {
+  const w = world(["alpha"]);
+  const legacy = w.mirror("alpha");
+  const folder = join("claude", "demo");
+  const invalid = "damaged.jsonl.zst";
+  const damaged = zstdCompressSync('{"n":1}\n').subarray(0, -1);
+  const history = zstdCompressSync('{"n":2}\n');
+  const incoming = zstdCompressSync('{"n":3}\n');
+  mkdirSync(join(legacy, folder), { recursive: true });
+  writeFileSync(join(legacy, folder, invalid), damaged);
+  writeFileSync(join(legacy, folder, "history.jsonl.zst"), history);
+  writeFileSync(w.remote("alpha", folder, invalid), damaged);
+  writeFileSync(w.remote("alpha", folder, "incoming.jsonl.zst"), incoming);
+
+  const sync = async () => (await syncMachines(w.config(), { env: w.env }))[0];
+  const failed = await sync();
+  assert.equal(failed.ok, false);
+  assert.match(failed.error, /damaged\.jsonl\.zst/);
+  assert.equal(w.mirror("alpha"), legacy);
+
+  rmSync(w.remote("alpha", folder, invalid));
+  const migrated = await sync();
+  assert.equal(migrated.ok, true, migrated.error);
+  assert.deepEqual(tree(w.mirror("alpha")), {
+    [join(folder, "history.jsonl.zst")]: history.toString("hex"),
+    [join(folder, "incoming.jsonl.zst")]: incoming.toString("hex"),
+  });
+  assert.deepEqual(readFileSync(join(legacy, folder, invalid)), damaged);
+});
+
 test("simultaneous pulls serialize without taking the writer lock during transfer", { timeout: 10000 }, async () => {
   const w = world(["alpha"]);
   const config = w.config();

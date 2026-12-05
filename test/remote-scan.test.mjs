@@ -347,6 +347,37 @@ test("replacing a partially indexed mirror resets committed batches from the pre
   assert.equal(tokens(client).o, 112);
 });
 
+test("an invalid mirror pointer preserves indexed usage until a validated generation replaces it", async () => {
+  const { client } = clientHome();
+  const { remote } = await remoteHome();
+  const { remote: other, s: otherId } = await remoteHome(86);
+  mirror(remote, client, "box");
+  mirror(other, client, "other");
+  const config = configOf(client, ["box", "other"]);
+  const parent = dirname(mirrorDir(client, "box"));
+  const pointer = join(parent, "archive.current");
+  await scan(config);
+  assert.equal(tokens(client).o, 660);
+
+  writeFileSync(pointer, "mirror-123456\n");
+  assert.match((await scan(config)).machineErrors[0].error, /mirror generation missing/);
+  assert.equal(tokens(client).o, 660);
+
+  // Model a successful legacy migration that excluded the damaged transcript.
+  mkdirSync(join(parent, "mirror-123456"));
+  const otherFile = join(mirrorDir(client, "other"), "claude", "zeta", `${otherId}.jsonl.zst`);
+  const complete = readFileSync(otherFile);
+  writeFileSync(otherFile, complete.subarray(0, -1));
+  await assert.rejects(scan(config), /could not rebuild the index after mirror migration \(other:/);
+  assert.equal(tokens(client).o, 660);
+
+  writeFileSync(otherFile, complete);
+  const refreshed = await scan(config);
+  assert.deepEqual(refreshed.machineErrors, []);
+  assert.equal(tokens(client).o, 380);
+  assert.equal(existsSync(mirrorDir(client, "box")), true);
+});
+
 test("a mirror file that is not an archive, or holds a line too long to read, is its machine's error and no one else's", async () => {
   const { remote } = await remoteHome(2);
   const { client, s } = clientHome();
