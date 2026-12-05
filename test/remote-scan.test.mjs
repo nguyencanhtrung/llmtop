@@ -650,3 +650,75 @@ test("a mirrored codex archive brings its titles and subagent links from the mir
   await scan(configOf(claudeOnly, ["box"]));
   assert.deepEqual(tokens(claudeOnly), { q: 0, o: 0, i: 0 });
 });
+
+
+test("metadata-only mirror project updates refresh unchanged transcripts and unchanged maps skip derivation", async () => {
+  const { remote, s } = await remoteHome(98);
+  const { client } = clientHome();
+  mirror(remote, client, "box");
+  const config = configOf(client, ["box"]);
+  await scan(config);
+  const beforeTokens = tokens(client);
+  const saved = join(mirrorDir(client, "box"), "claude", "projects.json");
+  writeFileSync(saved, JSON.stringify({ [s]: "renamed-target" }));
+  const mirrorBefore = tree(mirrorDir(client, "box"));
+  const result = await scan(config);
+  assert.equal(result.records + result.files + result.generations, 0);
+  assert.equal(sessions(client).find((r) => r.id === s).project, "renamed-target");
+  assert.deepEqual(tokens(client), beforeTokens);
+  assert.deepEqual(tree(mirrorDir(client, "box")), mirrorBefore);
+  // A trigger witnesses actual session writes, independently of metadata key implementation.
+  const db = new DatabaseSync(config.database);
+  db.exec("CREATE TABLE derive_writes(n INTEGER); CREATE TRIGGER watch_derive AFTER UPDATE ON sessions BEGIN INSERT INTO derive_writes VALUES (1); END");
+  db.close();
+  writeFileSync(saved, JSON.stringify({ ignored: 42, [s]: "renamed-target" }, null, 2));
+  await scan(config);
+  assert.deepEqual(query(client, "SELECT * FROM derive_writes"), []);
+  const incremental = sessions(client);
+  rmSync(config.database);
+  await scan(config);
+  assert.deepEqual(sessions(client), incremental);
+  assert.deepEqual(tokens(client), beforeTokens);
+});
+
+test("rejected mirror metadata preserves accepted attribution and recovers without transcript changes", async () => {
+  const { remote, s } = await remoteHome(190);
+  const { client, s: local } = clientHome(191);
+  const { remote: healthy, s: other } = await remoteHome(192);
+  mirror(remote, client, "box");
+  mirror(healthy, client, "healthy");
+  const config = configOf(client, ["box", "healthy"]), root = mirrorDir(client, "box");
+  await scan(config);
+  const before = tokens(client);
+  const version = readFileSync(join(root, "VERSION"));
+  writeFileSync(join(root, "VERSION"), "99\n");
+  writeFileSync(join(root, "claude", "projects.json"), JSON.stringify({ [s]: "invalid-new-name" }));
+  writeFileSync(join(mirrorDir(client, "healthy"), "claude", "projects.json"), JSON.stringify({ [other]: "healthy-new-name" }));
+  writeTranscript(client.transcripts, "local", local, [assistant("2026-11-01T01:00:10Z", "local-continued", { output_tokens: 7, input_tokens: 2 })], { append: true });
+  const rejected = await scan(config);
+  assert.equal(rejected.machineErrors.length, 1);
+  assert.equal(sessions(client).find((r) => r.id === s).project, "zeta");
+  assert.equal(sessions(client).find((r) => r.id === other).project, "healthy-new-name");
+  assert.deepEqual(tokens(client), { q: before.q + 1, o: before.o + 7, i: before.i + 2 });
+  const priceTable = (rate) => `| model | from | input | output | cache read | cache write 5m | cache write 1h |
+| --- | --- | --- | --- | --- | --- | --- |
+| claude-opus-5-5 | 2026-01-01 | ${rate} | ${rate} | ${rate} | ${rate} | ${rate} |
+`;
+  writeFileSync(config.prices, priceTable(1));
+  await scan(config);
+  const firstCost = query(client, "SELECT cost FROM sessions WHERE id = ?", s)[0].cost;
+  assert.ok(firstCost > 0);
+  writeFileSync(config.prices, priceTable(2));
+  await scan(config);
+  assert.equal(query(client, "SELECT cost FROM sessions WHERE id = ?", s)[0].cost, firstCost * 2,
+    "rejected source still recomputes cost from accepted request rows");
+  assert.equal(sessions(client).find((r) => r.id === s).project, "zeta");
+  writeFileSync(join(root, "VERSION"), version);
+  writeFileSync(join(root, "claude", "projects.json"), JSON.stringify({ [s]: "accepted-new-name" }));
+  const recovered = await scan(config);
+  assert.equal(recovered.machineErrors.length, 0);
+  assert.equal(recovered.records, 0);
+  assert.equal(sessions(client).find((r) => r.id === s).project, "accepted-new-name");
+  assert.equal(sessions(client).find((r) => r.id === other).project, "healthy-new-name");
+  assert.deepEqual(tokens(client), { q: before.q + 1, o: before.o + 7, i: before.i + 2 });
+});

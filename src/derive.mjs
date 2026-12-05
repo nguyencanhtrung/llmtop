@@ -181,49 +181,112 @@ function matchFallbackPath(dir, cwdRepo, knownRepos, sortedKnown) {
   return null;
 }
 
+// The same ordered activity policy evaluates observed repositories and the
+// possible saved support. Unknown provenance never establishes a new identity.
+function selectActivity(repos, cwdRepo, incomplete) {
+  const totalW = repos.reduce((n, x) => n + x.w, 0);
+  const totalR = repos.reduce((n, x) => n + x.r, 0);
+  const totalScore = totalW + totalR;
+  const cwdEntry = cwdRepo ? repos.find((x) => x.name === cwdRepo.name) : null;
+  const cwdScore = (cwdEntry?.w ?? 0) + (cwdEntry?.r ?? 0);
+  const bestOther = repos.find((x) => (x.unresolved || !GENERIC_DIR_RE.test(x.name)) && (!cwdRepo || x.name !== cwdRepo.name)) ?? null;
+  // A real replacement needs a strict majority when saved evidence is missing.
+  const majority = (entry, value, total) => value >= 0.5 * total && (!incomplete || entry.unresolved || value > 0.5 * total);
+  if (cwdRepo && bestOther) {
+    const otherScore = bestOther.w + bestOther.r;
+    if (bestOther.w > 0 && bestOther.w > (cwdEntry?.w ?? 0) && majority(bestOther, bestOther.w, totalW)) return bestOther;
+    if (totalW === 0 && bestOther.r >= 3 && bestOther.r > (cwdEntry?.r ?? 0) && majority(bestOther, bestOther.r, totalR)) return bestOther;
+    if (bestOther.r >= 5 && otherScore >= 2 * cwdScore && majority(bestOther, otherScore, totalScore)) return bestOther;
+  }
+  if (!cwdRepo && bestOther && (bestOther.w > 0 || bestOther.r >= 2)
+    && (!incomplete || (bestOther.w > 0 ? majority(bestOther, bestOther.w, totalW) : totalW === 0 && majority(bestOther, bestOther.r, totalR)))) return bestOther;
+  if (incomplete && cwdEntry && ((cwdEntry.w > 0 && cwdEntry.w > 0.5 * totalW)
+    || (totalW === 0 && cwdEntry.r >= 3 && cwdEntry.r > 0.5 * totalR))) return cwdEntry;
+  return null;
+}
+
 function resolveSessionProject(cwd, repoUrl, pathWeights, existingProject, knownRepos, sortedKnown, gitCache, existsCache) {
-  const cwdRepo = cwd ? gitRepoOf(cwd, gitCache, existsCache) : null;
+  // A first scan needs the same possible historical support as a later scan.
+  // This reference is only a fallback name, never proof of repository identity.
+  const launch = projectOf(cwd, gitCache, existsCache);
   const urlRepo = repoFromUrl(repoUrl);
+  const missingName = launch && !launch.onDisk
+    ? matchSeg(basename(cwd), new Set(), knownRepos, sortedKnown) ?? launch.name : null;
+  const savedReference = existingProject ?? (launch?.onDisk ? launch.name : null) ?? urlRepo ?? missingName;
+  const cwdRepo = cwd ? gitRepoOf(cwd, gitCache, existsCache) : null;
   const byRepo = new Map();
+  const missingHeuristics = new Map();
+  let unknownW = 0, unknownR = 0;
   for (const [dir, [w, r]] of Object.entries(pathWeights ?? {})) {
-    let name = gitRepoOf(dir, gitCache, existsCache)?.name ?? null;
-    if (!name && (!checkExists(dir, existsCache) || inTmpDir(dir))) name = matchFallbackPath(dir, cwdRepo, knownRepos, sortedKnown);
-    if (!name) continue;
+    const live = checkExists(dir, existsCache);
+    // Live temporary known-name paths are heuristic evidence in every mode.
+    // Missing paths nominate no replacement under uncertainty.
+    const name = gitRepoOf(dir, gitCache, existsCache)?.name
+      ?? (live && inTmpDir(dir) ? matchFallbackPath(dir, cwdRepo, knownRepos, sortedKnown) : null);
+    if (!name) {
+      if (!live) {
+        unknownW += w; unknownR += r;
+        const hint = matchFallbackPath(dir, cwdRepo, knownRepos, sortedKnown);
+        if (hint) {
+          const cur = missingHeuristics.get(hint) ?? { name: hint, w: 0, r: 0 };
+          cur.w += w; cur.r += r;
+          missingHeuristics.set(hint, cur);
+        }
+      }
+      continue;
+    }
     const cur = byRepo.get(name) ?? { name, w: 0, r: 0 };
     cur.w += w;
     cur.r += r;
     byRepo.set(name, cur);
   }
-  const repos = [...byRepo.values()].sort((a, b) => (b.w - a.w) || ((b.w + b.r) - (a.w + a.r)));
-  const totalW = repos.reduce((n, x) => n + x.w, 0);
-  const totalR = repos.reduce((n, x) => n + x.r, 0);
-  const totalScore = totalW + totalR;
-  const cwdEntry = cwdRepo ? byRepo.get(cwdRepo.name) : null;
-  const cwdScore = (cwdEntry?.w ?? 0) + (cwdEntry?.r ?? 0);
-  const bestOther = repos.find((x) => !GENERIC_DIR_RE.test(x.name) && (!cwdRepo || x.name !== cwdRepo.name)) ?? null;
-
-  if (cwdRepo && bestOther) {
-    const otherScore = bestOther.w + bestOther.r;
-    if (bestOther.w > 0 && bestOther.w > (cwdEntry?.w ?? 0) && bestOther.w >= 0.5 * totalW) return bestOther.name;
-    if (totalW === 0 && bestOther.r >= 3 && bestOther.r > (cwdEntry?.r ?? 0) && bestOther.r >= 0.5 * totalR) return bestOther.name;
-    if (bestOther.r >= 5 && otherScore >= 2 * cwdScore && otherScore >= 0.5 * totalScore) return bestOther.name;
+  const order = (repos) => repos.sort((a, b) => (b.w - a.w) || ((b.w + b.r) - (a.w + a.r))
+    || (Number(Boolean(b.unresolved)) - Number(Boolean(a.unresolved))));
+  const repos = order([...byRepo.values()]);
+  const missingLaunch = Boolean(cwd && !launch?.onDisk);
+  const activityCwd = cwdRepo ?? (missingLaunch ? { name: null } : null);
+  // Recover a generic launch placeholder after activity selection too: selecting
+  // its votes must not bypass URL/meaningful-name recovery.
+  const recover = (name, candidates = repos) => {
+    if (!cwdRepo || name !== cwdRepo.name || !GENERIC_DIR_RE.test(name)) return name;
+    if (urlRepo && !GENERIC_DIR_RE.test(urlRepo)) return urlRepo;
+    return candidates.find((x) => !GENERIC_DIR_RE.test(x.name) && x.name !== cwdRepo.name)?.name ?? name;
+  };
+  const fallback = cwdRepo?.name ?? urlRepo ?? missingName ?? launch?.name ?? null;
+  const normal = recover(selectActivity(repos, activityCwd, false)?.name ?? fallback);
+  const missing = missingLaunch || unknownW > 0 || unknownR > 0;
+  // Preserve historical known-name recovery for missing paths when live
+  // evidence supports the reference. These hints cannot defeat uncertainty.
+  const complete = new Map([...byRepo].map(([name, entry]) => [name, { ...entry }]));
+  for (const [name, hint] of missingHeuristics) {
+    const cur = complete.get(name) ?? { name, w: 0, r: 0 };
+    cur.w += hint.w; cur.r += hint.r;
+    complete.set(name, cur);
   }
-  if (!cwdRepo && urlRepo) return urlRepo;
-  if (!cwdRepo && bestOther && (bestOther.w > 0 || bestOther.r >= 2)) return bestOther.name;
-  if (cwdRepo) {
-    if (GENERIC_DIR_RE.test(cwdRepo.name)) {
-      if (urlRepo && !GENERIC_DIR_RE.test(urlRepo)) return urlRepo;
-      if (bestOther) return bestOther.name;
-    }
-    return cwdRepo.name;
-  }
-  if (urlRepo) return urlRepo;
-  const p = projectOf(cwd, gitCache, existsCache);
-  if (p && !p.onDisk) {
-    const segHit = matchSeg(basename(cwd), new Set(), knownRepos, sortedKnown);
-    if (segHit) return segHit;
-  }
-  return p && !p.onDisk && existingProject ? existingProject : (p?.name ?? null);
+  const completeRepos = order([...complete.values()]);
+  const completeResult = recover(selectActivity(completeRepos, activityCwd, false)?.name ?? fallback, completeRepos);
+  // An unsaved generic launch placeholder uses ordinary name recovery; an
+  // established saved name remains the preservation boundary.
+  const reference = existingProject ?? recover(savedReference, completeRepos);
+  const observable = normal === reference || (launch?.onDisk && (launch.name === reference || recover(launch.name) === reference))
+    || repos.some((x) => recover(x.name) === reference);
+  // Known missing-path names can recover a target from a live launch fallback
+  // at any scan cadence, but cannot displace an established non-launch target.
+  const launchReference = launch?.onDisk && (launch.name === reference || recover(launch.name) === reference);
+  const knownNameRecovery = launchReference && missingHeuristics.has(completeResult);
+  if (!missing || knownNameRecovery || (observable && completeResult === reference)) return completeResult;
+  // Unknown provenance enters the same ranking once, as possible reference
+  // support. It does not change which live candidates are available.
+  const referenceEntry = byRepo.get(reference);
+  const uncertain = order([...repos.filter((x) => x.name !== reference), {
+    name: reference, w: unknownW + (referenceEntry?.w ?? 0), r: unknownR + (referenceEntry?.r ?? 0), unresolved: true,
+  }]);
+  const selected = selectActivity(uncertain, activityCwd, true);
+  // A concrete replacement must equal the reference-independent complete result.
+  // Otherwise stricter thresholds or regrouped missing hints could select a
+  // transient winner that loses as soon as its saved name becomes observable.
+  const replacement = selected && !selected.unresolved ? recover(selected.name) : null;
+  return replacement !== null && replacement === completeResult ? replacement : reference;
 }
 
 // Each session's resolved project, kept in archive/<provider>/projects.json so a database rebuilt after the
@@ -234,7 +297,9 @@ function readProjects(config, archive = config.archive) {
   const out = {};
   for (const provider of Object.keys(config.providers)) {
     try {
-      out[provider] = JSON.parse(readRegular(projectsPath(archive, provider)) ?? "{}");
+      const parsed = JSON.parse(readRegular(projectsPath(archive, provider)) ?? "{}");
+      out[provider] = parsed && typeof parsed === "object" && !Array.isArray(parsed)
+        ? Object.fromEntries(Object.entries(parsed).filter(([, name]) => typeof name === "string")) : {};
     } catch {
       out[provider] = {};
     }
@@ -291,13 +356,20 @@ function expandDirtySessions(db, dirtySessions) {
   return expanded;
 }
 
-export function derive(db, config, { dirtySessions = null, full = false } = {}) {
+export function derive(db, config, { dirtySessions = null, full = false, failedSources = new Set() } = {}) {
   const pricesText = existsSync(config.prices) ? readFileSync(config.prices, "utf8") : "";
+  const savedProjects = readProjects(config);
+  const remoteProjects = new Map(remoteArchives(config).filter((r) => r.root && !failedSources.has(r.machine)).map((r) => [r.machine, readProjects(config, r.root)]));
+  const projectsHash = () => sha256(JSON.stringify(
+    [["local", savedProjects], ...[...remoteProjects].sort(([a], [b]) => a.localeCompare(b))]
+      .map(([source, providers]) => [source, Object.entries(providers).sort(([a], [b]) => a.localeCompare(b))
+        .map(([provider, names]) => [provider, sortedJson(names)])]),
+  ));
   const deriveKey = sha256(`${config.timeZone}\n${pricesText}`);
   const getMeta = db.prepare("SELECT value FROM meta WHERE key = ?");
   const putMeta = db.prepare("INSERT INTO meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value");
   const prevKey = getMeta.get("derive_key")?.value;
-  const forceFull = full || dirtySessions === null || prevKey !== deriveKey;
+  const forceFull = full || dirtySessions === null || prevKey !== deriveKey || getMeta.get("projects_hash")?.value !== projectsHash();
   if (!forceFull && dirtySessions.size === 0) return;
 
   const expandedDirty = forceFull ? null : expandDirtySessions(db, dirtySessions);
@@ -310,8 +382,6 @@ export function derive(db, config, { dirtySessions = null, full = false } = {}) 
       MIN(own_first) OVER (PARTITION BY session_id) first_ts, MAX(own_last) OVER (PARTITION BY session_id) last_ts,
       ROW_NUMBER() OVER (PARTITION BY session_id ORDER BY ${COPY_ORDER}) nth FROM files WHERE kind = 'main')
     WHERE nth = 1 ORDER BY id`).all();
-  const savedProjects = readProjects(config);
-  const remoteProjects = new Map(remoteArchives(config).filter((r) => r.root).map((r) => [r.machine, readProjects(config, r.root)]));
   const existing = new Map(Object.values(savedProjects).flatMap((m) => Object.entries(m)));
   for (const s of db.prepare("SELECT id, project FROM sessions WHERE project IS NOT NULL").all()) existing.set(s.id, s.project);
   const titles = db.prepare("SELECT kind, title FROM titles WHERE file_id = ? ORDER BY line DESC");
@@ -397,7 +467,7 @@ export function derive(db, config, { dirtySessions = null, full = false } = {}) 
     for (const f of targetFiles) {
       const ms = sessionMeta.get(f.session_id);
       // A session of another machine keeps the project that machine resolved, else its folder's name: its paths are not this disk's.
-      const project = f.source !== "local" ? mirrorProject(remoteProjects.get(f.source)?.[f.provider], f.session_id) ?? (f.cwd ? basename(f.cwd) || "(no project)" : null) : resolveSessionProject(f.cwd, ms?.repo_url ?? null, ms?.pathWeights ?? null, existing.get(f.session_id), knownRepos, sortedKnown, gitCache, existsCache);
+      const project = failedSources.has(f.source) ? existing.get(f.session_id) ?? null : f.source !== "local" ? mirrorProject(remoteProjects.get(f.source)?.[f.provider], f.session_id) ?? (f.cwd ? basename(f.cwd) || "(no project)" : null) : resolveSessionProject(f.cwd, ms?.repo_url ?? null, ms?.pathWeights ?? null, existing.get(f.session_id), knownRepos, sortedKnown, gitCache, existsCache);
       const t = titles.all(f.id);
       const title = t.find((x) => x.kind === "custom")?.title ?? t.find((x) => x.kind === "ai")?.title ?? (firstOwner.get(f.session_id)?.text ? firstLine(firstOwner.get(f.session_id).text) : null);
 
@@ -475,4 +545,7 @@ export function derive(db, config, { dirtySessions = null, full = false } = {}) 
   }
   markRebuilds(db, prices, forceFull ? null : expandedDirty);
   saveProjects(db, config, savedProjects);
+  // Include names just saved by this derive, so an unchanged scan stays a no-op.
+  Object.assign(savedProjects, readProjects(config));
+  putMeta.run("projects_hash", projectsHash());
 }
