@@ -331,11 +331,17 @@ for (const removeHub of [false, true]) test(`saved hub target survives deletion 
   assert.equal(home.run("scan").code, 0);
   assert.equal(projectsOf(home)[s], "targetapp");
   if (removeHub) rmSync(hub, { recursive: true });
-  // Unresolved historical paths must not defeat valid new target evidence.
+  // A tie with unavailable historical work is insufficient; sustained work wins.
   writeTranscript(home.transcripts, "slug", s, [edit("next-edit", join(next, "main.ts"))], { append: true });
   assert.equal(home.run("scan").code, 0);
+  assert.equal(projectsOf(home)[s], "targetapp");
+  rmSync(join(home.data, "usage.db"));
+  assert.equal(home.run("scan").code, 0);
+  assert.equal(projectsOf(home)[s], "targetapp");
+  writeTranscript(home.transcripts, "slug", s, [edit("next-edit-2", join(next, "main.ts"))], { append: true });
+  assert.equal(home.run("scan").code, 0);
   assert.equal(projectsOf(home)[s], "nextapp");
-  assert.equal(counts(home).requests, original.requests + 1);
+  assert.equal(counts(home).requests, original.requests + 2);
   const incremental = projectsOf(home);
   const totals = counts(home);
   rmSync(join(home.data, "usage.db"));
@@ -344,7 +350,7 @@ for (const removeHub of [false, true]) test(`saved hub target survives deletion 
   assert.deepEqual(counts(home), totals);
 });
 
-for (const historical of ["none", "hub writes", "hub reads", "other writes", "continued reads"]) test(`saved target uses fresh activity after deletion (${historical})`, () => {
+for (const historical of ["none", "hub writes", "hub reads", "other writes", "continued reads"]) test(`saved target requires sufficient cumulative activity after deletion (${historical})`, () => {
   const home = makeHome();
   const hub = join(home.dir, "hubapp"), target = join(hub, "targetapp"), other = join(home.dir, "otherapp");
   for (const dir of [hub, target, other]) mkdirSync(join(dir, ".git"), { recursive: true });
@@ -363,12 +369,12 @@ for (const historical of ["none", "hub writes", "hub reads", "other writes", "co
   assert.equal(projectsOf(home)[s], "targetapp", "old surviving activity cannot replace the missing target");
   rmSync(join(home.data, "usage.db"));
   assert.equal(home.run("scan").code, 0);
-  assert.equal(projectsOf(home)[s], "targetapp", "rebuild has no proof old activity is new");
+  assert.equal(projectsOf(home)[s], "targetapp", "historical target activity still outweighs surviving activity");
   if (historical === "continued reads") {
     for (let i = 0; i < 3; i++) {
       writeTranscript(home.transcripts, "slug", s, [tool(`read-${i}`, join(hub, "main.ts"), "Read")], { append: true });
       assert.equal(home.run("scan").code, 0);
-      assert.equal(projectsOf(home)[s], i === 2 ? "hubapp" : "targetapp");
+      assert.equal(projectsOf(home)[s], "targetapp");
     }
   }
   writeTranscript(home.transcripts, "slug", s, Array.from({ length: 10 }, (_, i) => tool(`hub-${i}`, join(hub, "main.ts"))), { append: true });
@@ -422,7 +428,7 @@ for (const scenario of ["generic cwd", "temp known-name", "weighted tie"]) test(
   assert.equal(run(true), run(false));
 });
 
-test("missing launch directory retains the checkpoint while continued reads accumulate", () => {
+test("missing launch directory allows cumulative reads to reach the read threshold", () => {
   const home = makeHome();
   const cwd = join(home.dir, "hubapp"), target = join(home.dir, "realapp");
   for (const dir of [cwd, target]) mkdirSync(join(dir, ".git"), { recursive: true });
@@ -495,5 +501,31 @@ for (const interim of [false, true]) test(`unresolved new target edits cannot be
   rmSync(join(home.data, "usage.db"));
   assert.equal(home.run("scan").code, 0);
   assert.equal(projectsOf(home)[session], "targetapp");
+  assert.deepEqual(counts(home), totals);
+});
+
+for (const schedule of ["interim", "delete", "rebuild"]) test(`one hub edit cannot replace ten target edits (${schedule})`, () => {
+  const home = makeHome();
+  const hub = join(home.dir, "hubapp"), target = join(home.dir, "targetapp");
+  for (const dir of [hub, target]) mkdirSync(join(dir, ".git"), { recursive: true });
+  const s = sid(126);
+  const edit = (id, dir) => assistant("2026-11-01T01:00:05Z", id, { input_tokens: 10, output_tokens: 5 }, {
+    rec: { cwd: hub }, content: [{ type: "tool_use", id: `tu-${id}`, name: "Edit", input: { file_path: join(dir, "main.ts") } }],
+  });
+  writeTranscript(home.transcripts, "slug", s, [user("2026-11-01T01:00:00Z", "work", { cwd: hub }),
+    ...Array.from({ length: 10 }, (_, i) => edit(`target-${i}`, target))]);
+  assert.equal(home.run("scan").code, 0);
+  assert.equal(projectsOf(home)[s], "targetapp");
+  writeTranscript(home.transcripts, "slug", s, [edit("hub", hub)], { append: true });
+  if (schedule === "interim") assert.equal(home.run("scan").code, 0);
+  rmSync(target, { recursive: true });
+  if (schedule === "rebuild") rmSync(join(home.data, "usage.db"));
+  assert.equal(home.run("scan").code, 0);
+  assert.equal(projectsOf(home)[s], "targetapp");
+  const totals = counts(home);
+  assert.equal(totals.requests, 11);
+  rmSync(join(home.data, "usage.db"));
+  assert.equal(home.run("scan").code, 0);
+  assert.equal(projectsOf(home)[s], "targetapp");
   assert.deepEqual(counts(home), totals);
 });

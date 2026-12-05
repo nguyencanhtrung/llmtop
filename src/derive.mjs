@@ -193,14 +193,10 @@ function missingSavedProjectEvidence(cwd, pathWeights, existingProject, gitCache
   return !dirs.some((dir) => gitRepoOf(dir, gitCache, existsCache)?.name === existingProject);
 }
 
-function resolveSessionProject(cwd, repoUrl, pathWeights, existingProject, knownRepos, sortedKnown, gitCache, existsCache, previousWeights) {
+function resolveSessionProject(cwd, repoUrl, pathWeights, existingProject, knownRepos, sortedKnown, gitCache, existsCache) {
   const incomplete = missingSavedProjectEvidence(cwd, pathWeights, existingProject, gitCache, existsCache);
-  // Unavailable saved-target evidence removes historical votes. Compare new activity
-  // in that case; a missing checkpoint (upgrade/rebuild) establishes a baseline.
-  if (incomplete) {
-    pathWeights = Object.fromEntries(Object.entries(pathWeights ?? {}).map(([dir, pair]) => [dir,
-      pair.map((n, i) => previousWeights ? Math.max(0, n - (previousWeights[dir]?.[i] ?? 0)) : 0)]));
-  }
+  // Keep cumulative history in the denominator even when its directories cannot
+  // nominate a replacement. Deletion must not amplify surviving activity.
   const cwdRepo = cwd ? gitRepoOf(cwd, gitCache, existsCache) : null;
   const urlRepo = repoFromUrl(repoUrl);
   const byRepo = new Map();
@@ -227,15 +223,15 @@ function resolveSessionProject(cwd, repoUrl, pathWeights, existingProject, known
 
   if (cwdRepo && bestOther) {
     const otherScore = bestOther.w + bestOther.r;
-    if (bestOther.w > 0 && bestOther.w > (cwdEntry?.w ?? 0) && bestOther.w >= 0.5 * totalW) return bestOther.name;
-    if (totalW === 0 && bestOther.r >= 3 && bestOther.r > (cwdEntry?.r ?? 0) && bestOther.r >= 0.5 * totalR) return bestOther.name;
-    if (bestOther.r >= 5 && otherScore >= 2 * cwdScore && otherScore >= 0.5 * totalScore) return bestOther.name;
+    if (bestOther.w > 0 && bestOther.w > (cwdEntry?.w ?? 0) && bestOther.w >= 0.5 * totalW && (!incomplete || bestOther.w > 0.5 * totalW)) return bestOther.name;
+    if (totalW === 0 && bestOther.r >= 3 && bestOther.r > (cwdEntry?.r ?? 0) && bestOther.r >= 0.5 * totalR && (!incomplete || bestOther.r > 0.5 * totalR)) return bestOther.name;
+    if (bestOther.r >= 5 && otherScore >= 2 * cwdScore && otherScore >= 0.5 * totalScore && (!incomplete || otherScore > 0.5 * totalScore)) return bestOther.name;
   }
   if (!cwdRepo && !incomplete && urlRepo) return urlRepo;
   if (!cwdRepo && bestOther && (bestOther.w > 0 || bestOther.r >= 2)
-    && (!incomplete || (bestOther.w > 0 ? bestOther.w >= 0.5 * totalW : totalW === 0 && bestOther.r >= 0.5 * totalR))) return bestOther.name;
-  if (incomplete && cwdEntry && ((cwdEntry.w > 0 && cwdEntry.w >= 0.5 * totalW)
-    || (totalW === 0 && cwdEntry.r >= 3 && cwdEntry.r >= 0.5 * totalR))) return cwdRepo.name;
+    && (!incomplete || (bestOther.w > 0 ? bestOther.w > 0.5 * totalW : totalW === 0 && bestOther.r > 0.5 * totalR))) return bestOther.name;
+  if (incomplete && cwdEntry && ((cwdEntry.w > 0 && cwdEntry.w > 0.5 * totalW)
+    || (totalW === 0 && cwdEntry.r >= 3 && cwdEntry.r > 0.5 * totalR))) return cwdRepo.name;
   // Preserve saved attribution only when evidence is incomplete. Complete
   // evidence uses the same resolution order regardless of earlier scans.
   if (incomplete) return existingProject;
@@ -322,10 +318,10 @@ function expandDirtySessions(db, dirtySessions) {
   return expanded;
 }
 
-export function derive(db, config, { dirtySessions = null, full = false } = {}) {
+export function derive(db, config, { dirtySessions = null, full = false, failedSources = new Set() } = {}) {
   const pricesText = existsSync(config.prices) ? readFileSync(config.prices, "utf8") : "";
   const savedProjects = readProjects(config);
-  const remoteProjects = new Map(remoteArchives(config).filter((r) => r.root).map((r) => [r.machine, readProjects(config, r.root)]));
+  const remoteProjects = new Map(remoteArchives(config).filter((r) => r.root && !failedSources.has(r.machine)).map((r) => [r.machine, readProjects(config, r.root)]));
   const projectsHash = () => sha256(JSON.stringify(
     [["local", savedProjects], ...[...remoteProjects].sort(([a], [b]) => a.localeCompare(b))]
       .map(([source, providers]) => [source, Object.entries(providers).sort(([a], [b]) => a.localeCompare(b))
@@ -433,15 +429,7 @@ export function derive(db, config, { dirtySessions = null, full = false } = {}) 
     for (const f of targetFiles) {
       const ms = sessionMeta.get(f.session_id);
       // A session of another machine keeps the project that machine resolved, else its folder's name: its paths are not this disk's.
-      const weightsKey = `project_weights:${f.session_id}`;
-      const previousWeights = getMeta.get(weightsKey)?.value;
-      const project = f.source !== "local" ? mirrorProject(remoteProjects.get(f.source)?.[f.provider], f.session_id) ?? (f.cwd ? basename(f.cwd) || "(no project)" : null) : resolveSessionProject(f.cwd, ms?.repo_url ?? null, ms?.pathWeights ?? null, existing.get(f.session_id), knownRepos, sortedKnown, gitCache, existsCache, previousWeights ? JSON.parse(previousWeights) : null);
-      // Retain the baseline while evidence is incomplete, so subthreshold work
-      // accumulates across scans instead of being forgotten at each refresh.
-      if (f.source === "local" && (!previousWeights || project !== existing.get(f.session_id)
-        || !missingSavedProjectEvidence(f.cwd, ms?.pathWeights, existing.get(f.session_id), gitCache, existsCache))) {
-        putMeta.run(weightsKey, JSON.stringify(ms?.pathWeights ?? {}));
-      }
+      const project = failedSources.has(f.source) ? existing.get(f.session_id) ?? null : f.source !== "local" ? mirrorProject(remoteProjects.get(f.source)?.[f.provider], f.session_id) ?? (f.cwd ? basename(f.cwd) || "(no project)" : null) : resolveSessionProject(f.cwd, ms?.repo_url ?? null, ms?.pathWeights ?? null, existing.get(f.session_id), knownRepos, sortedKnown, gitCache, existsCache);
       const t = titles.all(f.id);
       const title = t.find((x) => x.kind === "custom")?.title ?? t.find((x) => x.kind === "ai")?.title ?? (firstOwner.get(f.session_id)?.text ? firstLine(firstOwner.get(f.session_id).text) : null);
 

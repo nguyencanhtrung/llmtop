@@ -458,7 +458,7 @@ async function scanInto(db, config, had, { providers, remotes, mirrors }, { onPr
     }
   }
 
-  derive(db, config, { dirtySessions, full: reason !== "update" });
+  derive(db, config, { dirtySessions, full: reason !== "update", failedSources: failed });
   const sessionsAfter = db.prepare("SELECT COUNT(DISTINCT session_id) n FROM files WHERE kind = 'main' AND lines > 0").get().n;
   totals.sessions = sessionsAfter - sessionsBefore;
   totals.prices = { report: priceReport(db), errors: readPrices(config).errors };
