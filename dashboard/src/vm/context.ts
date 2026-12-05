@@ -31,12 +31,15 @@ function buildCompactions(C: Compaction[]) {
   const main = C.filter((x) => !x.sub), auto = C.filter((x) => x.auto === 1);
   const parts = [auto.filter((x) => !x.sub).length, main.filter((x) => x.auto === 0).length, C.length - main.length];
   const measured = median(auto.filter((x) => !x.sub).map((x) => x.pre)) ?? median(auto.map((x) => x.pre)), fire = measured && round5(measured), kept = median(main.map((x) => x.kept));
+  const paired = C.filter((x) => x.beforeRequest !== null && x.kept !== null);
+  const before = median(paired.map((x) => x.beforeRequest)), after = median(paired.map((x) => x.kept));
+  const adjacent = before === null || after === null ? null : { before, after, count: paired.length };
   const waits = C.map((x) => x.wait).filter((x): x is number => x !== null);
   const priced = C.filter((x) => x.sum !== null), sum = priced.reduce((n, x) => n + x.sum!, 0) / (priced.length || 1), rb = C.reduce((n, x) => n + x.rb, 0) / C.length;
   const soon = new Set(main.filter((x) => x.tail !== null && x.tail < TAIL).map((x) => x.s)).size;
   const groups = [1, 2, 3, 4].map((k) => main.filter((x) => (k < 4 ? x.nth === k : x.nth >= 4)));
   const intervals = groups.map((g) => ({ count: g.length, kept: median(g.map((x) => x.kept)), next: median(g.map((x) => x.next)), turns: median(g.map((x) => x.turns)) }));
-  return { count: C.length, mainCount: main.length, parts, fire, kept, wait: median(waits), totalWait: waits.reduce((a, b) => a + b, 0), sum, rb, soon, intervals };
+  return { count: C.length, mainCount: main.length, parts, fire, kept, adjacent, wait: median(waits), timedCount: waits.length, totalWait: waits.reduce((a, b) => a + b, 0), sum, rb, soon, intervals };
 }
 
 function buildReading(M: Model, F: Fact[], X: Ctx[]) {

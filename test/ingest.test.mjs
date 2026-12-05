@@ -184,3 +184,18 @@ test("a skill's source follows the folder the host loaded it from", () => {
   assert.equal(skillSource("/home/u/.claude-work/skills/notes", home, cfg), "personal");
   assert.equal(skillSource("/home/u/.claude-work/plugins/cache/x/skills/pdf", home, cfg), "plugin");
 });
+
+test("Claude retains cumulative usage updates for one response across scans", () => {
+  const home = makeHome();
+  const session = sid(98);
+  const ts = "2026-11-01T01:00:01Z";
+  const partial = assistant(ts, "msg-stream", { input_tokens: 5, cache_creation_input_tokens: 40, cache_read_input_tokens: 100, output_tokens: 2 });
+  const final = assistant(ts, "msg-stream", { input_tokens: 5, cache_creation_input_tokens: 40, cache_read_input_tokens: 100, output_tokens: 25 });
+  const stale = assistant(ts, "msg-stream", { input_tokens: 5, cache_creation_input_tokens: 40, cache_read_input_tokens: 100, output_tokens: 10 });
+  writeTranscript(home.transcripts, "slug", session, [partial]);
+  assert.equal(home.run("scan").code, 0);
+  writeTranscript(home.transcripts, "slug", session, [partial, final, stale]);
+  assert.equal(home.run("scan").code, 0);
+  const { total } = JSON.parse(home.run("usage", "--until", "2026-11-01", "--json").stdout);
+  assert.deepEqual([total.q, total.i, total.cw, total.cr, total.o], [1, 5, 40, 100, 25]);
+});

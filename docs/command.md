@@ -1,0 +1,55 @@
+# llmtop command reference
+
+Run `llmtop` after installing the package. From the repository root, replace `llmtop` with `node bin/llmtop.mjs`. Use Node.js 22.18+ or 24+.
+
+## Query usage from an agent or script
+
+Use the CLI with `--json` to query the local index without starting the dashboard. Parse stdout and check the exit status and stderr separately.
+
+```bash
+llmtop usage --days 14 --by provider --json
+llmtop usage --since 2026-01-01 --until 2026-01-31 --provider claude --by day --json
+llmtop usage --days 7 --machine local --by session --json
+llmtop usage --days 30 --by skill --json
+llmtop prices --json
+llmtop machine list --json
+```
+
+- `usage` defaults to 14 days ending today and groups by day and model. Date boundaries are inclusive in the configured timezone. Supply `--until YYYY-MM-DD` alone to start at the earliest indexed usage date. Supply `--since YYYY-MM-DD` alone to end today.
+- `--by` accepts `day`, `hour`, `provider`, `machine`, `model`, `effort`, `project`, `session`, `tool`, `skill`, or `subagent`. Tool, skill, and subagent groups cover sessions with usage that matches the query.
+- Filters can be combined. Use `--provider claude|codex|agy`, `--machine local` or a registered name, `--project NAME`, `--model FAMILY`, and `--effort LEVEL`. Discover filter values with the corresponding unfiltered grouping.
+- Usage JSON returns `from`, `to`, `total` and `groups[].rows`. The token fields are `i` (uncached input), `cr` (cache read), `cw` (cache write), `o` (output), `th` (reported thinking within output), and `tokens` (total). `q` is the request count and `c` is cost in USD. Read `unpriced` and `total.costGaps` when reporting costs.
+- `show SESSION:LINE` and `show SESSION/AGENT:LINE` return one raw archived record. Use an unambiguous session ID prefix and a 1-based archived line number. Raw records can contain prompts, tool output, and paths.
+- `usage`, `prices` and `show` can rebuild an older index from local data and report the rebuild on stderr. If no index exists, initialize it with `LLMTOP_NO_SYNC=1 llmtop scan`.
+
+When the dashboard is running, `GET /api/data` returns the dashboard dataset and machine sync status. `GET /api/scan/progress` reports scan progress. Use `llmtop usage --json` for filtered aggregate queries.
+
+## Compare token totals
+
+For all indexed history through a specific date, provide the provider and cutoff without `--since`. This example uses `jq` to extract the date range and token breakdown.
+
+```bash
+llmtop usage --provider codex --until 2026-12-05 --by provider --json |
+  jq '{from, to, total: (.total | {tokens, i, cr, cw, o, th, q, sessions})}'
+```
+
+`tokens = i + cr + cw + o`. Codex input already contains its cache categories, so llmtop splits them out before summing. Modern Codex logs use per-response usage, deduplicated by response ID. For older logs, llmtop derives increments from consecutive cumulative counters when available. Claude reports uncached input, cache reads and cache writes separately, and llmtop counts each response once using its cumulative usage. The thinking breakdown is included in output.
+
+Compare the same provider, cutoff, timezone and machine coverage. Codex account activity includes cached input, uncached input and output. Its lifetime figure comes from the account service, whereas llmtop counts usage recorded in the archives it can read. Claude session summaries can cover usage that has no individual request in a transcript. llmtop's date, model and effort breakdowns count transcript requests. Overview shows **Output / total tokens** (`o` / `tokens`). The previous-period comparison and sparkline use output tokens. [Codex activity semantics](https://github.com/openai/codex/pull/25315) · [Claude cache accounting](https://platform.claude.com/docs/en/build-with-claude/prompt-caching)
+
+## Operations
+
+| Command | What it does |
+| --- | --- |
+| `llmtop --help` / `llmtop --version` | Print command help or the installed version |
+| `llmtop scan` | Sync registered machines, append new transcript lines to the archive, and index usage. Prefix with `LLMTOP_NO_SYNC=1` to skip remote sync |
+| `llmtop serve [--port N] [--daemon]` | Run the dashboard in the foreground, or in the background with `--daemon` |
+| `llmtop start [--port N]` / `llmtop stop` | Start or stop the background dashboard. The default port is 4310 |
+| `llmtop machine add NAME HOST [--command CMD] [--archive PATH]` | Register and verify a remote machine. With the default setup, it may install or update llmtop there |
+| `llmtop machine list [--json]` | Read registered machines and their last sync status |
+| `llmtop machine remove NAME` | Remove a machine and delete its copied archive |
+| `llmtop update --check [--json]` | Check npm for the latest release |
+| `llmtop update [--force]` | Upgrade the global install and scan with the new version |
+| `llmtop uninstall [--dry-run] [--purge] [--yes]` | Remove the global install. Use `--dry-run` to preview, or `--purge` to also remove llmtop's config and data |
+
+Use `LLMTOP_CONFIG` to select a config file and `LLMTOP_DATA` to select a data directory. See the [example config](../llmtop.config.example.json) and [multi-machine setup](../README.md#multiple-machines).

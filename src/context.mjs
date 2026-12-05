@@ -40,9 +40,11 @@ export function compactionsOf(reqs, comps, owners) {
       const t = Date.parse(c.ts), next = list[k + 1] ? Date.parse(list[k + 1].ts) : Infinity;
       const after = at.findIndex((x) => x > t), i = after < 0 ? rs.length : after;
       const before = rs[i - 1] ?? null, first = rs[i] ?? null;
+      const previous = k ? Date.parse(list[k - 1].ts) : -Infinity;
+      const adjacent = before && first && at[i - 1] > previous && at[i] < next;
       const span = at.filter((x) => x > t && x < next).length;
       out.push({
-        c, sub: agent !== "", before, after: first, nth: k + 1,
+        c, sub: agent !== "", before, after: first, adjacent, nth: k + 1,
         // Requests and owner turns up to the next compaction on the thread; for the last one, the requests that followed.
         next: k + 1 < list.length ? span : null, tail: k + 1 < list.length ? null : span,
         turns: agent === "" && k + 1 < list.length ? turns.filter((x) => x > t && x < next).length : null,

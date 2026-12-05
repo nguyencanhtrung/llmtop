@@ -6,14 +6,14 @@ import { type Fact } from "../../model.ts";
 import { buildOverviewVM } from "../../vm/overview.ts";
 import { useStyleColors } from "../../shell/styleColors.ts";
 import { ProviderMeters } from "./ProviderMeters.tsx";
-import { OverviewLayout, OverviewDaySessions, OverviewSessionsLink } from "../../overviewFlow.tsx";
+import { OverviewLayout, OverviewDaySessions, OverviewSessionsLink, OverviewTokenKpi } from "../../overviewFlow.tsx";
 import { Disclosure } from "../../controls/Disclosure.tsx";
 import { ChartSeg, Columns, CostCell, Delta, Empty, Kpi, Legend, MetricSeg, SessionMix, SplitSeg, tip, useCostFlags, useCostKinds, type Side } from "../../ui.tsx";
 
 export function Overview({ F, list, breakdown }: { F: Fact[]; list: string[]; breakdown?: ReactNode }) {
   const { M, S, filter, t, L, f, set } = useDash();
   const colors = useStyleColors();
-  const { now, prev, rereadNow, rereadPrev, series, slots, hourly, split, groupIds, rows, sums, rowTotals, peak, average, activeCols: active, projects: ranked, top } = buildOverviewVM(M, F, list, filter, S,
+  const { now, prev, totalTokens, rereadNow, rereadPrev, series, slots, hourly, split, groupIds, rows, sums, rowTotals, peak, average, activeCols: active, projects: ranked, top } = buildOverviewVM(M, F, list, filter, S,
     M.projectRank.filter((p) => colors.projects[p] !== "--proj-other"));
   const delta = (a: number, b: number | undefined, side: Side, points = false) => <Delta a={a} b={prev ? b : undefined} side={side} points={points} />;
   const tile = (label: string, value: ReactNode, d: ReactNode, series: number[]) => <Kpi label={label} value={value} d={d} series={series} />;
@@ -35,7 +35,7 @@ export function Overview({ F, list, breakdown }: { F: Fact[]; list: string[]; br
       <OverviewLayout kpiClass={breakdown ? "overview-kpis console-kpis donut-kpis" : "overview-kpis console-kpis"}
         primary={<>
           {tile(t("usageCost"), <span className="overview-money">{f.usd(now.c)}{flags.length ? <sup className="flag" tabIndex={0} data-tip={tip(t("costNotes"), flags)}>*</sup> : null}</span>, delta(now.c, prev?.c, "none"), series.cost)}
-          {tile(t("out"), f.cmp(now.o), delta(now.o, prev?.o, "none"), series.out)}
+          <OverviewTokenKpi total={totalTokens} output={now.o} previousOutput={prev?.o} series={series.out} />
           {tile(t("sess"), f.int(now.n), delta(now.n, prev?.n, "none"), series.sessions)}
         </>}
         secondary={<>

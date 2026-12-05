@@ -250,6 +250,7 @@ export function loadRows(db, config, now = new Date()) {
         auto: x.c.trigger === "auto" ? 1 : x.c.trigger === "manual" ? 0 : null, pre: x.c.pre_tokens, post: x.c.post_tokens, wait: x.c.duration_ms,
         kept: x.after ? contextOf(x.after) : null, nth: x.nth, next: x.next, turns: x.turns, tail: x.tail,
         sum: sum ? sum.cost : avg ? avg[0] / avg[1] : null, rb: x.after?.rebuild === "compaction" ? x.after.rebuild_extra ?? 0 : 0,
+        beforeRequest: x.adjacent ? contextOf(x.before) : null,
       });
     }
   }
@@ -330,7 +331,7 @@ export function totals(rows, F) {
   const ss = [...sess].map((s) => rows.sessions[s]);
   // Speed counts only sessions whose host record gives API time; a running session has none yet.
   const timed = ss.filter((s) => s.api > 0), api = timed.reduce((n, s) => n + s.api, 0);
-  return { ...a, rebuild: rebuildTotals(F), sessions: sess.size, hit: a.cr / (a.cr + a.cw + a.i || 1), tps: api ? timed.reduce((n, s) => n + s.out, 0) / api : null, costGaps: ss.filter((s) => s.costState !== "ok"),
+  return { ...a, tokens: a.i + a.cr + a.cw + a.o, rebuild: rebuildTotals(F), sessions: sess.size, hit: a.cr / (a.cr + a.cw + a.i || 1), tps: api ? timed.reduce((n, s) => n + s.out, 0) / api : null, costGaps: ss.filter((s) => s.costState !== "ok"),
     unpriced: [...new Set(ss.flatMap((s) => s.unpriced))].sort() };
 }
 

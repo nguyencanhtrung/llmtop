@@ -74,6 +74,7 @@ test("each compaction carries what came after it and what its summary request co
     [0, 1, 400000, 100000, 2, null, null, 2],
     [1, 0, 150000, 60000, 1, null, null, 1],
   ]);
+  assert.deepEqual(mine.map((x) => x[16]), [400000, 400000, 150000]);
   // Each of the three takes a third of the hidden tokens, priced as its share of the host's cost.
   const each = ((8000 * P[0] + 16000 * P[1] + 800000 * P[2] + 18000 * P[4]) / 1e6) / 3;
   for (const x of mine) assert.ok(Math.abs(x[14] - each) < 1e-4, `summary ${x[14]} against ${each}`);

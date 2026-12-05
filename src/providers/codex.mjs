@@ -225,6 +225,17 @@ function extractDollarSkills(text) {
 
 const str = (v) => (typeof v === "string" && v ? v : null);
 const modelOf = (v) => str(v) ?? str(v?.model);
+const USAGE_FIELDS = ["input_tokens", "cached_input_tokens", "cache_write_input_tokens", "output_tokens", "reasoning_output_tokens"];
+
+function usageIncrement(total, previous, last) {
+  if (!total || !previous) return last;
+  // A reset establishes a new baseline. A repeated snapshot (such as a rate-limit update) adds zero.
+  if (total.total_tokens < previous.total_tokens) return null;
+  return Object.fromEntries(USAGE_FIELDS.map((field) => [
+    field, Math.max(0, (total[field] ?? 0) - (previous[field] ?? 0)),
+  ]));
+}
+
 function parseParserState(raw) {
   if (!raw) return null;
   try {
@@ -248,6 +259,7 @@ export function createIngester(db, timeZone) {
     skillErr: db.prepare("UPDATE skills SET is_error = 1 WHERE id = ?"),
     compaction: db.prepare(`INSERT OR IGNORE INTO compactions(uuid, file_id, line, session_id, agent_id, ts, trigger, pre_tokens, post_tokens, duration_ms)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
+    compactionWait: db.prepare("UPDATE compactions SET duration_ms = ? WHERE uuid = ? AND file_id = ? AND duration_ms IS NULL"),
     fileMeta: db.prepare(`INSERT INTO file_meta(file_id, parent_session_id, subagent_type, tool_use_id, repo_url) VALUES (?, ?, ?, ?, ?)
       ON CONFLICT(file_id) DO UPDATE SET
         parent_session_id = COALESCE(excluded.parent_session_id, file_meta.parent_session_id),
@@ -286,8 +298,9 @@ export function createIngester(db, timeZone) {
         model: str(ps?.model) ?? null,
         effort: str(ps?.effort) ?? null,
         sawTokenRec: Boolean(ps?.sawTokenRec),
-        lastTotal: str(ps?.lastTotal) ?? null,
+        lastTotal: ps?.lastTotal ?? null,
         lastCompactionLine: typeof ps?.lastCompactionLine === "number" ? ps.lastCompactionLine : -999,
+        lastCompactionMs: ps?.lastCompactionMs ?? null,
         callStart: new Map(), callSkills: new Map(),
         turnStartMs: null, turnToolMs: 0, openApiMs: 0, lastWaitFromMs: null,
         completedApiMs: prevStats?.api_ms ?? 0, toolMs: prevStats?.tool_ms ?? 0,
@@ -380,6 +393,17 @@ export function createIngester(db, timeZone) {
       return true;
     };
 
+    const recordCompactionMarker = (type) => {
+      if (line - st.lastCompactionLine <= 5) return;
+      st.lastCompactionLine = line;
+      st.lastCompactionMs = tsMs;
+      st.stateDirty = true;
+      const id = `codex:${ownId}:${line}`;
+      q.record.run(id, file.id, line, type, ts);
+      q.compaction.run(id, file.id, line, session, agent, ts, "auto", null, null, null);
+      added = 1;
+    };
+
     if (rec.type === "session_meta") {
       if (p.cwd) {
         st.launchCwd ??= p.cwd;
@@ -418,13 +442,7 @@ export function createIngester(db, timeZone) {
     } else if (rec.type === "compacted") {
       if (!st.model) setModel(p.resume_metadata?.previous_turn_settings?.model);
       if (!st.effort) setEffort(p.resume_metadata?.previous_turn_settings?.reasoning_effort ?? p.resume_metadata?.previous_turn_settings?.effort);
-      if (line - st.lastCompactionLine > 5) {
-        st.lastCompactionLine = line;
-        st.stateDirty = true;
-        q.record.run(`codex:${ownId}:${line}`, file.id, line, rec.type, ts);
-        q.compaction.run(`codex:${ownId}:${line}`, file.id, line, session, agent, ts, "auto", null, null, null);
-        added = 1;
-      }
+      recordCompactionMarker(rec.type);
     } else if (rec.type === "response_item") {
       if (p.type === "configuration_update") {
         setModel(p.model);
@@ -510,13 +528,7 @@ export function createIngester(db, timeZone) {
         }
         if (tsMs !== null) st.lastWaitFromMs = tsMs;
       } else if (p.type === "compaction") {
-        if (line - st.lastCompactionLine > 5) {
-          st.lastCompactionLine = line;
-          st.stateDirty = true;
-          q.record.run(`codex:${ownId}:${line}`, file.id, line, p.type, ts);
-          q.compaction.run(`codex:${ownId}:${line}`, file.id, line, session, agent, ts, "auto", null, null, null);
-          added = 1;
-        }
+        recordCompactionMarker(p.type);
       }
     } else if (rec.type === "event_msg") {
       if (p.type === "thread_settings_applied") {
@@ -557,6 +569,19 @@ export function createIngester(db, timeZone) {
         }
         if (tsMs !== null) st.lastWaitFromMs = tsMs;
         added = 1;
+      } else if (p.type === "item_completed" && p.item?.type === "ContextCompaction") {
+        const { started_at_ms: start, completed_at_ms: end } = p;
+        if (Number.isSafeInteger(start) && Number.isSafeInteger(end) && start >= 0 && end >= start && str(p.item.id)) {
+          const id = `codex:${ownId}:compaction:${p.item.id}`;
+          if (q.record.run(id, file.id, line, p.item.type, ts).changes) {
+            // The structural marker is written before the completion event, during the same compaction.
+            const marker = st.lastCompactionMs;
+            const updated = marker !== null && marker >= start && marker <= end &&
+              q.compactionWait.run(end - start, `codex:${ownId}:${st.lastCompactionLine}`, file.id).changes;
+            if (!updated) q.compaction.run(id, file.id, line, session, agent, ts, null, null, null, end - start);
+            added = 1;
+          }
+        }
       } else if (p.type === "item_completed" && p.item?.type === "FileChange") {
         if (!p.item.status || p.item.status === "completed") {
           for (const [fp, ch] of Object.entries(p.item.changes ?? {})) {
@@ -575,17 +600,15 @@ export function createIngester(db, timeZone) {
           }
           st.statsDirty = true;
         }
-      } else if (p.type === "token_count" && !st.sawTokenRec && p.info?.last_token_usage) {
+      } else if (p.type === "token_count" && !st.sawTokenRec && p.info) {
         consumeOpenWait();
         const tot = p.info.total_token_usage;
-        const totKey = tot ? `${tot.total_tokens}|${tot.input_tokens}|${tot.output_tokens}|${tot.cached_input_tokens}` : null;
-        if (!totKey || totKey !== st.lastTotal) {
-          if (st.lastTotal !== totKey) {
-            st.lastTotal = totKey;
-            st.stateDirty = true;
-          }
-          if (recordUsage(`codex:${ownId}:${line}`, p.info.last_token_usage)) added = 1;
+        const usage = usageIncrement(tot, st.lastTotal, p.info.last_token_usage);
+        if (tot) {
+          st.lastTotal = tot;
+          st.stateDirty = true;
         }
+        if (recordUsage(`codex:${ownId}:${line}`, usage)) added = 1;
       }
     }
 
@@ -617,6 +640,7 @@ export function createIngester(db, timeZone) {
         sawTokenRec: st.sawTokenRec,
         lastTotal: st.lastTotal,
         lastCompactionLine: st.lastCompactionLine,
+        lastCompactionMs: st.lastCompactionMs,
         sawFileChange: st.sawFileChange,
         hadUnknownModel: st.hadUnknownModel,
         hadNullEffort: st.hadNullEffort,

@@ -186,7 +186,7 @@ test("without machines every session is local, and usage prints the fixture's fi
   // 1450 output tokens over the two minutes of API time of the two sessions with a cost record.
   const none = { n: 0, tokens: 0, extra: 0 };
   const total = {
-    q: 5, i: 14, o: 100 + 300 + 50 + 1000 + 7, th: 20, cr: 500, cw: 100, c: 7,
+    q: 5, i: 14, o: 100 + 300 + 50 + 1000 + 7, th: 20, cr: 500, cw: 100, c: 7, tokens: 2071,
     rebuild: { start: none, compaction: none, idle: { ...none, gaps: [0, 0, 0] }, other: none },
     sessions: 3, hit: 500 / (500 + 100 + 14), tps: 1450 / 120, costGaps: [{ id: c, costState: "unknown" }], unpriced: ["claude-fable-5-2", "claude-opus-5-5"],
   };

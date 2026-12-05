@@ -15,7 +15,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/overview-dark.png">
-  <img src="docs/assets/overview-light.png" alt="Console overview with output tokens, cost, sessions, cache savings and daily activity" width="900">
+  <img src="docs/assets/overview-light.png" alt="Console overview with total and output tokens, cost, sessions, cache savings and daily activity" width="900">
 </picture>
 
 </div>
@@ -47,6 +47,7 @@ It copies new records into a local append-only archive and indexes them in SQLit
 ## Dashboard
 
 - **Startup.** A fresh profile uses Console and English. Console shows a scan log and Donut shows a progress ring while loading. Switch styles in **Settings**. The browser remembers style, theme, language, and visible providers.
+- **Tokens.** Overview shows output tokens / total tokens. The comparison with the previous period uses output tokens.
 - **Filters.** The default range is 14 days. Filter by provider, project, model, or effort. On mobile, use **Filters**. Links retain the current view and filters.
 - **Sessions.** Open matching sessions from charts, project rows, and model rows. Select a title for details.
 - **Shortcuts.** Use **⌘K** or **Ctrl+K** for commands, **1–7** for tabs, **/** for search, and **?** or **F1** for help.
@@ -56,7 +57,7 @@ It copies new records into a local append-only archive and indexes them in SQLit
 - **Usage and cost.** Track tokens, spending, cache savings, and speed across providers.
 - **Project trends.** Compare daily output and cost by project or model.
 - **Session details.** Inspect session totals, effort, and delegated work.
-- **Context analysis.** Compare cache rebuilds and test compaction thresholds.
+- **Context analysis.** Compare cache rebuilds, see median compaction wait when logs include timing, and test compaction thresholds.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/context-dark.png">
@@ -109,34 +110,15 @@ _Main thread and subagent output by model._
 
 ## CLI
 
-Run `llmtop` in a terminal after installation. From a source checkout, use `node bin/llmtop.mjs` instead. Both require Node.js 22.18+ or 24+.
+Use `llmtop usage --by provider --json` to query usage by provider. The default window is 14 days. From a source checkout, use `node bin/llmtop.mjs` in place of `llmtop`.
 
-```bash
-llmtop serve                       # Run the dashboard in the foreground
-llmtop scan                        # Archive and index new transcript lines
-llmtop machine add <name> <host>   # Read another machine of yours over ssh
-llmtop usage --days 14 --by model --json
-llmtop prices                      # Check model pricing
-llmtop show <session>:<line>        # Print an archived record
-llmtop --help
-```
-
-The CLI and dashboard give the same totals for the same date range and filters. See [Multiple machines](#multiple-machines) for the `machine` commands.
-
-When a new version changes the database schema, `usage`, `prices` and `show` rebuild the database from the archive first and say so on stderr.
+See the [command reference](docs/command.md) for agent queries, token accounting, machine sync, and installation management.
 
 ## Multiple machines
 
 llmtop can count the usage of your other machines, such as a remote development box, together with this one. It reads them over ssh, only when you ask for a scan.
 
-```bash
-llmtop machine add devbox me@devbox.example   # Register the machine and set it up
-llmtop scan                                   # Sync every registered machine, then scan
-llmtop machine list                           # Last sync and last error per machine
-llmtop usage --machine devbox                 # One machine only; `local` is this one
-llmtop usage --by machine                     # Totals per machine
-llmtop machine remove devbox                  # Forget the machine and delete its copy
-```
+See the [machine commands](docs/command.md#operations) for registration, sync, and removal.
 
 - **Setup.** `machine add` writes the machine to the config, then checks it with `llmtop --version` over ssh. In a terminal, it lets ssh ask you to accept a new host key, and when no key works it runs `ssh-copy-id`, which asks for the password once and authorizes your public key there. llmtop never sees the password. With or without a terminal, it looks for llmtop in that machine's login shell and nvm folders, and if it is missing installs `llmtop@latest` with that machine's npm (under `~/.local` when the global folder is not writable; never with sudo) and stores its full path as `command`. Node.js must already be there. An older llmtop there is brought to the latest release (looked up on npmjs) by its own `llmtop update`; if this machine is the older one, the command reminds you to run `llmtop update` here. With `--command`, nothing is installed or updated there. If the check still fails, it prints the reason and a hint, and the machine stays registered. A name uses lowercase letters, digits, `.`, `_` and `-`; `local` is reserved for this machine.
 - **Scan.** `llmtop scan` and the dashboard's **Refresh** button do three things per machine: run `llmtop scan` there over ssh, copy its archive here with `rsync`, then count the copy in the local scan. After the first sync, `rsync` transfers only what changed. Opening the dashboard scans this machine only, and nothing runs on a timer. `LLMTOP_NO_SYNC=1` keeps a scan on this machine.
@@ -173,17 +155,6 @@ llmtop machine remove devbox                  # Forget the machine and delete it
 | `host` | required | ssh alias or `user@host` |
 | `command` | `llmtop` | How to start llmtop there, such as `/full/path/to/llmtop` or `/full/path/to/node /full/path/to/llmtop` |
 | `archive` | `.config/llmtop/data/archive` | Its archive folder, relative to the remote home unless absolute; no spaces |
-
-## Update & Uninstall
-
-```bash
-llmtop update --check
-llmtop update
-llmtop uninstall --dry-run
-llmtop uninstall
-```
-
-Updates contact npm only when requested. After an upgrade the new version runs `llmtop scan`, so the database matches it. Uninstall keeps the config, archive, and database unless you pass `--purge`. Original provider transcripts are preserved.
 
 ## Configuration
 

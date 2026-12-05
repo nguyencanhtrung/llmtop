@@ -30,7 +30,7 @@ const payload: Payload = {
   facts: [fact(0, 0, today, 30), fact(0, 1, today, 10, 1), fact(1, 1, today, 50), fact(2, 0, yesterday, 80)],
   subagents: [{ s: 0, type: 0, m: 1, parent: 0, o: 10 }],
   tools: [{ edit: [3, 1] }, {}, {}], skills: [{ review: [1, 2, 0, today] }, {}, {}], skillSources: { review: "project" },
-  compactions: [[0, today, 0, 2, 0, 1, 200000, 0, 2400, 30000, 1, null, null, 4, 2, 1]],
+  compactions: [[0, today, 0, 2, 0, 1, 200000, 0, 2400, 30000, 1, null, null, 4, 2, 1, 180000]],
   context: [[0, today, 0, 2, [1, 2, 1], [2, 3], [2, 1, 2, 3, 1, 1, 1, 1]]],
   edges: [300000], points: [300000], fires: { 0: 200000 },
 };
@@ -45,6 +45,8 @@ test("overview retains the current default and counts sessions under their main 
   assert.deepEqual(vm.rows[8], [1, 1, 0]);
   assert.equal(vm.now.c, 9);
   assert.equal(vm.prev?.c, 8);
+  assert.equal(vm.now.o, 90);
+  assert.equal(vm.totalTokens, 174);
   assert.deepEqual(vm.series.out, [90]);
   assert.deepEqual(vm.top.map((r) => r.s), [1, 0]);
   assert.equal(buildOverviewVM(model, facts, [today], filter, { metric: "out", split: "kind" }).split, "model");
@@ -68,6 +70,7 @@ test("context distinguishes reading costs, compaction costs and simulated replay
   assert.deepEqual(vm.current, { count: 1, compacting: 3, reading: 4.5 });
   assert.equal(vm.prior.reading, 4);
   assert.equal(vm.compactions.fire, 200000);
+  assert.deepEqual(vm.compactions.adjacent, { before: 180000, after: 30000, count: 1 });
   assert.equal(vm.compactions.intervals[0].kept, 30000);
   assert.deepEqual(vm.reading.per, [0.5, 2 / 3]);
   assert.equal(vm.replay.base?.total, 3);

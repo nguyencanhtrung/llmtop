@@ -9,6 +9,7 @@ const TOKENS = [
   ["thinking", (r) => int(r.th), "r"],
   ["cache read", (r) => int(r.cr), "r"],
   ["cache write", (r) => int(r.cw), "r"],
+  ["total tokens", (r) => int(r.tokens), "r"],
   ["from cache", (r) => pct(r.hit), "r"],
   ["cost", (r) => `${usd(r.c)}${r.costGaps.length ? "*" : ""}`, "r"],
 ];

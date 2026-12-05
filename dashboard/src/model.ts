@@ -29,8 +29,8 @@ type RawFact = [number, string, number, number, number, number, number, number, 
 // the next request; next and turns count requests and owner turns up to the next one (null for the last), tail the requests
 // after the last one; sum is what its summary request cost (null when it cannot be priced), rb the rewrite after it.
 export type Compaction = { s: number; d: string; m: number; e: number; sub: number; auto: number | null; pre: number | null; post: number | null; wait: number | null;
-  kept: number | null; nth: number; next: number | null; turns: number | null; tail: number | null; sum: number | null; rb: number };
-type RawCompaction = [number, string, number, number, number, number | null, number | null, number | null, number | null, number | null, number, number | null, number | null, number | null, number | null, number];
+  kept: number | null; nth: number; next: number | null; turns: number | null; tail: number | null; sum: number | null; rb: number; beforeRequest: number | null };
+type RawCompaction = [number, string, number, number, number, number | null, number | null, number | null, number | null, number | null, number, number | null, number | null, number | null, number | null, number, (number | null)?];
 // b: the cost of reading the context per size bucket (edges in Payload), then a part the host charged with no request;
 // n: requests per bucket; r: per replay point (the points, then now) compactions, reading, compacting, rebuilds after idle.
 export type Ctx = { s: number; d: string; m: number; e: number; b: number[]; n: number[]; r: number[] | null };
@@ -73,7 +73,7 @@ export function buildModel(data: Payload) {
     levels: data.efforts.map((_, e) => e).filter((e) => facts.some((f) => f.e === e)), // levels seen, low → max
     first: facts.reduce((a, f) => (f.d < a ? f.d : a), data.today),
     sessions: data.sessions, subagents: data.subagents, tools: data.tools, skills: data.skills, skillSources: data.skillSources, facts, projectRank,
-    compactions: (data.compactions ?? []).map(([s, d, m, e, sub, auto, pre, post, wait, kept, nth, next, turns, tail, sum, rb]): Compaction => ({ s, d, m, e, sub, auto, pre, post, wait, kept, nth, next, turns, tail, sum, rb })),
+    compactions: (data.compactions ?? []).map(([s, d, m, e, sub, auto, pre, post, wait, kept, nth, next, turns, tail, sum, rb, beforeRequest = null]): Compaction => ({ s, d, m, e, sub, auto, pre, post, wait, kept, nth, next, turns, tail, sum, rb, beforeRequest })),
     context: (data.context ?? []).map(([s, d, m, e, b, n, r]): Ctx => ({ s, d, m, e, b, n, r })),
     edges: data.edges ?? [], points: data.points ?? [], fires: data.fires ?? {}, // per model, the context at which compaction fires now
     pColor: (p: number) => { const r = projectRank.indexOf(p); return r < 5 ? "c" + (r + 1) : "c0"; },

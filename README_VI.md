@@ -15,7 +15,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/overview-dark.png">
-  <img src="docs/assets/overview-light.png" alt="Tổng quan Console với token đầu ra, chi phí, số phiên, cache tiết kiệm và hoạt động theo ngày" width="900">
+  <img src="docs/assets/overview-light.png" alt="Tổng quan Console với tổng token và token đầu ra, chi phí, số phiên, cache tiết kiệm và hoạt động theo ngày" width="900">
 </picture>
 
 </div>
@@ -47,6 +47,7 @@ llmtop sao chép bản ghi mới vào kho cục bộ chỉ ghi thêm và lập c
 ## Dashboard
 
 - **Khởi động.** Lần đầu dùng Console và tiếng Anh. Khi tải dữ liệu, Console hiển thị nhật ký quét, Donut hiển thị vòng tiến độ. Đổi kiểu trong **Cài đặt**. Trình duyệt lưu kiểu giao diện, chủ đề, ngôn ngữ và các provider đang hiển thị.
+- **Token.** Tổng quan hiển thị token đầu ra / tổng token. Mức thay đổi so với kỳ trước tính theo token đầu ra.
 - **Bộ lọc.** Mặc định là 14 ngày. Lọc theo provider, dự án, model hoặc effort. Trên điện thoại, mở **Bộ lọc**. Đường dẫn giữ tab và bộ lọc hiện tại.
 - **Phiên.** Mở các phiên liên quan từ biểu đồ, dòng dự án hoặc model. Chọn tiêu đề phiên để xem chi tiết.
 - **Phím tắt.** **⌘K** hoặc **Ctrl+K** mở bảng lệnh, **1–7** đổi tab, **/** tìm kiếm, **?** hoặc **F1** mở trợ giúp.
@@ -56,7 +57,7 @@ llmtop sao chép bản ghi mới vào kho cục bộ chỉ ghi thêm và lập c
 - **Mức sử dụng và chi phí.** Theo dõi token, chi phí, cache tiết kiệm và tốc độ theo provider.
 - **Xu hướng dự án.** So sánh token đầu ra và chi phí theo ngày, dự án hoặc model.
 - **Chi tiết phiên.** Xem tổng số liệu, effort và công việc giao cho subagent.
-- **Phân tích context.** So sánh các lần dựng lại cache và thử ngưỡng nén.
+- **Phân tích context.** So sánh các lần dựng lại cache, xem thời gian chờ nén trung vị khi log có đủ mốc thời gian, và thử ngưỡng nén.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/context-dark.png">
@@ -109,34 +110,15 @@ _Token đầu ra của luồng chính và subagent theo model._
 
 ## CLI
 
-Sau khi cài, chạy `llmtop` trong terminal. Nếu đang ở thư mục mã nguồn, dùng `node bin/llmtop.mjs`. Cả hai cách cần Node.js 22.18+ hoặc 24+.
+Dùng `llmtop usage --by provider --json` để truy xuất số liệu theo nhà cung cấp. Mặc định lệnh lấy 14 ngày. Từ thư mục mã nguồn, dùng `node bin/llmtop.mjs` thay cho `llmtop`.
 
-```bash
-llmtop serve                       # Chạy dashboard trong terminal
-llmtop scan                        # Lưu và lập chỉ mục transcript mới
-llmtop machine add <name> <host>   # Đọc một máy khác của bạn qua ssh
-llmtop usage --days 14 --by model --json
-llmtop prices                      # Kiểm tra giá theo model
-llmtop show <session>:<line>        # In một bản ghi lưu trữ
-llmtop --help
-```
-
-CLI và dashboard cho cùng tổng số khi dùng chung khoảng ngày và bộ lọc. Xem [Nhiều máy](#nhiều-máy) về các lệnh `machine`.
-
-Khi phiên bản mới đổi schema cơ sở dữ liệu, `usage`, `prices` và `show` dựng lại cơ sở dữ liệu từ kho lưu trữ trước rồi báo trên stderr.
+Xem [tham khảo lệnh](docs/command.md) để biết cách agent đọc JSON, đối chiếu tổng token, đồng bộ máy và quản lý bản cài đặt.
 
 ## Nhiều máy
 
 llmtop có thể tính chung mức sử dụng trên các máy khác của bạn, ví dụ một máy phát triển từ xa, với máy này. llmtop đọc các máy đó qua ssh và chỉ khi bạn yêu cầu quét.
 
-```bash
-llmtop machine add devbox me@devbox.example   # Đăng ký và thiết lập máy
-llmtop scan                                   # Đồng bộ mọi máy đã đăng ký rồi quét
-llmtop machine list                           # Lần đồng bộ cuối và lỗi cuối của từng máy
-llmtop usage --machine devbox                 # Chỉ một máy; `local` là máy này
-llmtop usage --by machine                     # Tổng theo từng máy
-llmtop machine remove devbox                  # Bỏ máy và xóa bản sao của nó
-```
+Xem [các lệnh quản lý máy](docs/command.md#operations) để đăng ký, đồng bộ hoặc gỡ máy.
 
 - **Thiết lập.** `machine add` ghi máy vào cấu hình rồi kiểm tra bằng `llmtop --version` qua ssh. Trong terminal, lệnh để ssh hỏi bạn chấp nhận host key mới; nếu chưa có khóa nào dùng được, lệnh chạy `ssh-copy-id`, hỏi mật khẩu một lần và cấp quyền cho khóa công khai của bạn ở đó. llmtop không bao giờ thấy mật khẩu. Dù có terminal hay không, lệnh tìm llmtop trong login shell và các thư mục nvm của máy kia; nếu chưa có thì cài `llmtop@latest` bằng npm của máy đó (vào `~/.local` khi không ghi được thư mục global; không bao giờ dùng sudo) và lưu đường dẫn đầy đủ vào `command`. Node.js phải có sẵn ở đó. llmtop cũ ở đó được chính lệnh `llmtop update` của nó đưa lên bản mới nhất (tra trên npmjs); nếu máy này cũ hơn, lệnh nhắc bạn chạy `llmtop update` tại đây. Với `--command`, không có gì được cài hay cập nhật ở đó. Nếu kiểm tra vẫn lỗi, lệnh in lý do kèm gợi ý, còn máy vẫn được đăng ký. Tên máy gồm chữ thường, chữ số, `.`, `_` và `-`; `local` dành riêng cho máy này.
 - **Quét.** `llmtop scan` và nút **Làm mới** của dashboard làm ba việc với từng máy: chạy `llmtop scan` ở đó qua ssh, sao chép kho lưu trữ của nó về đây bằng `rsync`, rồi tính bản sao trong lần quét cục bộ. Sau lần đồng bộ đầu, `rsync` chỉ truyền phần thay đổi. Mở dashboard chỉ quét máy này, và không có gì chạy theo lịch. `LLMTOP_NO_SYNC=1` giữ lần quét trong máy này.
@@ -173,17 +155,6 @@ llmtop machine remove devbox                  # Bỏ máy và xóa bản sao c�
 | `host` | bắt buộc | Bí danh ssh hoặc `user@host` |
 | `command` | `llmtop` | Cách khởi chạy llmtop ở đó, ví dụ `/full/path/to/llmtop` hoặc `/full/path/to/node /full/path/to/llmtop` |
 | `archive` | `.config/llmtop/data/archive` | Thư mục kho lưu trữ của máy đó, tính từ thư mục home từ xa nếu không phải đường dẫn tuyệt đối; không chứa khoảng trắng |
-
-## Cập nhật và gỡ cài đặt
-
-```bash
-llmtop update --check
-llmtop update
-llmtop uninstall --dry-run
-llmtop uninstall
-```
-
-Lệnh cập nhật chỉ liên hệ npm khi được gọi. Sau khi nâng cấp, phiên bản mới chạy `llmtop scan` để cơ sở dữ liệu khớp với nó. Khi gỡ cài đặt, dùng `--purge` nếu muốn xóa cả cấu hình, kho lưu trữ và cơ sở dữ liệu. Transcript gốc được giữ nguyên.
 
 ## Cấu hình
 

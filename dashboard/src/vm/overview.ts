@@ -1,6 +1,8 @@
 import { byDay, byDayKinds, dayAdd, group, mainLevel, sessionRows, slice, slotsOf, totals, type Fact, type Filter, type Model } from "../model.ts";
 import type { UrlState } from "../state.ts";
 
+const tokenVolume = ({ i, cr, cw, o }: Pick<Fact, "i" | "cr" | "cw" | "o">) => i + cr + cw + o;
+
 export function buildOverviewVM(M: Model, F: Fact[], list: string[], filter: Filter, S: Pick<UrlState, "metric" | "split">, shown = M.projectRank.slice(0, 5)) {
   const { metric } = S;
   const now = totals(M, F), len = list.length, pf = dayAdd(filter.from, -len);
@@ -40,7 +42,7 @@ export function buildOverviewVM(M: Model, F: Fact[], list: string[], filter: Fil
     saved: daily((x) => x.reduce((n, y) => n + y.sv, 0)),
     speed: daily((x) => totals(M, x).tps),
   };
-  return { now, prev, rereadNow: reread(now), rereadPrev: prev ? reread(prev) || undefined : undefined, series, slots, hourly, split, groupIds: groups, rows, sums, rowTotals, peak, average, activeCols, projects, top };
+  return { now, prev, totalTokens: tokenVolume(now), rereadNow: reread(now), rereadPrev: prev ? reread(prev) || undefined : undefined, series, slots, hourly, split, groupIds: groups, rows, sums, rowTotals, peak, average, activeCols, projects, top };
 }
 
 export type OverviewVM = ReturnType<typeof buildOverviewVM>;
