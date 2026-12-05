@@ -347,8 +347,8 @@ test("replacing a partially indexed mirror resets committed batches from the pre
   assert.equal(tokens(client).o, 112);
 });
 
-test("an invalid mirror pointer preserves indexed usage until a validated generation replaces it", async () => {
-  const { client } = clientHome();
+test("local usage advances while a damaged mirror delays migration reconciliation", async () => {
+  const { client, s } = clientHome();
   const { remote } = await remoteHome();
   const { remote: other, s: otherId } = await remoteHome(86);
   mirror(remote, client, "box");
@@ -368,13 +368,19 @@ test("an invalid mirror pointer preserves indexed usage until a validated genera
   const otherFile = join(mirrorDir(client, "other"), "claude", "zeta", `${otherId}.jsonl.zst`);
   const complete = readFileSync(otherFile);
   writeFileSync(otherFile, complete.subarray(0, -1));
-  await assert.rejects(scan(config), /could not rebuild the index after mirror migration \(other:/);
-  assert.equal(tokens(client).o, 660);
+  writeTranscript(client.transcripts, "local", s, [assistant("2026-11-01T01:00:09Z", "local-new", { output_tokens: 7 }, { rec: { sessionId: s } })], { append: true });
+
+  const reasons = new Set();
+  const blocked = await scan(config, { onProgress: ({ reason }) => reasons.add(reason) });
+  assert.deepEqual(blocked.machineErrors.map((r) => r.machine).sort(), ["box", "other"]);
+  assert.match(blocked.machineErrors.find((r) => r.machine === "box").error, /index reconciliation is pending \(other:/);
+  assert.deepEqual([...reasons], ["update"]);
+  assert.equal(tokens(client).o, 667);
 
   writeFileSync(otherFile, complete);
   const refreshed = await scan(config);
   assert.deepEqual(refreshed.machineErrors, []);
-  assert.equal(tokens(client).o, 380);
+  assert.equal(tokens(client).o, 387);
   assert.equal(existsSync(mirrorDir(client, "box")), true);
 });
 

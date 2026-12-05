@@ -63,3 +63,5 @@ The local writer lock serializes scans, index rebuilds and mirror publication. I
 Pulls for the same registered machine run one at a time. Each pull stages and validates the received archive before publication. A failed transfer keeps the last published mirror available. SSH and rsync run outside the local writer lock, so local scans can proceed during a transfer. A successful mirror can contain files from different points in time if the source changes during the transfer. [Machine sync tests](../test/machines.test.mjs) · [Issue #53](https://github.com/nguyencanhtrung/llmtop/issues/53)
 
 A damaged transcript archive or a line over 64 MiB after decompression blocks publication while that file is present on the source. `llmtop machine list --json` reports the sync error and last successful pull. During migration, llmtop keeps valid legacy history and skips damaged legacy transcripts that are absent from the source.
+
+If one mirror delays reconciliation after migration, local usage and healthy mirrors continue to update. The scan reports which machine is waiting for its index to be reconciled.

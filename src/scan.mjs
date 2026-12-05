@@ -67,33 +67,59 @@ async function scanLocked(config, options) {
   const remotes = remoteArchives(config);
   const providers = Object.entries(config.providers).map(([name, p]) => ({ ...PROVIDERS[name], root: p.transcripts, archive: join(config.archive, name) }));
   const mirrors = scanMirrors(remotes, providers);
-  let store = openDb(config.database);
+  const input = { providers, remotes, mirrors };
+  const store = openDb(config.database);
+  let removedSource;
+  const omittedSources = new Set();
   // Rows of a machine that is no longer registered, or whose mirror is gone: records are shared between sources,
   // so the database is built anew from the archives that remain.
   const sources = new Set(["local", ...remotes.map((r) => r.machine)]);
-  const removedSource = store.db.prepare("SELECT DISTINCT source FROM files").all().some((r) => !sources.has(r.source));
-  // A validated generation can omit a damaged file retained by the legacy mirror.
-  // Rebuild ownership from the visible copies, once the other mirrors are readable too.
-  const omittedFile = !mirrors.errors.length && mirrors.published.size && store.db.prepare("SELECT source, provider, path FROM files WHERE source <> 'local'").all().some(
-    (r) => mirrors.published.has(r.source) && Object.hasOwn(config.providers, r.provider) && !mirrors.work.has(`${r.source}:${r.provider}/${r.path}`),
-  );
-  if (removedSource || omittedFile) {
-    store.abort();
-    store = openDb(config.database, { fresh: true });
-  }
-  let totals;
   try {
-    await recoverPendingAppend(config);
-    totals = await scanInto(store.db, config, had, { providers, remotes, mirrors }, options);
-    if (omittedFile && !removedSource && totals.machineErrors.length) {
-      const { machine, error } = totals.machineErrors[0];
-      throw new Error(`could not rebuild the index after mirror migration (${machine}: ${error})`);
+    removedSource = store.db.prepare("SELECT DISTINCT source FROM files").all().some((r) => !sources.has(r.source));
+    if (!removedSource && mirrors.published.size) {
+      for (const { source, provider, path } of store.db.prepare("SELECT source, provider, path FROM files WHERE source <> 'local'").iterate()) {
+        if (mirrors.published.has(source) && Object.hasOwn(config.providers, provider) && !mirrors.work.has(`${source}:${provider}/${path}`)) {
+          omittedSources.add(source);
+        }
+      }
     }
+    await recoverPendingAppend(config);
   } catch (err) {
     store.abort();
     throw err;
   }
-  store.finish();
+
+  async function run(target, discardOnMirrorError = false) {
+    let totals;
+    try {
+      totals = await scanInto(target.db, config, had, input, options);
+    } catch (err) {
+      target.abort();
+      throw err;
+    }
+    if (discardOnMirrorError && totals.machineErrors.length) target.abort();
+    else target.finish();
+    return totals;
+  }
+
+  if (removedSource) {
+    store.abort();
+    return run(openDb(config.database, { fresh: true }));
+  }
+
+  // Keep new local usage and healthy mirror updates even if another mirror
+  // prevents rebuilding ownership after a legacy file was omitted.
+  const totals = await run(store);
+  if (!omittedSources.size) return totals;
+  if (!totals.machineErrors.length) {
+    const rebuilt = await run(openDb(config.database, { fresh: true }), true);
+    if (!rebuilt.machineErrors.length) return rebuilt;
+    totals.machineErrors.push(...rebuilt.machineErrors);
+  }
+  const { machine, error } = totals.machineErrors[0];
+  for (const source of omittedSources) {
+    totals.machineErrors.push({ machine: source, error: `index reconciliation is pending (${machine}: ${error})` });
+  }
   return totals;
 }
 
@@ -124,7 +150,7 @@ async function scanInto(db, config, had, { providers, remotes, mirrors }, { onPr
   const reason = db.prepare("SELECT COUNT(*) n FROM files").get().n ? "update" : had ? "rebuild" : "first";
   const mains = new Set(db.prepare("SELECT session_id FROM files WHERE kind = 'main'").all().map((r) => r.session_id));
   const ingesters = new Map(providers.map((p) => [p.name, p.createIngester(db, config.timeZone, (id) => mains.has(id))]));
-  const totals = { files: 0, bytes: 0, sessions: 0, records: 0, generations: 0, copied: 0, machineErrors: mirrors.errors };
+  const totals = { files: 0, bytes: 0, sessions: 0, records: 0, generations: 0, copied: 0, machineErrors: [...mirrors.errors] };
   const sessionsBefore = db.prepare("SELECT COUNT(DISTINCT session_id) n FROM files WHERE kind = 'main' AND lines > 0").get().n;
 
   const getFile = db.prepare("SELECT * FROM files WHERE source = ? AND provider = ? AND path = ?");
@@ -256,7 +282,14 @@ async function scanInto(db, config, had, { providers, remotes, mirrors }, { onPr
       const previousSize = previous ? Number(previous[2]) : file.archive_size;
       const { full, prefix } = await mirrorHashes(arc, previousSize);
       if (file.offset > 0 && (arcSize < previousSize ||
-          (previous ? prefix !== previous[3] : (await archiveHead(arc, file.offset, maxLine)) !== file.head_hash))) restart();
+          (previous ? prefix !== previous[3] : (await archiveHead(arc, file.offset, maxLine)) !== file.head_hash))) {
+        if (!mirrors.published.has(d.source)) {
+          // Only published generations have already passed validation. Keep
+          // the old index if a legacy rewrite fails while decoding.
+          for await (const _ of archiveLines(arc, 1, maxLine)) { /* validate before clearing rows */ }
+        }
+        restart();
+      }
       mirrorFingerprint = `${mirrorId}${arcSize}:${full}`;
     }
 
