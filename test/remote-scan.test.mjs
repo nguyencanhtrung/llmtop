@@ -774,6 +774,17 @@ test("mirror metadata-only updates refresh only changed sessions across rename, 
     installTriggers();
   };
 
+  const setRebuildSentinel = (sessionId) => {
+    const d = new DatabaseSync(config.database);
+    d.prepare("UPDATE requests SET rebuild = -1 WHERE session_id = ?").run(sessionId);
+    d.exec("DELETE FROM req_writes;");
+    d.close();
+  };
+  const assertRebuildSentinel = (sessionId) => {
+    const rows = query(client, "SELECT rebuild FROM requests WHERE session_id = ?", sessionId);
+    assert.ok(rows.length > 0 && rows.every((r) => r.rebuild === "-1"), "markRebuilds must stay skipped");
+  };
+
   const cfgReads = [];
   const origRead = fs.readFileSync;
   t.mock.method(fs, "readFileSync", (p, ...rest) => {
@@ -788,16 +799,19 @@ test("mirror metadata-only updates refresh only changed sessions across rename, 
 
     // 1. Rename one entry -> 1 session write, 0 .git/config reads, 0 request updates
     cfgReads.length = 0;
+    setRebuildSentinel(ids[0]);
     writeFileSync(projPath, JSON.stringify({ [ids[0]]: "alpha-0", [ids[1]]: "custom-1", [ids[2]]: "proj-2" }));
     await scan(config);
     assert.deepEqual(cfgReads, []);
     let w = takeWrites();
     assert.deepEqual(w.rows.sort(), [ids[0], ids[1]].sort());
     assert.deepEqual(w.reqs, []);
+    assertRebuildSentinel(ids[0]);
     await assertMatchesRebuild();
 
     // 2. Same-size replacement with restored mtime -> 1 session write, 0 .git/config reads, 0 request updates
     cfgReads.length = 0;
+    setRebuildSentinel(ids[0]);
     const st = statSync(projPath);
     writeFileSync(projPath, JSON.stringify({ [ids[0]]: "bravo-0", [ids[1]]: "custom-1", [ids[2]]: "proj-2" }));
     utimesSync(projPath, st.atime, st.mtime);
@@ -806,35 +820,42 @@ test("mirror metadata-only updates refresh only changed sessions across rename, 
     w = takeWrites();
     assert.deepEqual(w.rows, [ids[0]]);
     assert.deepEqual(w.reqs, []);
+    assertRebuildSentinel(ids[0]);
     await assertMatchesRebuild();
 
     // 3. Delete one entry -> 1 session write (falls back to basename(cwd) "proj-1"), 0 .git/config reads, 0 request updates
     cfgReads.length = 0;
+    setRebuildSentinel(ids[0]);
     writeFileSync(projPath, JSON.stringify({ [ids[0]]: "bravo-0", [ids[2]]: "proj-2" }));
     await scan(config);
     assert.deepEqual(cfgReads, []);
     w = takeWrites();
     assert.deepEqual(w.rows, [ids[1]]);
     assert.deepEqual(w.reqs, []);
+    assertRebuildSentinel(ids[0]);
     await assertMatchesRebuild();
 
     // 4. project-ids.json arrives for one session -> 1 session write, 0 .git/config reads, 0 request updates
     cfgReads.length = 0;
+    setRebuildSentinel(ids[0]);
     writeFileSync(idsPath, JSON.stringify({ [ids[2]]: "git:example.com/team/proj-2" }));
     await scan(config);
     assert.deepEqual(cfgReads, []);
     w = takeWrites();
     assert.deepEqual(w.rows, [ids[2]]);
     assert.deepEqual(w.reqs, []);
+    assertRebuildSentinel(ids[0]);
     await assertMatchesRebuild();
 
     // 5. Unchanged repeat scan -> 0 session writes, 0 .git/config reads, 0 request updates
     cfgReads.length = 0;
+    setRebuildSentinel(ids[0]);
     await scan(config);
     assert.deepEqual(cfgReads, []);
     w = takeWrites();
     assert.deepEqual(w.rows, []);
     assert.deepEqual(w.reqs, []);
+    assertRebuildSentinel(ids[0]);
   } finally {
     t.mock.restoreAll();
     syncBuiltinESMExports();

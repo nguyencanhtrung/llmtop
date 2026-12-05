@@ -134,9 +134,9 @@ function nonTmpRepoBase() {
   return mkdtempSync(join(base, "llmtop-bench-repos-"));
 }
 
-async function runCorpusBench(name, buildFn, rootDir, { includeLocalMeta = false } = {}) {
-  const runs = { first: [], rebuild: [], repeat: [], append: [], ...(includeLocalMeta ? { localMeta: [] } : {}) };
-  let localMetaUpserts = null;
+async function runCorpusBench(name, buildFn, rootDir, { isCandidate = false } = {}) {
+  const runs = { first: [], rebuild: [], repeat: [], append: [], localRenameProjects: [], ...(isCandidate ? { localUpdateIds: [] } : {}) };
+  let localRenameUpserts = null, localIdsUpserts = null;
   for (let rep = 0; rep < REPS; rep++) {
     const tmp = mkdtempSync(join(os.tmpdir(), `llmtop-b59-${name}-`));
     const repoBase = nonTmpRepoBase();
@@ -150,20 +150,31 @@ async function runCorpusBench(name, buildFn, rootDir, { includeLocalMeta = false
       const f0 = files[0];
       appendFileSync(f0.path, JSON.stringify(assistant("2026-11-01T02:00:00Z", `m-app-${rep}`, { input_tokens: 50, output_tokens: 10 }, { rec: { cwd: f0.cwd } })) + "\n");
       runs.append.push(await timeScan(rootDir, cfgPath));
-      if (includeLocalMeta) {
-        if (rep === 0) {
-          const db = new DatabaseSync(join(data, "usage.db"));
-          db.exec("CREATE TABLE up_log(n); CREATE TRIGGER tr_up AFTER UPDATE ON sessions BEGIN INSERT INTO up_log VALUES(1); END;");
-          db.close();
-        }
+      if (rep === 0) {
+        const db = new DatabaseSync(join(data, "usage.db"));
+        db.exec("CREATE TABLE up_log(n); CREATE TRIGGER tr_up AFTER UPDATE ON sessions BEGIN INSERT INTO up_log VALUES(1); END;");
+        db.close();
+      }
+      const projPath = join(data, "archive", "claude", "projects.json");
+      const curProj = JSON.parse(readFileSync(projPath, "utf8"));
+      curProj[f0.id] = "renamed-local-proj";
+      writeFileSync(projPath, JSON.stringify(curProj));
+      runs.localRenameProjects.push(await timeScan(rootDir, cfgPath));
+      if (rep === 0) {
+        const db = new DatabaseSync(join(data, "usage.db"));
+        localRenameUpserts = db.prepare("SELECT COUNT(*) n FROM up_log").get().n;
+        db.exec("DELETE FROM up_log");
+        db.close();
+      }
+      if (isCandidate) {
         const sideIds = join(data, "archive", "claude", "project-ids.json");
-        const cur = JSON.parse(readFileSync(sideIds, "utf8"));
-        cur[f0.id] = "git:github.com/team/renamed-local";
-        writeFileSync(sideIds, JSON.stringify(cur));
-        runs.localMeta.push(await timeScan(rootDir, cfgPath));
+        const curIds = JSON.parse(readFileSync(sideIds, "utf8"));
+        curIds[f0.id] = "git:github.com/team/renamed-local";
+        writeFileSync(sideIds, JSON.stringify(curIds));
+        runs.localUpdateIds.push(await timeScan(rootDir, cfgPath));
         if (rep === 0) {
           const db = new DatabaseSync(join(data, "usage.db"));
-          localMetaUpserts = db.prepare("SELECT COUNT(*) n FROM up_log").get().n;
+          localIdsUpserts = db.prepare("SELECT COUNT(*) n FROM up_log").get().n;
           db.close();
         }
       }
@@ -173,7 +184,8 @@ async function runCorpusBench(name, buildFn, rootDir, { includeLocalMeta = false
     }
   }
   const out = Object.fromEntries(Object.entries(runs).map(([k, v]) => [k, summarizeRuns(v)]));
-  if (includeLocalMeta) out.localMetaUpserts = localMetaUpserts;
+  out.localRenameUpserts = localRenameUpserts;
+  if (isCandidate) out.localIdsUpserts = localIdsUpserts;
   return out;
 }
 
@@ -341,13 +353,13 @@ try {
     },
     corpusA: {
       baseline: await runCorpusBench("a-base", buildCorpusA, baselineDir),
-      candidate: await runCorpusBench("a-cand", buildCorpusA, REPO, { includeLocalMeta: true }),
+      candidate: await runCorpusBench("a-cand", buildCorpusA, REPO, { isCandidate: true }),
       baselineCounters: measureCounters("a-base", buildCorpusA, baselineDir),
       candidateCounters: measureCounters("a-cand", buildCorpusA, REPO),
     },
     corpusB: {
       baseline: await runCorpusBench("b-base", buildCorpusB, baselineDir),
-      candidate: await runCorpusBench("b-cand", buildCorpusB, REPO),
+      candidate: await runCorpusBench("b-cand", buildCorpusB, REPO, { isCandidate: true }),
       baselineCounters: measureCounters("b-base", buildCorpusB, baselineDir),
       candidateCounters: measureCounters("b-cand", buildCorpusB, REPO),
     },
