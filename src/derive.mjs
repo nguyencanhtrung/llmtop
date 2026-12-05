@@ -106,16 +106,16 @@ function gitRepoOf(p, gitCache = null, existsCache = null) {
               const displayRoot = wt ? wt[1] : dir;
               let name = resolveGitDirName(displayRoot, gd, remote);
               if (GENERIC_DIR_RE.test(name)) name = manifestNameOf(dir) || name;
-              hit = { root: dir, name, id: remote.id };
+              hit = { root: displayRoot, key: remote.common ?? displayRoot, name, id: remote.id };
               break;
             }
           } else if (st.isDirectory()) {
             const remote = remoteOf(g, (gitCache ? (gitCache.remoteCache ??= new Map()) : new Map()));
-            hit = { root: dir, name: resolveGitDirName(dir, g, remote), id: remote.id };
+            hit = { root: dir, key: remote.common ?? g, name: resolveGitDirName(dir, g, remote), id: remote.id };
             break;
           }
         } catch { /* unreadable .git metadata; fall back to dir name */ }
-        hit = { root: dir, name: basename(dir) };
+        hit = { root: dir, key: dir, name: basename(dir) };
         break;
       }
     }
@@ -196,16 +196,21 @@ function resolveSessionProject(cwd, repoUrl, pathWeights, existingProject, exist
   for (const path of [cwd, ...Object.keys(pathWeights ?? {})]) {
     const repo = gitRepoOf(path, gitCache, existsCache);
     if (!repo) continue;
-    candidates.set(repo.root, repo);
+    const repoKey = repo.key ?? repo.root;
+    candidates.set(repoKey, repo);
     const roots = rootsByName.get(repo.name) ?? new Set();
-    roots.add(repo.root); rootsByName.set(repo.name, roots);
+    roots.add(repoKey); rootsByName.set(repo.name, roots);
   }
   const encoded = new Map();
-  for (const repo of candidates.values()) {
-    const key = rootsByName.get(repo.name).size > 1 ? `${repo.name}\u0000${repo.root}` : repo.name;
+  for (const [repoKey, repo] of candidates) {
+    const key = rootsByName.get(repo.name).size > 1 ? `${repo.name}\u0000${repoKey}` : repo.name;
     encoded.set(key, repo);
   }
-  const keyOf = (repo) => repo && (rootsByName.get(repo.name)?.size > 1 ? `${repo.name}\u0000${repo.root}` : repo.name);
+  const keyOf = (repo) => {
+    if (!repo) return null;
+    const repoKey = repo.key ?? repo.root;
+    return rootsByName.get(repo.name)?.size > 1 ? `${repo.name}\u0000${repoKey}` : repo.name;
+  };
   const lookup = (path) => { const repo = gitRepoOf(path, gitCache, existsCache); return repo ? { ...repo, name: keyOf(repo) } : null; };
   const originalSavedName = existingProject;
   // A saved ID distinguishes equal-name roots. Without one, no arbitrary root is selected by the name.

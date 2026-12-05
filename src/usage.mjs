@@ -117,15 +117,19 @@ export function loadRows(db, config, now = new Date()) {
   };
 
   const projectIdOf = (s) => s.project_id ?? fallbackProjectId(s.source, s.project);
-  const projectOut = new Map(), namesById = new Map();
+  const projectOut = new Map(), namesById = new Map(), allNamesById = new Map();
   for (const s of sessionRows) {
     const id = projectIdOf(s);
     projectOut.set(id, (projectOut.get(id) ?? 0) + (bySession.get(s.id) ?? []).reduce((n, r) => n + r.output, 0));
     const name = s.project ?? "(no project)";
     if (!namesById.has(id) || name.localeCompare(namesById.get(id)) < 0) namesById.set(id, name);
+    let set = allNamesById.get(id);
+    if (!set) allNamesById.set(id, (set = new Set()));
+    set.add(name);
   }
   const projectIds = [...projectOut.keys()].sort((a, b) => projectOut.get(b) - projectOut.get(a) || a.localeCompare(b));
   const projectNames = projectIds.map((id) => namesById.get(id));
+  const projectAllNames = projectIds.map((id) => [...allNamesById.get(id)].sort((a, b) => a.localeCompare(b)));
   const counts = new Map();
   for (const name of projectNames) counts.set(name, (counts.get(name) ?? 0) + 1);
   // Full identities make collisions clear; a final collision guard handles names that contain label punctuation.
@@ -294,7 +298,7 @@ export function loadRows(db, config, now = new Date()) {
   const factList = [...facts.values()];
   const today = zone(now.toISOString()).day;
   return {
-    models: families.map(modelName), providers, providerKeys, machineNames, projects, projectIds, projectNames, sessions, facts: factList, subagents, tools, skills, skillSources, today,
+    models: families.map(modelName), providers, providerKeys, machineNames, projects, projectIds, projectNames, projectAllNames, sessions, facts: factList, subagents, tools, skills, skillSources, today,
     compactions: compactionList, context: [...ctxRows.values()], levels: Object.fromEntries(families.map((fam, m) => [m, levelOf(fam)])),
     first: factList.reduce((a, f) => (f.d < a ? f.d : a), today), scanned: now.toISOString(),
   };

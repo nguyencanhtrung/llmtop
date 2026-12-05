@@ -20,7 +20,8 @@ function filters(rows, options) {
   if (options.project !== undefined) {
     project = rows.projectIds.indexOf(options.project);
     if (project < 0) {
-      const matches = rows.projectNames.flatMap((name, i) => name === options.project ? [i] : []);
+      const matches = (rows.projectAllNames ?? rows.projectNames.map((n) => [n]))
+        .flatMap((names, i) => names.includes(options.project) ? [i] : []);
       if (matches.length > 1) throw new Error(`ambiguous project name ${options.project}; use an ID: ${matches.map((i) => rows.projectIds[i]).join(", ")}`);
       if (!matches.length) throw new Error(`no project named ${options.project}; known IDs: ${rows.projectIds.join(", ")}`);
       [project] = matches;

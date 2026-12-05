@@ -34,3 +34,13 @@ test("old embed payloads retain name filtering without new metadata", () => {
   const M = buildModel(legacy);
   assert.deepEqual(resolveProject(M, "unique"), { index: 2 });
 });
+
+test("projectAllNames resolves secondary checkout names and detects cross-ID ambiguity", () => {
+  const M = buildModel({
+    ...payload,
+    projectNames: ["dash-fork", "dashboard", "unique"],
+    projectAllNames: [["dash-fork", "dashboard"], ["dashboard"], ["unique"]],
+  });
+  assert.deepEqual(resolveProject(M, "dash-fork"), { index: 0, migrated: payload.projectIds![0] });
+  assert.deepEqual(resolveProject(M, "dashboard"), { index: -2, error: "projectAmbiguous" });
+});

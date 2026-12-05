@@ -127,6 +127,7 @@ await withFixtureServer(seed, (base) => withChrome(async ({ send, evaluate }) =>
           const data = await response.json();
           data.projectIds = ${JSON.stringify(ids)};
           data.projectNames = params.has("unique") ? ["unique", "dashboard"] : ["dashboard", "dashboard"];
+          data.projectAllNames = data.projectNames.map((n) => [n]);
           data.projects = params.has("relabel") ? ["dashboard · changed one", "dashboard · changed two"] : ["dashboard · one", "dashboard · two"];
           data.sessions.forEach((session, index) => { session.p = index % 2; });
           return new Response(JSON.stringify(data), { status: 200, headers: response.headers });

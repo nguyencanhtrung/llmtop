@@ -41,7 +41,7 @@ export type MachineStatus = { name: string; host: string; ok: boolean; error: st
 export type Payload = {
   // machineNames: where sessions ran, "local" first; a session's mc is an index into it. machines: the registered ones.
   machineNames?: string[]; machines?: MachineStatus[];
-  today: string; scanned: string; models: string[]; providers?: string[]; projects: string[]; projectIds?: string[]; projectNames?: string[]; types: string[]; efforts: string[]; transcripts: number;
+  today: string; scanned: string; models: string[]; providers?: string[]; projects: string[]; projectIds?: string[]; projectNames?: string[]; projectAllNames?: string[][]; types: string[]; efforts: string[]; transcripts: number;
   sessions: Session[]; facts: RawFact[]; subagents: Subagent[]; tools: Record<string, [number, number]>[];
   skills: Record<string, SkillUse>[]; skillSources: Record<string, SkillSource>;
   compactions: RawCompaction[]; context: RawCtx[]; edges: number[]; points: number[]; fires: Record<number, number | null>;
@@ -67,7 +67,7 @@ export function buildModel(data: Payload) {
   }
   return {
     today: data.today, scanned: data.scanned,
-    models: data.models, providers: data.providers ?? [], machines: data.machineNames ?? [], machineStatus: data.machines ?? [], projects: data.projects, projectIds: data.projectIds ?? data.projects, projectNames: data.projectNames ?? data.projects, types: data.types,
+    models: data.models, providers: data.providers ?? [], machines: data.machineNames ?? [], machineStatus: data.machines ?? [], projects: data.projects, projectIds: data.projectIds ?? data.projects, projectNames: data.projectNames ?? data.projects, projectAllNames: data.projectAllNames ?? (data.projectNames ?? data.projects).map((n) => [n]), types: data.types,
     // Levels low → max, then any other value seen as written; facts and runs hold an index into it.
     efforts: data.efforts,
     levels: data.efforts.map((_, e) => e).filter((e) => facts.some((f) => f.e === e)), // levels seen, low → max

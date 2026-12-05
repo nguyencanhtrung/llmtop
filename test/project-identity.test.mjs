@@ -36,7 +36,8 @@ test("supported remotes normalize credentials, protocols, suffixes; case, host, 
     assert.notEqual(normalizeRepositoryId(raw), "git:example.com/Owner/Repo");
   }
   for (const raw of ["/local/repo", "../repo", "file:///repo", "http://example.com/a/b", "https://example.com/a/../b", "https://example.com/a/%2e%2e/b", "ssh://example.com/~/repo", "host:/absolute/repo", "https://example.com/a%2fb"]) assert.equal(normalizeRepositoryId(raw), null, raw);
-  for (const raw of ["git:example.com/Owner/Repo", "git:example.com:2222/Owner/Repo", "git:example.com:22/Owner/Repo", "git:example.com:443/Owner/Repo"]) assert.ok(validRepositoryId(raw), raw);
+  for (const raw of ["git:example.com/Owner/Repo", "git:example.com:2222/Owner/Repo", "git:example.com:22/Owner/Repo", "git:example.com:443/Owner/Repo", "git@localhost:team/app.git"]) assert.ok(validRepositoryId(raw) || normalizeRepositoryId(raw) === "git:localhost/team/app", raw);
+  for (const raw of ["gh:owner/repo", "work:team/app", "ssh://work/team/app"]) assert.equal(normalizeRepositoryId(raw), null, raw);
   for (const raw of ["git:user:password@example.com/a/b", "git:EXAMPLE.com/a/b", "unknown:local:repo", "git:example.com/a/b?secret=x", "git:example.com/" + "x".repeat(2050)]) assert.equal(validRepositoryId(raw), false, raw);
 });
 
@@ -63,12 +64,32 @@ test("remote sections cannot borrow URLs; submodule gitdir and shared commondir 
   const multiUrl = join(home.dir, "multi-url", ".git");
   mkdirSync(multiUrl, { recursive: true });
   writeFileSync(join(multiUrl, "config"), '[remote "origin"]\n url = git@example.com:owner/a.git\n url = git@example.com:owner/b.git\n[remote "upstream"]\n url = git@example.com:owner/up.git\n');
-  assert.deepEqual(remoteOf(multiUrl, new Map()), { id: null, url: null });
+  assert.deepEqual(remoteOf(multiUrl, new Map()), { id: null, url: null, common: multiUrl });
 
   const localOrigin = join(home.dir, "local-origin", ".git");
   mkdirSync(localOrigin, { recursive: true });
   writeFileSync(join(localOrigin, "config"), '[remote "origin"]\n url = /local/repo\n[remote "upstream"]\n url = git@example.com:owner/up.git\n');
-  assert.deepEqual(remoteOf(localOrigin, new Map()), { id: null, url: "/local/repo" });
+  assert.deepEqual(remoteOf(localOrigin, new Map()), { id: null, url: "/local/repo", common: localOrigin });
+
+  for (const order of [
+    '[remote "fork"]\n url = git@example.com:fork/app.git\n[remote "upstream"]\n url = git@example.com:up/app.git\n',
+    '[remote "upstream"]\n url = git@example.com:up/app.git\n[remote "fork"]\n url = git@example.com:fork/app.git\n',
+  ]) {
+    const amb = join(home.dir, `amb-${order.length}`, ".git");
+    mkdirSync(amb, { recursive: true });
+    writeFileSync(join(amb, "config"), order);
+    assert.deepEqual(remoteOf(amb, new Map()), { id: null, url: null, common: amb });
+  }
+
+  for (const [name, cfgText, expectedUrl] of [
+    ["insteadof", '[remote "origin"]\n url = gh:owner/repo\n[url "https://github.com/"]\n insteadOf = gh:\n', "gh:owner/repo"],
+    ["pushinsteadof", '[remote "origin"]\n url = https://mirror.example/owner/repo.git\n[url "https://primary.example/"]\n pushInsteadOf = https://mirror.example/\n', "https://mirror.example/owner/repo.git"],
+  ]) {
+    const dir = join(home.dir, name, ".git");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "config"), cfgText);
+    assert.deepEqual(remoteOf(dir, new Map()), { id: null, url: expectedUrl, common: dir });
+  }
 });
 
 test("same-name hub and target select target root; identity survives deletion, forced derives and rebuild", () => {
@@ -179,4 +200,49 @@ test("legacy archive launched from live hub with deleted target keeps project na
   assert.equal(home.run("scan").code, 0);
   assert.equal(session(home, id).project, "dashboard");
   assert.equal(session(home, id).project_id, null);
+});
+
+test("main checkout and linked worktree combine weights against launch hub", () => {
+  const home = makeHome(), id = sid(545);
+  const hub = repo(join(home.dir, "hubapp"), "https://example.com/hub/hubapp.git");
+  const target = repo(join(home.dir, "targetapp"), "git@example.com:team/targetapp.git");
+  const wtGitDir = join(target, ".git", "worktrees", "wt1");
+  mkdirSync(wtGitDir, { recursive: true });
+  writeFileSync(join(wtGitDir, "commondir"), "../..\n");
+  const wt = join(home.dir, "targetapp-wt");
+  mkdirSync(wt, { recursive: true });
+  writeFileSync(join(wt, ".git"), `gitdir: ${wtGitDir}\n`);
+  emit(home, id, hub, [target, target, target, wt, wt, wt, hub, hub, hub, hub]);
+  assert.equal(home.run("scan").code, 0);
+  assert.equal(session(home, id).project, "targetapp");
+  assert.equal(session(home, id).project_id, "git:example.com/team/targetapp");
+});
+
+test("legacy --project name resolves across multiple checkout folder names for one repository ID", async () => {
+  const remote = makeHome(), client = makeHome();
+  const c1 = repo(join(remote.dir, "one", "dash-fork"), "git@example.com:team/dashboard.git");
+  const c2 = repo(join(remote.dir, "two", "dashboard"), "https://example.com/team/dashboard.git");
+  const other = repo(join(remote.dir, "three", "dashboard"), "https://other.example/team/dashboard.git");
+  emit(remote, sid(550), c1);
+  emit(remote, sid(551), c2);
+  await scan(cfg(remote));
+  const mirror = join(client.data, "remotes", "box", "archive");
+  cpSync(join(remote.data, "archive"), mirror, { recursive: true });
+  writeFileSync(join(mirror, "claude", "projects.json"), JSON.stringify({ [sid(550)]: "dash-fork", [sid(551)]: "dashboard" }));
+  writeFileSync(join(mirror, "claude", "project-ids.json"), JSON.stringify({
+    [sid(550)]: "git:example.com/team/dashboard",
+    [sid(551)]: "git:example.com/team/dashboard",
+  }));
+  await scan(cfg(client, ["box"]));
+  const args = ["usage", "--since", "2026-01-01", "--until", "2026-12-31", "--json", "--by", "project"];
+  const byDash = client.run(...args, "--project", "dashboard");
+  assert.equal(byDash.code, 0, byDash.stderr);
+  assert.equal(JSON.parse(byDash.stdout).total.sessions, 2);
+  const byFork = client.run(...args, "--project", "dash-fork");
+  assert.equal(byFork.code, 0, byFork.stderr);
+  assert.equal(JSON.parse(byFork.stdout).total.sessions, 2);
+  emit(client, sid(552), other);
+  await scan(cfg(client, ["box"]));
+  assert.match(client.run(...args, "--project", "dashboard").stderr, /ambiguous project name/);
+  assert.equal(client.run(...args, "--project", "dash-fork").code, 0);
 });
