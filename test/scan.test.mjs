@@ -439,3 +439,61 @@ test("missing launch directory retains the checkpoint while continued reads accu
     assert.equal(projectsOf(home)[session], i === 0 ? "hubapp" : "realapp");
   }
 });
+
+for (const savedAtCwd of [true, false]) test(`unrelated deleted scratch preserves cumulative live attribution (saved at cwd: ${savedAtCwd})`, () => {
+  const run = (interim) => {
+    const home = makeHome();
+    const cwd = join(home.dir, "hubapp"), target = savedAtCwd ? cwd : join(home.dir, "targetapp");
+    const other = join(home.dir, "otherapp"), scratch = join(home.dir, "scratch");
+    for (const dir of [cwd, target, other]) mkdirSync(join(dir, ".git"), { recursive: true });
+    mkdirSync(scratch);
+    const session = sid(120);
+    const edit = (id, dir) => assistant("2026-11-01T01:00:05Z", id, {}, {
+      rec: { cwd }, content: [{ type: "tool_use", id: `tu-${id}`, name: "Edit", input: { file_path: join(dir, "main.ts") } }],
+    });
+    writeTranscript(home.transcripts, "slug", session, [user("2026-11-01T01:00:00Z", "work", { cwd }),
+      edit("scratch", scratch), ...Array.from({ length: 5 }, (_, i) => edit(`target-${i}`, target))]);
+    assert.equal(home.run("scan").code, 0);
+    const expected = savedAtCwd ? "hubapp" : "targetapp";
+    assert.equal(projectsOf(home)[session], expected);
+    writeTranscript(home.transcripts, "slug", session, Array.from({ length: 2 }, (_, i) => edit(`other-${i}`, other)), { append: true });
+    if (interim) {
+      assert.equal(home.run("scan").code, 0);
+      assert.equal(projectsOf(home)[session], expected);
+    }
+    rmSync(scratch, { recursive: true });
+    assert.equal(home.run("scan").code, 0);
+    assert.equal(projectsOf(home)[session], expected);
+    const totals = counts(home);
+    rmSync(join(home.data, "usage.db"));
+    assert.equal(home.run("scan").code, 0);
+    assert.equal(projectsOf(home)[session], expected);
+    assert.deepEqual(counts(home), totals);
+    return projectsOf(home)[session];
+  };
+  assert.equal(run(false), run(true));
+});
+
+for (const interim of [false, true]) test(`unresolved new target edits cannot become a live hub majority (interim: ${interim})`, () => {
+  const home = makeHome();
+  const cwd = join(home.dir, "hubapp"), target = join(home.dir, "targetapp");
+  for (const dir of [cwd, target]) mkdirSync(join(dir, ".git"), { recursive: true });
+  const session = sid(121);
+  const edit = (id, dir) => assistant("2026-11-01T01:00:05Z", id, {}, {
+    rec: { cwd }, content: [{ type: "tool_use", id: `tu-${id}`, name: "Edit", input: { file_path: join(dir, "main.ts") } }],
+  });
+  writeTranscript(home.transcripts, "slug", session, [user("2026-11-01T01:00:00Z", "work", { cwd }),
+    ...Array.from({ length: 3 }, (_, i) => edit(`initial-${i}`, target))]);
+  assert.equal(home.run("scan").code, 0);
+  assert.equal(projectsOf(home)[session], "targetapp");
+  writeTranscript(home.transcripts, "slug", session, [...Array.from({ length: 10 }, (_, i) => edit(`tail-${i}`, target)), edit("hub", cwd)], { append: true });
+  if (interim) assert.equal(home.run("scan").code, 0);
+  rmSync(target, { recursive: true });
+  assert.equal(home.run("scan").code, 0);
+  assert.equal(projectsOf(home)[session], "targetapp");
+  const totals = counts(home);
+  rmSync(join(home.data, "usage.db"));
+  assert.equal(home.run("scan").code, 0);
+  assert.equal(projectsOf(home)[session], "targetapp");
+  assert.deepEqual(counts(home), totals);
+});

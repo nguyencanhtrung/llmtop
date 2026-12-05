@@ -181,11 +181,22 @@ function matchFallbackPath(dir, cwdRepo, knownRepos, sortedKnown) {
   return null;
 }
 
+// Missing unrelated paths do not remove evidence for an observable saved target.
+// Only actual on-disk repository resolution (or the live cwd itself) proves it.
+function missingSavedProjectEvidence(cwd, pathWeights, existingProject, gitCache, existsCache) {
+  if (!existingProject) return false;
+  const dirs = Object.keys(pathWeights ?? {});
+  const missing = (cwd && !checkExists(cwd, existsCache)) || dirs.some((dir) => !checkExists(dir, existsCache));
+  if (!missing) return false;
+  const launch = projectOf(cwd, gitCache, existsCache);
+  if (launch?.onDisk && launch.name === existingProject) return false;
+  return !dirs.some((dir) => gitRepoOf(dir, gitCache, existsCache)?.name === existingProject);
+}
+
 function resolveSessionProject(cwd, repoUrl, pathWeights, existingProject, knownRepos, sortedKnown, gitCache, existsCache, previousWeights) {
-  const incomplete = existingProject && ((cwd && !checkExists(cwd, existsCache))
-    || Object.keys(pathWeights ?? {}).some((dir) => !checkExists(dir, existsCache)));
-  // Missing paths remove historical votes. Compare only newly observed activity in
-  // that case; a missing checkpoint (upgrade/rebuild) establishes a baseline.
+  const incomplete = missingSavedProjectEvidence(cwd, pathWeights, existingProject, gitCache, existsCache);
+  // Unavailable saved-target evidence removes historical votes. Compare new activity
+  // in that case; a missing checkpoint (upgrade/rebuild) establishes a baseline.
   if (incomplete) {
     pathWeights = Object.fromEntries(Object.entries(pathWeights ?? {}).map(([dir, pair]) => [dir,
       pair.map((n, i) => previousWeights ? Math.max(0, n - (previousWeights[dir]?.[i] ?? 0)) : 0)]));
@@ -193,18 +204,22 @@ function resolveSessionProject(cwd, repoUrl, pathWeights, existingProject, known
   const cwdRepo = cwd ? gitRepoOf(cwd, gitCache, existsCache) : null;
   const urlRepo = repoFromUrl(repoUrl);
   const byRepo = new Map();
+  let unknownW = 0, unknownR = 0;
   for (const [dir, [w, r]] of Object.entries(pathWeights ?? {})) {
     let name = gitRepoOf(dir, gitCache, existsCache)?.name ?? null;
     if (!name && !incomplete && (!checkExists(dir, existsCache) || inTmpDir(dir))) name = matchFallbackPath(dir, cwdRepo, knownRepos, sortedKnown);
-    if (!name) continue;
+    if (!name) {
+      if (incomplete) { unknownW += w; unknownR += r; }
+      continue;
+    }
     const cur = byRepo.get(name) ?? { name, w: 0, r: 0 };
     cur.w += w;
     cur.r += r;
     byRepo.set(name, cur);
   }
   const repos = [...byRepo.values()].sort((a, b) => (b.w - a.w) || ((b.w + b.r) - (a.w + a.r)));
-  const totalW = repos.reduce((n, x) => n + x.w, 0);
-  const totalR = repos.reduce((n, x) => n + x.r, 0);
+  const totalW = repos.reduce((n, x) => n + x.w, unknownW);
+  const totalR = repos.reduce((n, x) => n + x.r, unknownR);
   const totalScore = totalW + totalR;
   const cwdEntry = cwdRepo ? byRepo.get(cwdRepo.name) : null;
   const cwdScore = (cwdEntry?.w ?? 0) + (cwdEntry?.r ?? 0);
@@ -217,7 +232,8 @@ function resolveSessionProject(cwd, repoUrl, pathWeights, existingProject, known
     if (bestOther.r >= 5 && otherScore >= 2 * cwdScore && otherScore >= 0.5 * totalScore) return bestOther.name;
   }
   if (!cwdRepo && !incomplete && urlRepo) return urlRepo;
-  if (!cwdRepo && bestOther && (bestOther.w > 0 || bestOther.r >= 2)) return bestOther.name;
+  if (!cwdRepo && bestOther && (bestOther.w > 0 || bestOther.r >= 2)
+    && (!incomplete || (bestOther.w > 0 ? bestOther.w >= 0.5 * totalW : totalW === 0 && bestOther.r >= 0.5 * totalR))) return bestOther.name;
   if (incomplete && cwdEntry && ((cwdEntry.w > 0 && cwdEntry.w >= 0.5 * totalW)
     || (totalW === 0 && cwdEntry.r >= 3 && cwdEntry.r >= 0.5 * totalR))) return cwdRepo.name;
   // Preserve saved attribution only when evidence is incomplete. Complete
@@ -423,8 +439,7 @@ export function derive(db, config, { dirtySessions = null, full = false } = {}) 
       // Retain the baseline while evidence is incomplete, so subthreshold work
       // accumulates across scans instead of being forgotten at each refresh.
       if (f.source === "local" && (!previousWeights || project !== existing.get(f.session_id)
-        || (!(f.cwd && !checkExists(f.cwd, existsCache))
-          && !Object.keys(ms?.pathWeights ?? {}).some((dir) => !checkExists(dir, existsCache))))) {
+        || !missingSavedProjectEvidence(f.cwd, ms?.pathWeights, existing.get(f.session_id), gitCache, existsCache))) {
         putMeta.run(weightsKey, JSON.stringify(ms?.pathWeights ?? {}));
       }
       const t = titles.all(f.id);
