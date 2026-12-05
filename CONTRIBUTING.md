@@ -67,6 +67,8 @@ make build
 
 Without `make`, use `npm test`, `npm run check` and `npm run build`.
 
+For changes to the dashboard, run `npm run check:browser`. It builds the app and checks Overview and Context against synthetic transcripts in headless Chrome or Chromium. Set `CHROME` to select a browser executable. The check and README screenshots launch their own fixture servers on OS-assigned ports. In an isolated test environment that cannot start Chrome's own sandbox, set `CHROME_NO_SANDBOX=1`.
+
 CI also runs `node scripts/upgrade-check.mjs`: it installs `llmtop@latest` from npm into a temp folder, lets it build archive and database from the synthetic `make demo` transcripts, scans that data with the checkout and requires `usage --json` to equal a fresh build by the checkout. A failure means existing users' data reads differently after upgrading: bump `SCHEMA_VERSION` so the database is rebuilt, or fix the scan. It needs network access to npmjs.
 
 ### 5. Merge and clean up

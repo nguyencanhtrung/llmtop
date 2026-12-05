@@ -45,7 +45,8 @@ function appendRecord(projects) {
 try {
   run(process.execPath, [join(ROOT, "test", "fixtures", "demo.mjs"), "--out", join(tmp, "src")]);
 
-  run("npm", ["install", "--prefix", join(tmp, "npm"), "--no-audit", "--no-fund", "--loglevel=error", "llmtop@latest"], { env: process.env });
+  run("npm", ["install", "--prefix", join(tmp, "npm"), "--no-audit", "--no-fund", "--loglevel=error", "llmtop@latest"],
+    { env: { ...process.env, npm_config_cache: join(tmp, "npm-cache") } });
   const published = join(tmp, "npm", "node_modules", "llmtop", "bin", "llmtop.mjs");
   const version = run(process.execPath, [published, "--version"]).trim();
 

@@ -1,14 +1,14 @@
 // `make screenshots`: the README images, light and dark, from the `make demo` data. It serves the demo on its own port,
 // drives headless Google Chrome through the DevTools protocol, crops each image to the cards it shows with a fixed
 // margin, writes docs/assets/<name>-<theme>.png and stops. CHROME points at another Chrome or Chromium binary.
-import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { execFileSync } from "node:child_process";
+import { writeFileSync } from "node:fs";
+import { setTimeout as sleep } from "node:timers/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { until, withChrome, withFixtureServer } from "./browser.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const PORT = 4312, BASE = `http://127.0.0.1:${PORT}`;
 const WIDTH = 1440, HEIGHT = 900, SCALE = 2, MARGIN = 14;
 
 // Each image: the page, and the card it shows by its heading; whole: the heading's row of cards; height: a cap in CSS
@@ -24,54 +24,8 @@ const SHOTS = [
   { name: "sessions", path: "/sessions?range=30&sort=cost", heading: "Sessions", height: 568 },
 ];
 
-const CHROMES = [process.env.CHROME, "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome", "/usr/bin/chromium"];
-const chrome = CHROMES.find((p) => p && existsSync(p));
-if (!chrome) {
-  console.error("make screenshots needs Google Chrome; set CHROME to its binary if it is installed elsewhere");
-  process.exit(1);
-}
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-async function until(what, test, seconds = 120) {
-  for (let i = 0; i < seconds * 4; i++) {
-    const v = await test().catch(() => null);
-    if (v) return v;
-    await sleep(250);
-  }
-  throw new Error(`timed out waiting for ${what}`);
-}
-
-// The demo scans and then serves; it runs in its own process group so the server it starts stops with it.
-const demo = spawn(process.execPath, [join(ROOT, "test", "fixtures", "demo.mjs"), String(PORT)], { detached: true, stdio: "ignore" });
-const profile = mkdtempSync(join(tmpdir(), "llmtop-shots-"));
-const browser = spawn(chrome, ["--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run", "--lang=en-GB",
-  "--remote-debugging-port=0", `--user-data-dir=${profile}`, "about:blank"], { stdio: "ignore" });
-const stop = () => {
-  try { process.kill(-demo.pid); } catch {}
-  browser.kill();
-  // Chrome may still hold its profile for a moment after the kill.
-  setTimeout(() => rmSync(profile, { recursive: true, force: true }), 500);
-};
-
-try {
-  const port = await until("Chrome", async () => readFileSync(join(profile, "DevToolsActivePort"), "utf8").split("\n")[0], 30);
-  const page = await until("a Chrome page", async () => (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find((t) => t.type === "page"), 30);
-  const ws = new WebSocket(page.webSocketDebuggerUrl);
-  await new Promise((ok, fail) => { ws.onopen = ok; ws.onerror = fail; });
-  let id = 0;
-  const waiting = new Map();
-  ws.onmessage = (e) => {
-    const m = JSON.parse(e.data);
-    const w = waiting.get(m.id);
-    if (!w) return;
-    waiting.delete(m.id);
-    if (m.error) w.fail(new Error(m.error.message)); else w.ok(m.result);
-  };
-  const send = (method, params = {}) => new Promise((ok, fail) => { waiting.set(++id, { ok, fail }); ws.send(JSON.stringify({ id, method, params })); });
-  const evaluate = async (expression) => (await send("Runtime.evaluate", { expression, returnByValue: true })).result.value;
-
-  await until("the demo server", async () => (await fetch(`${BASE}/api/data`)).ok, 300);
-  await send("Page.enable");
+const seed = (dir) => execFileSync(process.execPath, [join(ROOT, "test", "fixtures", "demo.mjs"), "--out", dir]);
+await withFixtureServer(seed, (BASE) => withChrome(async ({ send, evaluate }) => {
   await send("Page.addScriptToEvaluateOnNewDocument", { source: `
     if (location.origin === ${JSON.stringify(BASE)}) {
       localStorage.setItem("llmtop.style", new URLSearchParams(location.search).get("capture-style"));
@@ -99,7 +53,7 @@ try {
         const content = contentSelector ? card.querySelector(contentSelector)?.getBoundingClientRect() : null;
         const height = content ? Math.min(box.height, content.bottom - box.top + 12) : box.height;
         return { x: box.left + scrollX, y: box.top + scrollY, width: box.width, height };
-      })()`), 30);
+      })()`), 30_000);
       await sleep(400);
       const margin = shot.cardContent ? 0 : MARGIN;
       const clip = shot.heading
@@ -111,7 +65,4 @@ try {
       console.log(`${shot.name}-${theme}.png  ${Math.round(clip.width * SCALE)}×${Math.round(clip.height * SCALE)}`);
     }
   }
-  ws.close();
-} finally {
-  stop();
-}
+}));
