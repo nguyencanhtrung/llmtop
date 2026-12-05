@@ -16,7 +16,7 @@ export function dashboardData(db, config, now = new Date()) {
   const efforts = [...EFFORTS, ...[...seen].filter((e) => !EFFORTS.includes(e) && e !== "unknown").sort(effortOrder), ...(seen.has("unknown") ? ["unknown"] : [])];
   const ei = (e) => efforts.indexOf(e || "unknown");
   return {
-    today: rows.today, scanned: rows.scanned, models: rows.models, providers: rows.providers, machineNames: rows.machineNames, projects: rows.projects, types, efforts,
+    today: rows.today, scanned: rows.scanned, models: rows.models, providers: rows.providers, machineNames: rows.machineNames, projects: rows.projects, projectIds: rows.projectIds, projectNames: rows.projectNames, projectAllNames: rows.projectAllNames, types, efforts,
     // A transcript mirrored from several machines, or held here and there, is one.
     transcripts: db.prepare("SELECT COUNT(*) n FROM (SELECT DISTINCT provider, path FROM files WHERE kind = 'main')").get().n,
     sessions: rows.sessions.map((s) => ({

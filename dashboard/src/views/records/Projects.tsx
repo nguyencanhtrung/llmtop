@@ -13,7 +13,7 @@ export function Projects({ F, variant }: { F: Fact[]; variant: "console" | "donu
   const colors = useStyleColors();
   const [order, setOrder] = useState<ProjectOrder>({ k: "cost", dir: -1 });
   const { rows, all, items, total, trends } = buildProjectsVM(M, F, S.metric, order, days(filter.from, filter.to));
-  const open = (p: number) => set({ view: "overview", project: M.projects[p] });
+  const open = (p: number) => set({ view: "overview", project: M.projectIds[p] });
   const columns: { key: ProjectColumn; label: string; format: (value: number) => string }[] = [
     { key: "cost", label: t("cost"), format: f.usd },
     { key: "sess", label: t("sess"), format: f.int },
@@ -31,7 +31,7 @@ export function Projects({ F, variant }: { F: Fact[]; variant: "console" | "donu
       <button type="button" onClick={() => sortBy(k)}>{label}{k === order.k && (order.dir === 1 ? " ↑" : " ↓")}</button>
     </th>
   );
-  const cells = (r: ProjectSum, project?: string) => columns.map(({ key, label, format }) => {
+  const cells = (r: ProjectSum, project?: number) => columns.map(({ key, label, format }) => {
     const raw = projectValues[key](r);
     const share = f.pct(all.tt.c > 0 ? r.tt.c / all.tt.c : 0);
     const value = key === "last" ? (r.last ? f.startText(r.last) : "—") :
@@ -39,7 +39,7 @@ export function Projects({ F, variant }: { F: Fact[]; variant: "console" | "donu
     return (
       <Fragment key={key}>
         <td className="num" data-label={label}>
-          {key === "sess" && project
+          {key === "sess" && project !== undefined
             ? <BreakdownSessions project={project} count={value}>{value}</BreakdownSessions>
             : <span className="record-table-value" title={value}>{value}</span>}
           {key === "cost" && variant === "console" && <span className="record-project-share">{share}</span>}
@@ -80,7 +80,7 @@ export function Projects({ F, variant }: { F: Fact[]; variant: "console" | "donu
                 <i aria-hidden="true" className="record-project-dot" style={{ background: `var(${colors.projects[r.p] ?? "--proj-other"})` }} />
                 <button type="button" className="rowlink" onClick={() => open(r.p)} title={M.projects[r.p]}>{M.projects[r.p]}</button>
               </th>
-              {cells(r, M.projects[r.p])}
+              {cells(r, r.p)}
               <td className="record-project-trend" data-label={t("trend")}><Spark values={trends.get(r.p) ?? []} /></td>
             </tr>
           ))}</tbody>

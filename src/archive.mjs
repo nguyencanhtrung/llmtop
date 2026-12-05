@@ -14,7 +14,7 @@ const BLOCK = 64 * 1024 * 1024;
 export const MIRROR_LINE_MAX = BLOCK;
 
 // Format of the archive layout, kept in archive/VERSION. Bump it on any layout change; older archives must stay readable.
-export const ARCHIVE_VERSION = 1;
+export const ARCHIVE_VERSION = 2;
 
 // The text of a regular file, null when it is missing, unreadable or anything else. A mirror holds what another machine
 // sent, so a link in it is never followed: it could name any file on this machine.

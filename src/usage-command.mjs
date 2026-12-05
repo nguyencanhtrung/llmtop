@@ -16,8 +16,17 @@ const TOKENS = [
 
 // Resolve --project, --model, --provider and --machine to the indexes the rows use; an unknown name is an error, not an empty result.
 function filters(rows, options) {
-  const project = options.project === undefined ? -1 : rows.projects.indexOf(options.project);
-  if (project < 0 && options.project !== undefined) throw new Error(`no project named ${options.project}; known: ${rows.projects.join(", ")}`);
+  let project = -1;
+  if (options.project !== undefined) {
+    project = rows.projectIds.indexOf(options.project);
+    if (project < 0) {
+      const matches = (rows.projectAllNames ?? rows.projectNames.map((n) => [n]))
+        .flatMap((names, i) => names.includes(options.project) ? [i] : []);
+      if (matches.length > 1) throw new Error(`ambiguous project name ${options.project}; use an ID: ${matches.map((i) => rows.projectIds[i]).join(", ")}`);
+      if (!matches.length) throw new Error(`no project named ${options.project}; known IDs: ${rows.projectIds.join(", ")}`);
+      [project] = matches;
+    }
+  }
   const wanted = options.model?.toLowerCase();
   const model = wanted === undefined ? -1 : rows.models.findIndex((m) => m.toLowerCase() === wanted);
   if (model < 0 && wanted !== undefined) throw new Error(`no model family named ${options.model}; known: ${rows.models.join(", ")}`);
@@ -62,7 +71,7 @@ export async function usageCommand({ config, options, out }) {
     if (b === "session") {
       for (const g of grouped) {
         const s = rows.sessions[g.key];
-        Object.assign(g, { key: s.id, title: s.title, project: rows.projects[s.p], start: `${s.day} ${String(s.hour).padStart(2, "0")}:${String(s.min).padStart(2, "0")}`,
+        Object.assign(g, { key: s.id, title: s.title, project: rows.projects[s.p], projectId: rows.projectIds[s.p], start: `${s.day} ${String(s.hour).padStart(2, "0")}:${String(s.min).padStart(2, "0")}`,
           duration: s.dur, owner: s.owner, compactions: s.compact, added: s.la, removed: s.lr, costState: s.costState });
       }
       grouped.sort((a, b2) => (a.start < b2.start ? -1 : 1));
@@ -73,7 +82,7 @@ export async function usageCommand({ config, options, out }) {
 
   if (options.json) {
     const clean = (r) => ({ ...r, costGaps: r.costGaps?.map((s) => ({ id: s.id, costState: s.costState })) });
-    out.write(`${JSON.stringify({ from: range.from, to: range.to, provider: options.provider ?? null, machine: options.machine ?? null, project: options.project ?? null, model: options.model ?? null, effort: filter.effort, unpriced: total.unpriced, total: clean(total), groups: sections.map((s) => ({ by: s.by, rows: s.rows.map(clean) })) }, null, 1)}\n`);
+    out.write(`${JSON.stringify({ from: range.from, to: range.to, provider: options.provider ?? null, machine: options.machine ?? null, project: filter.project < 0 ? null : rows.projectIds[filter.project], model: options.model ?? null, effort: filter.effort, unpriced: total.unpriced, total: clean(total), groups: sections.map((s) => ({ by: s.by, rows: s.rows.map(clean) })) }, null, 1)}\n`);
     return 0;
   }
 
@@ -92,7 +101,7 @@ export async function usageCommand({ config, options, out }) {
     else {
       const label = { day: "day", hour: "hour", model: "model", provider: "provider", machine: "machine", effort: "effort", project: "project" }[s.by];
       const rowsWithTotal = [...s.rows, { key: "total", ...total }];
-      lines.push(table(rowsWithTotal, [[label, (r) => (s.by === "hour" && r.key !== "total" ? `${String(r.key).padStart(2, "0")}:00` : r.key)], ...TOKENS]), "");
+      lines.push(table(rowsWithTotal, [[label, (r) => (s.by === "hour" && r.key !== "total" ? `${String(r.key).padStart(2, "0")}:00` : r.label ?? r.key)], ...TOKENS]), "");
       continue;
     }
     lines.push(table(s.rows, columns), "");

@@ -24,7 +24,7 @@ export function Overview({ F, list }: { F: Fact[]; list: string[] }) {
     }
   });
   const activeCols = active.map((k) => ({ g: groups[k], k }));
-  const projects = ranked.map(({ p, v }) => ({ n: M.projects[p], v, onClick: () => set({ project: M.projects[p] }) }));
+  const projects = ranked.map(({ p, v }) => ({ n: M.projects[p], v, onClick: () => set({ project: M.projectIds[p] }) }));
   return (
     <div className="stack">
       <OverviewLayout kpiClass="grid kpis overview-kpis"

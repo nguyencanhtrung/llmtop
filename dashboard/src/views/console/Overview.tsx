@@ -69,7 +69,7 @@ export function Overview({ F, list, breakdown }: { F: Fact[]; list: string[]; br
             <thead><tr><th className="o1">{t("project")}</th><th>{t("title")}</th><th className="o1">{t("start")}</th><th className="num o1">{t("dur")}</th><th className="o2">{t("model")}</th><th className="num">{t("out")}</th><th className="num">{t("cost")}</th></tr></thead>
             <tbody>{top.length ? top.map((r) => (
               <tr key={r.s}>
-                <th className="name o1"><button className="rowlink" title={M.projects[r.x.p]} onClick={() => set({ project: M.projects[r.x.p] })}>{M.projects[r.x.p]}</button></th>
+                <th className="name o1"><button className="rowlink" title={M.projects[r.x.p]} onClick={() => set({ project: M.projectIds[r.x.p] })}>{M.projects[r.x.p]}</button></th>
                 <td data-label={t("title")}><SessionLink session={r.x} /></td>
                 <td data-label={t("start")} className="o1">{f.startText(r.x)}</td>
                 <td data-label={t("dur")} className="num o1">{f.dur(r.x.dur)}</td>
@@ -81,7 +81,7 @@ export function Overview({ F, list, breakdown }: { F: Fact[]; list: string[]; br
           </table></div>
         </section>
         <section className="card console-panel"><header><h2>{t("topProjects")}</h2><button className="link" onClick={() => set({ view: "projects" })}>{t("seeAll")} →</button></header>{ranked.length ? <div className="console-project-rank">{ranked.map(({ p, v }) => (
-          <div key={p}><button className="rowlink" title={M.projects[p]} onClick={() => set({ project: M.projects[p] })}>{M.projects[p]}</button>
+          <div key={p}><button className="rowlink" title={M.projects[p]} onClick={() => set({ project: M.projectIds[p] })}>{M.projects[p]}</button>
             <div className="console-meter"><span className="bar-fill" style={{ width: `${v / projectMax * 100}%`, "--c": `var(${colors.projects[p]})` } as CSSProperties} /></div>
             <span className="num">{f.fmt(metric, v)}</span></div>
         ))}</div> : <Empty />}</section>

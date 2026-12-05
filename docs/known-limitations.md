@@ -6,7 +6,7 @@
 
 ## Same project name
 
-Different repositories with the same name are shown as one project ([#45](https://github.com/nguyencanhtrung/llmtop/issues/45)).
+Repositories with proven Git remote identities stay separate even when they share a folder name. Legacy archives without `project-ids.json` and folders without a recognized remote fall back to source-machine plus name (`unknown:<machine>:<name>`). Explicit alias grouping for mirrors, renamed remotes, or SSH host aliases is tracked in [#58](https://github.com/nguyencanhtrung/llmtop/issues/58).
 
 <a id="concurrent-scans"></a>
 

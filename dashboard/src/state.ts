@@ -1,5 +1,5 @@
 // What the address bar holds: the view as the path, the window, filters, chart metric, sort, search and opened session as the
-// query. Filters are kept by name, so a link still means the same project after new data reorders the lists.
+// query. Project filters use stable IDs; other filters use names so links survive reordered lists.
 // Defaults are left out of the URL.
 
 export const VIEWS = ["overview", "activity", "context", "models", "projects", "sessions", "subagents"] as const;

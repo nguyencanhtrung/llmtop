@@ -1,6 +1,7 @@
 // Every string the page shows, in Vietnamese and English.
 export const T = {
   vi: {
+    projectAmbiguous: "Tên dự án này khớp nhiều kho mã. Hãy chọn một dự án trong bộ lọc.", projectUnknown: "Không tìm thấy dự án này. Hãy chọn lại dự án hoặc bỏ lọc.", clearProjectFilter: "Bỏ lọc dự án",
     sessionsByCost: "Xem phiên theo chi phí", sessionsByOutput: "Xem phiên theo token đầu ra",
     activeDay: "Ngày có hoạt động", viewDaySessions: "Xem phiên ngày này",
     usageCost: "Chi phí sử dụng", costExplanation: "Dựa trên chi phí được ghi nhận hoặc ước tính theo bảng giá model. Khoản thực trả có thể khác.",
@@ -37,6 +38,7 @@ export const T = {
     bootFiles: "file", bootLoadData: "tải dữ liệu", bootFinding: "đang tìm", bootTotalling: "tổng hợp",
     refresh: "Làm mới", scanning: "Đang quét…", bootFind: "Đang tìm transcript…", bootSync: "Đang đồng bộ các máy khác…", bootFirst: "Đang đọc transcript lần đầu", bootRebuild: "Đang dựng lại dữ liệu sau khi cập nhật", bootUpdate: "Đang quét transcript mới", bootFinish: "Đang tổng hợp số liệu…", transcripts: "transcript", retry: "Thử lại", scanNew: (n: number) => `${n} phiên mới`, scanFail: "Quét lỗi", loadFail: "Không đọc được dữ liệu", updated: "llmtop đã được cập nhật. Tải lại trang để dùng phiên bản mới.", reload: "Tải lại", loading: "Đang tải…" },
   en: {
+    projectAmbiguous: "This project name matches multiple repositories. Choose a project in the filter.", projectUnknown: "This project could not be found. Choose another project or clear the filter.", clearProjectFilter: "Clear project filter",
     sessionsByCost: "View sessions by cost", sessionsByOutput: "View sessions by output tokens",
     activeDay: "Day with activity", viewDaySessions: "View sessions from this day",
     usageCost: "Usage cost", costExplanation: "Uses recorded cost when available, or an estimate from model list prices. Your actual bill may differ.",
