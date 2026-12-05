@@ -197,7 +197,10 @@ function resolveSessionProject(cwd, repoUrl, pathWeights, existingProject, exist
     const repo = gitRepoOf(path, gitCache, existsCache);
     if (!repo) continue;
     const repoKey = repo.key ?? repo.root;
-    candidates.set(repoKey, repo);
+    const prev = candidates.get(repoKey);
+    if (!prev || repo.name.localeCompare(prev.name) < 0) candidates.set(repoKey, repo);
+  }
+  for (const [repoKey, repo] of candidates) {
     const roots = rootsByName.get(repo.name) ?? new Set();
     roots.add(repoKey); rootsByName.set(repo.name, roots);
   }
@@ -211,7 +214,12 @@ function resolveSessionProject(cwd, repoUrl, pathWeights, existingProject, exist
     const repoKey = repo.key ?? repo.root;
     return rootsByName.get(repo.name)?.size > 1 ? `${repo.name}\u0000${repoKey}` : repo.name;
   };
-  const lookup = (path) => { const repo = gitRepoOf(path, gitCache, existsCache); return repo ? { ...repo, name: keyOf(repo) } : null; };
+  const lookup = (path) => {
+    const raw = gitRepoOf(path, gitCache, existsCache);
+    if (!raw) return null;
+    const canon = candidates.get(raw.key ?? raw.root) ?? raw;
+    return { ...canon, name: keyOf(canon) };
+  };
   const originalSavedName = existingProject;
   // A saved ID distinguishes equal-name roots. Without one, no arbitrary root is selected by the name.
   const savedCandidate = existingId ? [...encoded].find(([, repo]) => repo.id === existingId)?.[0] : null;

@@ -4,7 +4,8 @@ import { join, resolve } from "node:path";
 
 const isCanonicalHost = (host) => host === "localhost"
   || /^\[[0-9a-f:]+\]$/i.test(host)
-  || (host.includes(".") && !host.startsWith(".") && !host.endsWith(".") && !host.includes(".."));
+  || /^(?:\d{1,3}\.){3}\d{1,3}$/.test(host)
+  || (!host.startsWith(".") && !host.endsWith(".") && !host.includes("..") && /\.[a-z]{2,63}$/i.test(host));
 
 export function normalizeRepositoryId(raw) {
   if (typeof raw !== "string" || raw.length > 4096 || /[\x00-\x20\x7f]/.test(raw) || /(?:^|\/)(?:\.|\.\.|%2e(?:%2e)?)(?:\/|[?#]|$)/i.test(raw)) return null;

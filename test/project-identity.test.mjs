@@ -37,7 +37,7 @@ test("supported remotes normalize credentials, protocols, suffixes; case, host, 
   }
   for (const raw of ["/local/repo", "../repo", "file:///repo", "http://example.com/a/b", "https://example.com/a/../b", "https://example.com/a/%2e%2e/b", "ssh://example.com/~/repo", "host:/absolute/repo", "https://example.com/a%2fb"]) assert.equal(normalizeRepositoryId(raw), null, raw);
   for (const raw of ["git:example.com/Owner/Repo", "git:example.com:2222/Owner/Repo", "git:example.com:22/Owner/Repo", "git:example.com:443/Owner/Repo", "git@localhost:team/app.git"]) assert.ok(validRepositoryId(raw) || normalizeRepositoryId(raw) === "git:localhost/team/app", raw);
-  for (const raw of ["gh:owner/repo", "work:team/app", "ssh://work/team/app"]) assert.equal(normalizeRepositoryId(raw), null, raw);
+  for (const raw of ["gh:owner/repo", "work:team/app", "ssh://work/team/app", "git@github.com-work:org/repo.git", "ssh://git@github.com-work/org/repo.git"]) assert.equal(normalizeRepositoryId(raw), null, raw);
   for (const raw of ["git:user:password@example.com/a/b", "git:EXAMPLE.com/a/b", "unknown:local:repo", "git:example.com/a/b?secret=x", "git:example.com/" + "x".repeat(2050)]) assert.equal(validRepositoryId(raw), false, raw);
 });
 
@@ -216,6 +216,27 @@ test("main checkout and linked worktree combine weights against launch hub", () 
   assert.equal(home.run("scan").code, 0);
   assert.equal(session(home, id).project, "targetapp");
   assert.equal(session(home, id).project_id, "git:example.com/team/targetapp");
+});
+
+test("bare-repo worktrees combine weights under one canonical name against launch hub", () => {
+  const home = makeHome(), id = sid(546);
+  const hub = repo(join(home.dir, "hubapp"), "https://example.com/hub/hubapp.git");
+  const bare = join(home.dir, "app.git");
+  mkdirSync(bare, { recursive: true });
+  writeFileSync(join(bare, "config"), '[remote "origin"]\n url = git@example.com:team/app.git\n');
+  const wtDirs = {};
+  for (const name of ["main", "feat"]) {
+    const gd = join(bare, "worktrees", name);
+    mkdirSync(gd, { recursive: true });
+    writeFileSync(join(gd, "commondir"), "../..\n");
+    const wt = join(home.dir, `wt-${name}`);
+    mkdirSync(wt, { recursive: true });
+    writeFileSync(join(wt, ".git"), `gitdir: ${gd}\n`);
+    wtDirs[name] = wt;
+  }
+  emit(home, id, hub, [wtDirs.main, wtDirs.main, wtDirs.main, wtDirs.feat, wtDirs.feat, wtDirs.feat, hub, hub, hub, hub]);
+  assert.equal(home.run("scan").code, 0);
+  assert.equal(session(home, id).project_id, "git:example.com/team/app");
 });
 
 test("legacy --project name resolves across multiple checkout folder names for one repository ID", async () => {
