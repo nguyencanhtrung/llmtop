@@ -108,8 +108,18 @@ export function createIngester(db, timeZone, hasFile = () => false) {
   const q = {
     record: db.prepare("INSERT OR IGNORE INTO records(uuid, file_id, line, type, ts) VALUES (?, ?, ?, ?, ?)"),
     repeat: db.prepare("INSERT OR IGNORE INTO repeats(file_id, message_id) VALUES (?, ?)"),
-    request: db.prepare(`INSERT OR IGNORE INTO requests(message_id, file_id, line, session_id, agent_id, ts, day, hour, model, family,
-      effort, is_sub, input, output, thinking, cache_read, cache_write, cache_write_1h) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
+    // Assistant blocks can carry successive cumulative snapshots of the same response.
+    // Keep the original placement and merge counters only from its owning transcript.
+    request: db.prepare(`INSERT INTO requests(message_id, file_id, line, session_id, agent_id, ts, day, hour, model, family,
+      effort, is_sub, input, output, thinking, cache_read, cache_write, cache_write_1h) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(message_id) DO UPDATE SET
+        input = MAX(requests.input, excluded.input),
+        output = MAX(requests.output, excluded.output),
+        thinking = MAX(requests.thinking, excluded.thinking),
+        cache_read = MAX(requests.cache_read, excluded.cache_read),
+        cache_write = MAX(requests.cache_write, excluded.cache_write),
+        cache_write_1h = COALESCE(MAX(requests.cache_write_1h, excluded.cache_write_1h), requests.cache_write_1h, excluded.cache_write_1h)
+      WHERE requests.file_id = excluded.file_id`),
     owner: db.prepare("INSERT OR IGNORE INTO owner_messages(uuid, file_id, line, session_id, ts, kind, text) VALUES (?, ?, ?, ?, ?, ?, ?)"),
     call: db.prepare("INSERT OR IGNORE INTO tool_calls(id, file_id, line, session_id, agent_id, ts, name, model, is_error) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)"),
     result: db.prepare("UPDATE tool_calls SET is_error = ? WHERE id = ?"),

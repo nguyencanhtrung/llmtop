@@ -215,6 +215,7 @@ export function createIngester(db, timeZone) {
   const zone = zoner(timeZone);
   const q = {
     record: db.prepare("INSERT OR IGNORE INTO records(uuid, file_id, line, type, ts) VALUES (?, ?, ?, ?, ?)"),
+    compaction: db.prepare("INSERT OR IGNORE INTO compactions(uuid, file_id, line, session_id, agent_id, ts) VALUES (?, ?, ?, ?, ?, ?)"),
     request: db.prepare(`INSERT OR IGNORE INTO requests(message_id, file_id, line, session_id, agent_id, ts, day, hour, model, family,
       effort, is_sub, input, output, thinking, cache_read, cache_write, cache_write_1h) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
     owner: db.prepare("INSERT OR IGNORE INTO owner_messages(uuid, file_id, line, session_id, ts, kind, text) VALUES (?, ?, ?, ?, ?, ?, ?)"),
@@ -341,6 +342,11 @@ export function createIngester(db, timeZone) {
         added = 1;
       }
       if (calls.length) st.lastCalls = calls;
+    } else if (rec.type === "CHECKPOINT" && rec.source === "SYSTEM" && rec.status === "DONE" &&
+        ts && typeof rec.content === "string" && rec.content.startsWith("# Resuming from a compaction")) {
+      const id = `${uuid}:compaction`;
+      q.record.run(id, file.id, line, rec.type, ts);
+      added = q.compaction.run(id, file.id, line, session, agent, ts).changes;
     } else if (rec.type === "USER_INPUT") {
       const body = typeof rec.content === "string" ? rec.content.trim() : "";
       if ((!rec.source || rec.source === "USER_EXPLICIT") && body) {
@@ -423,6 +429,7 @@ export function postScan(db, archiveDir, source = "local") {
   const setReqSub = db.prepare("UPDATE requests SET session_id = ?, agent_id = ?, is_sub = 1 WHERE file_id = ?");
   const setCallSub = db.prepare("UPDATE tool_calls SET session_id = ?, agent_id = ? WHERE file_id = ?");
   const setSkillSess = db.prepare("UPDATE skills SET session_id = ? WHERE file_id = ?");
+  const setCompSub = db.prepare("UPDATE compactions SET session_id = ?, agent_id = ? WHERE file_id = ?");
   const setTitleSess = db.prepare("UPDATE titles SET session_id = ? WHERE file_id = ?");
   const delSession = db.prepare("DELETE FROM sessions WHERE id = ?");
   const putSub = db.prepare("INSERT OR REPLACE INTO subagents(agent_id, session_id, type, tool_use_id) VALUES (?, ?, ?, NULL)");
@@ -447,6 +454,7 @@ export function postScan(db, archiveDir, source = "local") {
           setReqSub.run(root, ownId, f.id);
           setCallSub.run(root, ownId, f.id);
           setSkillSess.run(root, f.id);
+          setCompSub.run(root, ownId, f.id);
           setTitleSess.run(root, f.id);
           if (f.kind === "main") delSession.run(f.session_id);
           dirty.add(f.session_id);

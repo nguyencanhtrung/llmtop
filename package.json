@@ -43,6 +43,7 @@
     "dashboard/dist/",
     "dashboard/src/",
     "docs/brand/",
+    "docs/command.md",
     "prices.md",
     "llmtop.config.example.json",
     "README.md",

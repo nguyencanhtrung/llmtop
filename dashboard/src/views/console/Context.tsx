@@ -1,7 +1,7 @@
 import "./activity-context.css";
 import { useState } from "react";
 import { RelatedSessions } from "../../sessionScope.tsx";
-import { ReplayNotes } from "../Breakdown.tsx";
+import { CompactionRequestContext, ReplayNotes, useCompactionWaitStat } from "../Breakdown.tsx";
 import { useDash } from "../../dash.ts";
 import { type Fact } from "../../model.ts";
 import { buildContextVM, round5, TAIL, type ContextVM, type ReplayScope } from "../../vm/context.ts";
@@ -46,7 +46,8 @@ function ContextContent({ F, list }: { F: Fact[]; list: string[] }) {
 // one, and the stretch from each to the next by its order in the session.
 function Compactions({ data }: { data: ContextVM["compactions"] }) {
   const { t, L, f } = useDash();
-  const { parts: counts, fire, kept, wait, totalWait, sum, rb, soon } = data;
+  const waitStat = useCompactionWaitStat(data);
+  const { parts: counts, fire, kept, sum, rb, soon } = data;
   const parts = [[counts[0], L.nAuto], [counts[1], L.nManual], [counts[2], L.nInSubs]] as const;
   const head = <header><h2>{t("compactions")}</h2><span className="hint">{parts.filter(([n]) => n).map(([n, l]) => l(f.int(n))).join(" · ")}</span></header>;
   if (!data.count) return <section className="card console-panel">{head}<Empty /></section>;
@@ -59,9 +60,9 @@ function Compactions({ data }: { data: ContextVM["compactions"] }) {
           <div className="track"><i className="ac-req" style={{ width: `${(kept / fire) * 100}%` }} /><i className="ac-work" style={{ flex: 1 }} /></div>
           <div className="ticks"><span style={{ left: 0 }}>0</span><span style={{ left: `${(kept / fire) * 100}%` }}>{f.cmp(kept)}</span><span style={{ left: "100%" }}>{L.compactsAt(f.cmp(fire))}</span></div>
         </div>
-      </> : null}
+      </> : <CompactionRequestContext data={data.adjacent} />}
       <Stats items={[
-        { label: t("wait"), value: wait !== null ? `${Math.round(wait / 1000)} s` : "—", sub: wait !== null ? L.inAll(f.dur(totalWait / 60000)) : undefined },
+        waitStat,
         { label: t("eachCosts"), value: f.usd(sum + rb), sub: L.eachSplit(f.usd(sum), f.usd(rb)).map((s) => <span key={s} className="line">{s}</span>) },
         { label: t("endedSoon"), value: f.int(soon), sub: L.endedWithin(TAIL) },
       ]} />

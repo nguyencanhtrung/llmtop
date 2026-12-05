@@ -318,3 +318,50 @@ test("codex backfills early guardian requests and tool calls from thread_setting
   assert.equal(reqs["codex:ws_r1"].model, "gpt-5.6-luna");
   assert.equal(reqs["codex:ws_r1"].family, "luna");
 });
+
+test("legacy Codex counts cumulative increments across scans instead of context snapshots", (t) => {
+  const home = makeCodexHome();
+  t.after(() => rmSync(home.dir, { recursive: true, force: true }));
+  const file = join(home.sessions, "rollout-01a2172a-ef3f-7fa1-b51b-ca3045f18000.jsonl");
+  const usage = (input, cached, output) => ({
+    input_tokens: input, cached_input_tokens: cached, output_tokens: output, total_tokens: input + output,
+  });
+  const event = (minute, total) => ({
+    timestamp: `2026-11-10T01:${minute}:00Z`, type: "event_msg",
+    payload: { type: "token_count", info: { last_token_usage: usage(800, 500, 20), total_token_usage: total } },
+  });
+  const first = event("00", usage(800, 500, 20));
+  writeFileSync(file, jsonl([first]));
+  assert.equal(home.run("scan").code, 0);
+  writeFileSync(file, jsonl([first, event("01", usage(1000, 600, 35)), event("02", usage(1000, 600, 35))]));
+  assert.equal(home.run("scan").code, 0);
+  const { total } = JSON.parse(home.run("usage", "--until", "2026-11-10", "--json").stdout);
+  assert.deepEqual([total.q, total.i, total.cr, total.o], [2, 400, 600, 35]);
+});
+
+test("Codex compaction completion adds measured wait to an indexed marker across scans", (t) => {
+  const home = makeCodexHome();
+  t.after(() => rmSync(home.dir, { recursive: true, force: true }));
+  const file = join(home.sessions, "rollout-01a2172a-ef3f-7fa1-b51b-ca3045f18100.jsonl");
+  const start = Date.parse("2026-11-10T01:00:00Z");
+  const marker = { timestamp: new Date(start + 3500).toISOString(), type: "compacted", payload: {} };
+  const complete = (id, from, to) => ({
+    timestamp: new Date(to).toISOString(), type: "event_msg",
+    payload: { type: "item_completed", item: { type: "ContextCompaction", id }, started_at_ms: from, completed_at_ms: to },
+  });
+  const readWaits = () => {
+    const db = new DatabaseSync(join(home.dir, "data", "usage.db"), { readOnly: true });
+    try {
+      return db.prepare("SELECT duration_ms FROM compactions ORDER BY line").all().map((r) => r.duration_ms);
+    } finally {
+      db.close();
+    }
+  };
+  writeFileSync(file, jsonl([marker]));
+  assert.equal(home.run("scan").code, 0);
+  assert.deepEqual(readWaits(), [null]);
+  const done = complete("compact-1", start, start + 4000);
+  writeFileSync(file, jsonl([marker, done, done, complete("compact-2", start + 5000, start + 12000)]));
+  assert.equal(home.run("scan").code, 0);
+  assert.deepEqual(readWaits(), [4000, 7000]);
+});

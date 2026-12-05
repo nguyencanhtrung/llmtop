@@ -58,6 +58,8 @@ test("agy ingests PLANNER_RESPONSE without subtracting cache_read, splits model/
   writeFileSync(join(home.agyHome, "brain", convSub, ".system_generated", "logs", "transcript.jsonl"), jsonl([
     { step_index: 0, source: "MODEL", type: "PLANNER_RESPONSE", status: "DONE", created_at: "2026-12-02T02:00:00Z", model: "gemini-4-carbon-medium", input_tokens: 500, cache_read_tokens: 1000, output_tokens: 100, tool_calls: [{ name: "read_file", args: {} }] },
     { step_index: 1, source: "MODEL", type: "PLANNER_RESPONSE", status: "DONE", created_at: "2026-12-02T02:01:00Z", model: "gemini-5-carbon-high", input_tokens: 500, cache_read_tokens: 0, output_tokens: 100 },
+    { step_index: 2, source: "SYSTEM", type: "CHECKPOINT", status: "DONE", created_at: "2026-12-02T02:02:00Z", content: "# Resuming from a compaction\nSynthetic summary." },
+    { step_index: 3, source: "SYSTEM", type: "CHECKPOINT", status: "DONE", created_at: "2026-12-02T02:03:00Z", content: "An unrelated checkpoint" },
   ]));
 
   assert.equal(home.run("scan").code, 0);
@@ -74,6 +76,8 @@ test("agy ingests PLANNER_RESPONSE without subtracting cache_read, splits model/
   assert.ok(Math.abs(u.total.c - 0.01495) < 1e-9);
 
   const dash = buildUsageRows(loadConfig(home.cfg));
+  // A subagent's completed compaction is attached to its parent, with wait still unknown.
+  assert.deepEqual(dash.compactions.map((x) => [x[4], x[8]]), [[1, null]]);
   assert.deepEqual(dash.providers, ["Antigravity"]);
   assert.deepEqual(dash.projects, ["beta"]);
   assert.equal(dash.sessions[0].title, "Build multi-provider support");

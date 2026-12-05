@@ -1,6 +1,7 @@
 import { Fragment, useId, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useDash } from "./dash.ts";
 import type { Fact, Metric } from "./model.ts";
+import { Delta, Kpi } from "./ui.tsx";
 import "./overview-flow.css";
 
 const mobileOverview = "(max-width: 639px)";
@@ -27,6 +28,17 @@ export function OverviewLayout({ primary, secondary, trend, breakdown, kpiClass 
     <div key="metrics" className={mobile ? `${kpiClass} overview-kpis-primary` : kpiClass}>{primary}{!mobile && secondary}</div>,
     ...(mobile ? [chart, <div key="secondary" className={kpiClass}>{secondary}</div>, notes, sources] : [notes, sources, chart]),
   ];
+}
+
+export function OverviewTokenKpi({ total, output, previousOutput, series }: {
+  total: number; output: number; previousOutput?: number; series: number[];
+}) {
+  const { t, f } = useDash();
+  return <Kpi label={t("outputAndTotalTokens")}
+    value={<span className="overview-token-values" title={`${f.int(output)} / ${f.int(total)}`}>
+      {f.cmp(output)} / {f.cmp(total)}
+    </span>}
+    d={<Delta a={output} b={previousOutput} side="none" />} series={series} />;
 }
 
 export function OverviewSessionsLink() {

@@ -12,6 +12,9 @@
 .overview-day-sessions select {
   flex-shrink: 0;
 }
+.overview-token-values {
+  font-size: clamp(var(--fs-xs), 12cqi, 1em);
+}
 
 @media (min-width: 360px) and (max-width: 639px) {
   .app .overview-kpis.overview-kpis-primary {

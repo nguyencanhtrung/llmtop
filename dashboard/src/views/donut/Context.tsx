@@ -1,7 +1,7 @@
 import "./activity-context.css";
 import { useState, type CSSProperties } from "react";
 import { RelatedSessions } from "../../sessionScope.tsx";
-import { ReplayNotes } from "../Breakdown.tsx";
+import { CompactionRequestContext, ReplayNotes, useCompactionWaitStat } from "../Breakdown.tsx";
 import { useDash } from "../../dash.ts";
 import { keep, type Fact } from "../../model.ts";
 import { buildContextVM, round5, TAIL, type ContextVM, type ReplayScope } from "../../vm/context.ts";
@@ -47,7 +47,8 @@ function Compactions({ data, currentCost, priorCost, total }: {
   data: ContextVM["compactions"]; currentCost: number; priorCost: number | undefined; total: number;
 }) {
   const { t, L, f } = useDash();
-  const { parts: counts, fire, kept, wait, totalWait, soon } = data;
+  const waitStat = useCompactionWaitStat(data);
+  const { parts: counts, fire, kept, soon } = data;
   const parts = [[counts[0], L.nAuto], [counts[1], L.nManual], [counts[2], L.nInSubs]] as const;
   const head = <header><h2>{t("compactions")}</h2><span className="hint">{parts.filter(([n]) => n).map(([n, l]) => l(f.int(n))).join(" · ")}</span></header>;
   if (!data.count) return <section className="card donut-panel">{head}<Empty /></section>;
@@ -61,9 +62,9 @@ function Compactions({ data, currentCost, priorCost, total }: {
         </div>
         <ul className="legend"><li><i className="dac-kept" />{t("keptAfter")}<b>{f.cmp(kept)}</b></li>
           <li><i className="dac-room" />{t("roomToWork")}<b>{f.cmp(fire - kept)}</b></li></ul>
-      </> : null}
+      </> : <CompactionRequestContext data={data.adjacent} />}
       <Stats items={[
-        { label: t("wait"), value: wait !== null ? `${Math.round(wait / 1000)} s` : "—", sub: wait !== null ? L.inAll(f.dur(totalWait / 60000)) : undefined },
+        waitStat,
         { label: t("compacting"), value: f.usd(currentCost), sub: <>{L.ofCost(f.pct(currentCost / (total || 1)))} · <Delta a={currentCost} b={priorCost} side="none" /></> },
         { label: t("endedSoon"), value: f.int(soon), sub: L.endedWithin(TAIL) },
       ]} />

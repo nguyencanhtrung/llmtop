@@ -3,13 +3,13 @@ import type { ReactNode } from "react";
 import { useDash } from "../../dash.ts";
 import { type Fact } from "../../model.ts";
 import { buildOverviewVM } from "../../vm/overview.ts";
-import { OverviewLayout, OverviewDaySessions, OverviewSessionsLink } from "../../overviewFlow.tsx";
+import { OverviewLayout, OverviewDaySessions, OverviewSessionsLink, OverviewTokenKpi } from "../../overviewFlow.tsx";
 import { Disclosure } from "../../controls/Disclosure.tsx";
 import { ChartSeg, Columns, CostCell, Delta, Empty, Kpi, Legend, MetricSeg, Rank, SessionMix, SplitSeg, tip, useCostFlags, useCostKinds, type Side } from "../../ui.tsx";
 
 export function Overview({ F, list }: { F: Fact[]; list: string[] }) {
   const { M, S, filter, t, L, f, set } = useDash();
-  const { now, prev, rereadNow, rereadPrev, series, slots, hourly, split, groupIds, rows, sums, activeCols: active, projects: ranked, top } = buildOverviewVM(M, F, list, filter, S);
+  const { now, prev, totalTokens, rereadNow, rereadPrev, series, slots, hourly, split, groupIds, rows, sums, activeCols: active, projects: ranked, top } = buildOverviewVM(M, F, list, filter, S);
   const delta = (a: number, b: number | undefined, side: Side, points = false) => <Delta a={a} b={prev ? b : undefined} side={side} points={points} />;
   const tile = (label: string, value: ReactNode, d: ReactNode, series: number[]) => <Kpi label={label} value={value} d={d} series={series} />;
   const metric = S.metric, flags = useCostFlags(F);
@@ -29,7 +29,7 @@ export function Overview({ F, list }: { F: Fact[]; list: string[] }) {
     <div className="stack">
       <OverviewLayout kpiClass="grid kpis overview-kpis"
         primary={<>
-          {tile(t("out"), f.cmp(now.o), delta(now.o, prev?.o, "none"), series.out)}
+          <OverviewTokenKpi total={totalTokens} output={now.o} previousOutput={prev?.o} series={series.out} />
           {tile(t("usageCost"), <span className="overview-money">{f.usd(now.c)}{flags.length ? <sup className="flag" tabIndex={0} data-tip={tip(t("costNotes"), flags)}>*</sup> : null}</span>, delta(now.c, prev?.c, "none"), series.cost)}
           {tile(t("sess"), f.int(now.n), delta(now.n, prev?.n, "none"), series.sessions)}
         </>}
