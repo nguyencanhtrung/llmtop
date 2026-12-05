@@ -181,18 +181,6 @@ function matchFallbackPath(dir, cwdRepo, knownRepos, sortedKnown) {
   return null;
 }
 
-// Missing unrelated paths do not remove evidence for an observable saved target.
-// Only actual on-disk repository resolution (or the live cwd itself) proves it.
-function missingSavedProjectEvidence(cwd, pathWeights, existingProject, gitCache, existsCache) {
-  if (!existingProject) return false;
-  const dirs = Object.keys(pathWeights ?? {});
-  const missing = (cwd && !checkExists(cwd, existsCache)) || dirs.some((dir) => !checkExists(dir, existsCache));
-  if (!missing) return false;
-  const launch = projectOf(cwd, gitCache, existsCache);
-  if (launch?.onDisk && launch.name === existingProject) return false;
-  return !dirs.some((dir) => gitRepoOf(dir, gitCache, existsCache)?.name === existingProject);
-}
-
 // The same ordered activity policy evaluates observed repositories and the
 // possible saved support. Unknown provenance never establishes a new identity.
 function selectActivity(repos, cwdRepo, incomplete) {
@@ -225,17 +213,26 @@ function resolveSessionProject(cwd, repoUrl, pathWeights, existingProject, known
   const missingName = launch && !launch.onDisk
     ? matchSeg(basename(cwd), new Set(), knownRepos, sortedKnown) ?? launch.name : null;
   const reference = existingProject ?? (launch?.onDisk ? launch.name : null) ?? urlRepo ?? missingName;
-  const incomplete = missingSavedProjectEvidence(cwd, pathWeights, reference, gitCache, existsCache);
-  // Keep cumulative history in the denominator even when its directories cannot
-  // nominate a replacement. Deletion must not amplify surviving activity.
   const cwdRepo = cwd ? gitRepoOf(cwd, gitCache, existsCache) : null;
   const byRepo = new Map();
+  const missingHeuristics = new Map();
   let unknownW = 0, unknownR = 0;
   for (const [dir, [w, r]] of Object.entries(pathWeights ?? {})) {
-    let name = gitRepoOf(dir, gitCache, existsCache)?.name ?? null;
-    if (!name && !incomplete && (!checkExists(dir, existsCache) || inTmpDir(dir))) name = matchFallbackPath(dir, cwdRepo, knownRepos, sortedKnown);
+    const live = checkExists(dir, existsCache);
+    // Live temporary known-name paths are heuristic evidence in every mode.
+    // Missing paths nominate no replacement under uncertainty.
+    const name = gitRepoOf(dir, gitCache, existsCache)?.name
+      ?? (live && inTmpDir(dir) ? matchFallbackPath(dir, cwdRepo, knownRepos, sortedKnown) : null);
     if (!name) {
-      if (incomplete && !checkExists(dir, existsCache)) { unknownW += w; unknownR += r; }
+      if (!live) {
+        unknownW += w; unknownR += r;
+        const hint = matchFallbackPath(dir, cwdRepo, knownRepos, sortedKnown);
+        if (hint) {
+          const cur = missingHeuristics.get(hint) ?? { name: hint, w: 0, r: 0 };
+          cur.w += w; cur.r += r;
+          missingHeuristics.set(hint, cur);
+        }
+      }
       continue;
     }
     const cur = byRepo.get(name) ?? { name, w: 0, r: 0 };
@@ -243,37 +240,43 @@ function resolveSessionProject(cwd, repoUrl, pathWeights, existingProject, known
     cur.r += r;
     byRepo.set(name, cur);
   }
-  // Missing directories may belong to the saved project. Count them once,
-  // as a counterfactual candidate, rather than only weakening denominators.
-  const repos = [...byRepo.values()];
-  if (incomplete) repos.push({ name: reference, w: unknownW, r: unknownR, unresolved: true });
-  repos.sort((a, b) => (b.w - a.w) || ((b.w + b.r) - (a.w + a.r))
+  const order = (repos) => repos.sort((a, b) => (b.w - a.w) || ((b.w + b.r) - (a.w + a.r))
     || (Number(Boolean(b.unresolved)) - Number(Boolean(a.unresolved))));
-  // A supplied but missing launch path keeps the conservative launch thresholds
-  // on the first scan too. Its basename/saved name cannot prove repo identity.
-  const missingLaunch = Boolean(cwd && !checkExists(cwd, existsCache));
+  const repos = order([...byRepo.values()]);
+  const missingLaunch = Boolean(cwd && !launch?.onDisk);
   const activityCwd = cwdRepo ?? (missingLaunch ? { name: null } : null);
-  const selected = selectActivity(repos, activityCwd, incomplete);
-  // For every unavailable launch context, qualifying actual activity precedes URL.
-  if (selected) return selected.unresolved ? reference : selected.name;
-  const bestOther = repos.find((x) => !x.unresolved && !GENERIC_DIR_RE.test(x.name) && (!cwdRepo || x.name !== cwdRepo.name)) ?? null;
-  // Preserve saved attribution only when evidence is incomplete. Complete
-  // evidence uses the same resolution order regardless of earlier scans.
-  if (incomplete) return reference;
-  if (cwdRepo) {
-    if (GENERIC_DIR_RE.test(cwdRepo.name)) {
-      if (urlRepo && !GENERIC_DIR_RE.test(urlRepo)) return urlRepo;
-      if (bestOther) return bestOther.name;
-    }
-    return cwdRepo.name;
+  // Recover a generic launch placeholder after activity selection too: selecting
+  // its votes must not bypass URL/meaningful-name recovery.
+  const recover = (name, candidates = repos) => {
+    if (!cwdRepo || name !== cwdRepo.name || !GENERIC_DIR_RE.test(name)) return name;
+    if (urlRepo && !GENERIC_DIR_RE.test(urlRepo)) return urlRepo;
+    return candidates.find((x) => !GENERIC_DIR_RE.test(x.name) && x.name !== cwdRepo.name)?.name ?? name;
+  };
+  const fallback = cwdRepo?.name ?? urlRepo ?? missingName ?? launch?.name ?? null;
+  const normal = recover(selectActivity(repos, activityCwd, false)?.name ?? fallback);
+  const missing = missingLaunch || unknownW > 0 || unknownR > 0;
+  const observable = normal === reference || (launch?.onDisk && (launch.name === reference || recover(launch.name) === reference))
+    || repos.some((x) => recover(x.name) === reference);
+  // Preserve historical known-name recovery for missing paths when live
+  // evidence supports the reference. These hints cannot defeat uncertainty.
+  const complete = new Map([...byRepo].map(([name, entry]) => [name, { ...entry }]));
+  for (const [name, hint] of missingHeuristics) {
+    const cur = complete.get(name) ?? { name, w: 0, r: 0 };
+    cur.w += hint.w; cur.r += hint.r;
+    complete.set(name, cur);
   }
-  if (urlRepo) return urlRepo;
-  const p = projectOf(cwd, gitCache, existsCache);
-  if (p && !p.onDisk) {
-    const segHit = matchSeg(basename(cwd), new Set(), knownRepos, sortedKnown);
-    if (segHit) return segHit;
-  }
-  return p && !p.onDisk && existingProject ? existingProject : (p?.name ?? null);
+  const completeRepos = order([...complete.values()]);
+  const completeResult = recover(selectActivity(completeRepos, activityCwd, false)?.name ?? fallback, completeRepos);
+  if (!missing || observable) return completeResult;
+  // Unknown provenance enters the same ranking once, as possible reference
+  // support. It does not change which live candidates are available.
+  const uncertain = order([...repos, { name: reference, w: unknownW, r: unknownR, unresolved: true }]);
+  const selected = selectActivity(uncertain, activityCwd, true);
+  // A concrete replacement must equal the reference-independent complete result.
+  // Otherwise stricter thresholds or regrouped missing hints could select a
+  // transient winner that loses as soon as its saved name becomes observable.
+  const replacement = selected && !selected.unresolved ? recover(selected.name) : null;
+  return replacement !== null && replacement === completeResult ? replacement : reference;
 }
 
 // Each session's resolved project, kept in archive/<provider>/projects.json so a database rebuilt after the
