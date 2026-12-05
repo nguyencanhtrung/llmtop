@@ -185,3 +185,54 @@ test("missing name hints cannot make an uncertainty winner lose on the next deri
   assert.equal(home.run("scan").code, 0);
   stable(home, id, "nextapp");
 });
+
+for (const liveRead of [false, true]) test(`deleted unrelated worktree preserves target (live main read: ${liveRead})`, () => {
+  const home = makeHome(), id = sid(190);
+  const cwd = join(home.dir, "hubapp"), main = join(home.dir, "code", "targetapp");
+  const worktree = join(home.dir, "wt", "feat"), next = join(home.dir, "nextapp");
+  for (const dir of [cwd, main, next]) mkdirSync(join(dir, ".git"), { recursive: true });
+  mkdirSync(join(main, ".git", "worktrees", "feat"), { recursive: true });
+  mkdirSync(join(worktree, "src"), { recursive: true });
+  writeFileSync(join(worktree, ".git"), `gitdir: ${join(main, ".git", "worktrees", "feat")}\n`);
+  const tools = (prefix, dir, n, name = "Edit") => Array.from({ length: n }, (_, i) => assistant("2026-11-01T01:00:05Z", `${prefix}${i}`, { input_tokens: 10, output_tokens: 5 }, {
+    rec: { cwd }, content: [{ type: "tool_use", id: `tu${prefix}${i}`, name, input: { file_path: join(dir, `f${i}.ts`) } }],
+  }));
+  writeTranscript(home.transcripts, "slug", id, [user("2026-11-01T01:00:00Z", "work", { cwd }),
+    ...tools("old", join(worktree, "src"), 10), ...(liveRead ? tools("read", main, 1, "Read") : []), ...tools("hub", cwd, 2)]);
+  assert.equal(home.run("scan").code, 0);
+  assert.equal(project(home, id), "targetapp", "live worktree resolves to main repository");
+  rmSync(worktree, { recursive: true });
+  stable(home, id, "targetapp");
+  writeTranscript(home.transcripts, "slug", id, tools("next", next, 10), { append: true });
+  assert.equal(home.run("scan").code, 0);
+  stable(home, id, "targetapp");
+  writeTranscript(home.transcripts, "slug", id, tools("more", next, 3), { append: true });
+  assert.equal(home.run("scan").code, 0);
+  stable(home, id, "nextapp");
+});
+
+for (const schedule of ["all", "staged", "saved-target"]) test(`missing known-name recovery respects launch boundary (${schedule})`, () => {
+  const home = makeHome(), id = sid(191);
+  const cwd = join(home.dir, "hubapp"), known = join(home.dir, "nextapp"), main = join(home.dir, "oldapp");
+  const worktree = join(home.dir, "wt", "feat");
+  for (const dir of [cwd, known, main]) mkdirSync(join(dir, ".git"), { recursive: true });
+  mkdirSync(join(main, ".git", "worktrees", "feat"), { recursive: true });
+  mkdirSync(worktree, { recursive: true });
+  writeFileSync(join(worktree, ".git"), `gitdir: ${join(main, ".git", "worktrees", "feat")}\n`);
+  const tools = (prefix, dir, n, name = "Read") => Array.from({ length: n }, (_, i) => assistant("2026-11-01T01:00:05Z", `${prefix}${i}`, { input_tokens: 10, output_tokens: 5 }, {
+    rec: { cwd }, content: [{ type: "tool_use", id: `tu${prefix}${i}`, name, input: { file_path: join(dir, `f${i}.ts`) } }],
+  }));
+  writeTranscript(home.transcripts, "slug", sid(192), [user("2026-11-01T00:00:00Z", "seed", { cwd: known })]);
+  const initial = [user("2026-11-01T01:00:00Z", "work", { cwd }), ...tools("hub", cwd, 1, "Edit"),
+    ...(schedule === "saved-target" ? tools("old", worktree, 10, "Edit") : [])];
+  const reads = tools("missing", join(cwd, "code", "nextapp"), 6);
+  if (schedule !== "all") {
+    writeTranscript(home.transcripts, "slug", id, initial);
+    assert.equal(home.run("scan").code, 0);
+    assert.equal(project(home, id), schedule === "saved-target" ? "oldapp" : "hubapp");
+    rmSync(worktree, { recursive: true });
+  }
+  writeTranscript(home.transcripts, "slug", id, schedule === "all" ? [...initial, ...reads] : reads, { append: schedule !== "all" });
+  assert.equal(home.run("scan").code, 0);
+  stable(home, id, schedule === "saved-target" ? "oldapp" : "nextapp");
+});

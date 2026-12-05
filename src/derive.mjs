@@ -212,7 +212,7 @@ function resolveSessionProject(cwd, repoUrl, pathWeights, existingProject, known
   const urlRepo = repoFromUrl(repoUrl);
   const missingName = launch && !launch.onDisk
     ? matchSeg(basename(cwd), new Set(), knownRepos, sortedKnown) ?? launch.name : null;
-  const reference = existingProject ?? (launch?.onDisk ? launch.name : null) ?? urlRepo ?? missingName;
+  const savedReference = existingProject ?? (launch?.onDisk ? launch.name : null) ?? urlRepo ?? missingName;
   const cwdRepo = cwd ? gitRepoOf(cwd, gitCache, existsCache) : null;
   const byRepo = new Map();
   const missingHeuristics = new Map();
@@ -255,8 +255,6 @@ function resolveSessionProject(cwd, repoUrl, pathWeights, existingProject, known
   const fallback = cwdRepo?.name ?? urlRepo ?? missingName ?? launch?.name ?? null;
   const normal = recover(selectActivity(repos, activityCwd, false)?.name ?? fallback);
   const missing = missingLaunch || unknownW > 0 || unknownR > 0;
-  const observable = normal === reference || (launch?.onDisk && (launch.name === reference || recover(launch.name) === reference))
-    || repos.some((x) => recover(x.name) === reference);
   // Preserve historical known-name recovery for missing paths when live
   // evidence supports the reference. These hints cannot defeat uncertainty.
   const complete = new Map([...byRepo].map(([name, entry]) => [name, { ...entry }]));
@@ -267,10 +265,22 @@ function resolveSessionProject(cwd, repoUrl, pathWeights, existingProject, known
   }
   const completeRepos = order([...complete.values()]);
   const completeResult = recover(selectActivity(completeRepos, activityCwd, false)?.name ?? fallback, completeRepos);
-  if (!missing || observable) return completeResult;
+  // An unsaved generic launch placeholder uses ordinary name recovery; an
+  // established saved name remains the preservation boundary.
+  const reference = existingProject ?? recover(savedReference, completeRepos);
+  const observable = normal === reference || (launch?.onDisk && (launch.name === reference || recover(launch.name) === reference))
+    || repos.some((x) => recover(x.name) === reference);
+  // Known missing-path names can recover a target from a live launch fallback
+  // at any scan cadence, but cannot displace an established non-launch target.
+  const launchReference = launch?.onDisk && (launch.name === reference || recover(launch.name) === reference);
+  const knownNameRecovery = launchReference && missingHeuristics.has(completeResult);
+  if (!missing || knownNameRecovery || (observable && completeResult === reference)) return completeResult;
   // Unknown provenance enters the same ranking once, as possible reference
   // support. It does not change which live candidates are available.
-  const uncertain = order([...repos, { name: reference, w: unknownW, r: unknownR, unresolved: true }]);
+  const referenceEntry = byRepo.get(reference);
+  const uncertain = order([...repos.filter((x) => x.name !== reference), {
+    name: reference, w: unknownW + (referenceEntry?.w ?? 0), r: unknownR + (referenceEntry?.r ?? 0), unresolved: true,
+  }]);
   const selected = selectActivity(uncertain, activityCwd, true);
   // A concrete replacement must equal the reference-independent complete result.
   // Otherwise stricter thresholds or regrouped missing hints could select a
