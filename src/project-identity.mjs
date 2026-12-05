@@ -54,16 +54,20 @@ export function validProjectId(id) {
   }
 }
 
-export function remoteOf(gitDir, cache = new Map()) {
-  if (cache.has(gitDir)) return cache.get(gitDir);
-  let common = gitDir;
+export function commonDirOf(gitDir) {
   try {
     const rawCommon = readFileSync(join(gitDir, "commondir"), "utf8").trim();
-    if (rawCommon) common = resolve(gitDir, rawCommon);
+    if (rawCommon) return resolve(gitDir, rawCommon);
   } catch {
     const wt = gitDir.match(/^(.*[/\\]\.git)[/\\]worktrees[/\\][^/\\]+$/);
-    if (wt) common = wt[1];
+    if (wt) return wt[1];
   }
+  return gitDir;
+}
+
+export function remoteOf(gitDir, cache = new Map()) {
+  if (cache.has(gitDir)) return cache.get(gitDir);
+  const common = commonDirOf(gitDir);
   let result = { id: null, url: null, common };
   // Cache failures too. commondir is relative to the per-worktree gitdir.
   cache.set(gitDir, result);

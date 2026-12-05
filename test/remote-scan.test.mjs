@@ -1,7 +1,8 @@
 // Other machines' archives, mirrored under <data>/remotes/<name>/archive/, scanned beside the local transcripts.
 // A "remote" here is a second throwaway home scanned by the real scan; copying its archive folder is what the sync leaves.
 import assert from "node:assert/strict";
-import { appendFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
@@ -721,4 +722,77 @@ test("rejected mirror metadata preserves accepted attribution and recovers witho
   assert.equal(sessions(client).find((r) => r.id === s).project, "accepted-new-name");
   assert.equal(sessions(client).find((r) => r.id === other).project, "healthy-new-name");
   assert.deepEqual(tokens(client), { q: before.q + 1, o: before.o + 7, i: before.i + 2 });
+});
+
+test("mirror metadata-only updates refresh only changed sessions across rename, same-size rewrite, delete and ID arrival", async () => {
+  const remote = mkdtempSync(join(tmpdir(), "llmtop-test-"));
+  const rx = join(remote, "transcripts");
+  const ids = [sid(210), sid(211), sid(212)];
+  for (let i = 0; i < ids.length; i++) {
+    writeTranscript(rx, `proj-${i}`, ids[i], [
+      user("2026-11-01T01:00:00Z", "p", { cwd: `/work/proj-${i}` }),
+      assistant("2026-11-01T01:00:05Z", `m-${i}`, { input_tokens: 10, output_tokens: 5 }),
+    ]);
+  }
+  await scan({ ...loadConfig(join(remote, "none.json")), providers: { claude: { transcripts: rx } }, data: join(remote, "data"), timeZone: "UTC" });
+  const { client } = clientHome();
+  cpSync(join(remote, "data", "archive"), join(mirrorDir(client, "box")), { recursive: true });
+  const config = configOf(client, ["box"]);
+  await scan(config);
+
+  const db = new DatabaseSync(config.database);
+  db.exec("CREATE TABLE writes(id TEXT); CREATE TRIGGER w_up AFTER UPDATE ON sessions BEGIN INSERT INTO writes VALUES(NEW.id); END; CREATE TRIGGER w_in AFTER INSERT ON sessions BEGIN INSERT INTO writes VALUES(NEW.id); END;");
+  db.close();
+  const takeWrites = () => {
+    const rows = query(client, "SELECT id FROM writes").map((r) => r.id);
+    const d = new DatabaseSync(config.database);
+    d.exec("DELETE FROM writes");
+    d.close();
+    return rows;
+  };
+  const assertMatchesRebuild = async () => {
+    const inc = sessions(client);
+    const d = new DatabaseSync(config.database);
+    d.exec("DROP TRIGGER w_up; DROP TRIGGER w_in; DROP TABLE writes;");
+    d.close();
+    rmSync(config.database);
+    await scan(config);
+    assert.deepEqual(sessions(client), inc);
+    const d2 = new DatabaseSync(config.database);
+    d2.exec("CREATE TABLE writes(id TEXT); CREATE TRIGGER w_up AFTER UPDATE ON sessions BEGIN INSERT INTO writes VALUES(NEW.id); END; CREATE TRIGGER w_in AFTER INSERT ON sessions BEGIN INSERT INTO writes VALUES(NEW.id); END;");
+    d2.close();
+  };
+
+  const projPath = join(mirrorDir(client, "box"), "claude", "projects.json");
+  const idsPath = join(mirrorDir(client, "box"), "claude", "project-ids.json");
+
+  // 1. Rename one entry -> 1 session write
+  writeFileSync(projPath, JSON.stringify({ [ids[0]]: "alpha-0", [ids[1]]: "custom-1", [ids[2]]: "proj-2" }));
+  await scan(config);
+  assert.deepEqual(takeWrites().sort(), [ids[0], ids[1]].sort());
+  await assertMatchesRebuild();
+
+  // 2. Same-size replacement with restored mtime -> 1 session write
+  const st = statSync(projPath);
+  writeFileSync(projPath, JSON.stringify({ [ids[0]]: "bravo-0", [ids[1]]: "custom-1", [ids[2]]: "proj-2" }));
+  utimesSync(projPath, st.atime, st.mtime);
+  await scan(config);
+  assert.deepEqual(takeWrites(), [ids[0]]);
+  await assertMatchesRebuild();
+
+  // 3. Delete one entry -> 1 session write (falls back to basename(cwd) "proj-1")
+  writeFileSync(projPath, JSON.stringify({ [ids[0]]: "bravo-0", [ids[2]]: "proj-2" }));
+  await scan(config);
+  assert.deepEqual(takeWrites(), [ids[1]]);
+  await assertMatchesRebuild();
+
+  // 4. project-ids.json arrives for one session -> 1 session write
+  writeFileSync(idsPath, JSON.stringify({ [ids[2]]: "git:example.com/team/proj-2" }));
+  await scan(config);
+  assert.deepEqual(takeWrites(), [ids[2]]);
+  await assertMatchesRebuild();
+
+  // 5. Unchanged repeat scan -> 0 session writes
+  await scan(config);
+  assert.deepEqual(takeWrites(), []);
 });
