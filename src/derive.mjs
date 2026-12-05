@@ -6,7 +6,7 @@ import { basename, dirname, join, resolve, sep } from "node:path";
 import { readRegular, remoteArchives } from "./archive.mjs";
 import { COPY_ORDER } from "./db.mjs";
 import { repoFromUrl } from "./paths.mjs";
-import { remoteOf, validRepositoryId } from "./project-identity.mjs";
+import { commonDirOf, remoteOf, validRepositoryId } from "./project-identity.mjs";
 import { markRebuilds } from "./rebuilds.mjs";
 import { zoner } from "./zone.mjs";
 import { missOf, priceAt, readPrices, requestCost, usageCost } from "./prices.mjs";
@@ -54,14 +54,10 @@ function manifestNameOf(dir) {
   return null;
 }
 
-function originNameOf(gitDir) {
-  return repoFromUrl(remoteOf(gitDir).url);
-}
-
-function resolveGitDirName(dir, gitDir, remote = null) {
+function resolveGitDirName(dir, gitDir, remoteCache = null) {
   const base = basename(dir);
   if (inTmpDir(dir) || GENERIC_DIR_RE.test(base)) {
-    const orig = remote ? repoFromUrl(remote.url) : originNameOf(gitDir);
+    const orig = repoFromUrl(remoteOf(gitDir, remoteCache ?? new Map()).url);
     if (orig && !GENERIC_DIR_RE.test(orig)) return orig;
     const man = manifestNameOf(dir);
     if (man && !GENERIC_DIR_RE.test(man)) return man;
@@ -86,6 +82,7 @@ function gitRepoOf(p, gitCache = null, existsCache = null) {
   if (dir !== p && gitCache?.has(dir)) return save(gitCache.get(dir));
   const walked = [];
   let hit = null;
+  const remoteCache = gitCache ? (gitCache.remoteCache ??= new Map()) : new Map();
   for (; ; dir = dirname(dir)) {
     if (gitCache?.has(dir)) {
       hit = gitCache.get(dir);
@@ -101,21 +98,19 @@ function gitRepoOf(p, gitCache = null, existsCache = null) {
             const m = readFileSync(g, "utf8").match(/^gitdir:\s*(.+)$/m);
             if (m) {
               const gd = resolve(dir, m[1].trim());
-              const remote = remoteOf(gd, (gitCache ? (gitCache.remoteCache ??= new Map()) : new Map()));
               const wt = gd.match(/^(.*)[/\\]\.git[/\\]worktrees[/\\]/);
               const displayRoot = wt ? wt[1] : dir;
-              let name = resolveGitDirName(displayRoot, gd, remote);
+              let name = resolveGitDirName(displayRoot, gd, remoteCache);
               if (GENERIC_DIR_RE.test(name)) name = manifestNameOf(dir) || name;
-              hit = { root: displayRoot, key: remote.common ?? displayRoot, name, id: remote.id };
+              hit = { root: displayRoot, key: commonDirOf(gd), name, gitDir: gd };
               break;
             }
           } else if (st.isDirectory()) {
-            const remote = remoteOf(g, (gitCache ? (gitCache.remoteCache ??= new Map()) : new Map()));
-            hit = { root: dir, key: remote.common ?? g, name: resolveGitDirName(dir, g, remote), id: remote.id };
+            hit = { root: dir, key: commonDirOf(g), name: resolveGitDirName(dir, g, remoteCache), gitDir: g };
             break;
           }
         } catch { /* unreadable .git metadata; fall back to dir name */ }
-        hit = { root: dir, key: dir, name: basename(dir) };
+        hit = { root: dir, key: dir, name: basename(dir), gitDir: null };
         break;
       }
     }
@@ -199,6 +194,12 @@ function resolveSessionProject(cwd, repoUrl, pathWeights, existingProject, exist
     const repoKey = repo.key ?? repo.root;
     const prev = candidates.get(repoKey);
     if (!prev || repo.name.localeCompare(prev.name) < 0) candidates.set(repoKey, repo);
+  }
+  const remoteCache = gitCache ? (gitCache.remoteCache ??= new Map()) : new Map();
+  for (const [repoKey, repo] of candidates) {
+    if (repo.id === undefined) {
+      candidates.set(repoKey, { ...repo, id: repo.gitDir ? remoteOf(repo.gitDir, remoteCache).id : null });
+    }
   }
   for (const [repoKey, repo] of candidates) {
     const roots = rootsByName.get(repo.name) ?? new Set();
@@ -393,19 +394,26 @@ export function derive(db, config, { dirtySessions = null, full = false, failedS
   const savedIds = readProjects(config, config.archive, true);
   const remoteIds = new Map(remoteArchives(config).filter((r) => r.root && !failedSources.has(r.machine)).map((r) => [r.machine, readProjects(config, r.root, true)]));
   const remoteProjects = new Map(remoteArchives(config).filter((r) => r.root && !failedSources.has(r.machine)).map((r) => [r.machine, readProjects(config, r.root)]));
-  const projectsHash = () => sha256(JSON.stringify(
-    [["local-ids", savedIds], ...[...remoteIds].sort(([a], [b]) => a.localeCompare(b)).map(([source, ids]) => [`${source}-ids`, ids]), ["local", savedProjects], ...[...remoteProjects].sort(([a], [b]) => a.localeCompare(b))]
-      .map(([source, providers]) => [source, Object.entries(providers).sort(([a], [b]) => a.localeCompare(b))
-        .map(([provider, names]) => [provider, sortedJson(names)])]),
+  const hashSidecars = (entries) => sha256(JSON.stringify(
+    entries.map(([source, providers]) => [source, Object.entries(providers).sort(([a], [b]) => a.localeCompare(b))
+      .map(([provider, names]) => [provider, sortedJson(names)])]),
   ));
+  const localProjectsHash = () => hashSidecars([["local-ids", savedIds], ["local", savedProjects]]);
+  const mirrorProjectsHash = () => hashSidecars([
+    ...[...remoteIds].sort(([a], [b]) => a.localeCompare(b)).map(([source, ids]) => [`${source}-ids`, ids]),
+    ...[...remoteProjects].sort(([a], [b]) => a.localeCompare(b)),
+  ]);
   const deriveKey = sha256(`${config.timeZone}\n${pricesText}`);
   const getMeta = db.prepare("SELECT value FROM meta WHERE key = ?");
   const putMeta = db.prepare("INSERT INTO meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value");
   const prevKey = getMeta.get("derive_key")?.value;
-  const forceFull = full || dirtySessions === null || prevKey !== deriveKey || getMeta.get("projects_hash")?.value !== projectsHash();
-  if (!forceFull && dirtySessions.size === 0) return;
+  const localHash = localProjectsHash();
+  const mirrorHash = mirrorProjectsHash();
+  const forceFull = full || dirtySessions === null || prevKey !== deriveKey || getMeta.get("projects_hash")?.value !== localHash;
+  const mirrorChanged = getMeta.get("mirror_projects_hash")?.value !== mirrorHash;
+  if (!forceFull && dirtySessions.size === 0 && !mirrorChanged) return;
 
-  const expandedDirty = forceFull ? null : expandDirtySessions(db, dirtySessions);
+  const expandedDirty = forceFull ? null : (dirtySessions.size ? expandDirtySessions(db, dirtySessions) : new Set());
   const gitCache = new Map();
   const existsCache = new Map();
 
@@ -424,10 +432,29 @@ export function derive(db, config, { dirtySessions = null, full = false, failedS
   // The host's latest cost record of a session: the one furthest into any copy of its transcript.
   const lastCost = db.prepare(`SELECT c.* FROM cost_states c JOIN files f ON f.id = c.file_id AND f.kind = 'main'
     WHERE f.session_id = ? ORDER BY c.line DESC, ${COPY_ORDER} LIMIT 1`);
+  const mirrorResolved = (f) => ({
+    name: mirrorProject(remoteProjects.get(f.source)?.[f.provider], f.session_id) ?? (f.cwd ? basename(f.cwd) || "(no project)" : null),
+    id: mirrorProject(remoteIds.get(f.source)?.[f.provider], f.session_id),
+  });
+  const metaDirty = new Set();
+  if (!forceFull && mirrorChanged) {
+    const storedMirror = new Map(db.prepare("SELECT id, project, project_id FROM sessions WHERE source <> 'local'").all().map((r) => [r.id, r]));
+    for (const f of files) {
+      if (f.source === "local" || failedSources.has(f.source)) continue;
+      const next = mirrorResolved(f);
+      const prev = storedMirror.get(f.session_id);
+      if (!prev || prev.project !== next.name || prev.project_id !== next.id) metaDirty.add(f.session_id);
+    }
+  }
+  const needLocalDerive = forceFull || expandedDirty.size > 0;
+  // Shared context: discovering known repository names performs one stat/directory walk over history
+  // (without reading .git/config for non-temp, non-generic repos). Skipped on mirror-metadata-only refreshes.
   const knownRepos = new Set();
-  for (const f of files) {
-    const g = f.cwd && f.source === "local" ? gitRepoOf(f.cwd, gitCache, existsCache) : null;
-    if (g && validRepoName(g.name)) knownRepos.add(g.name);
+  if (needLocalDerive) {
+    for (const f of files) {
+      const g = f.cwd && f.source === "local" ? gitRepoOf(f.cwd, gitCache, existsCache) : null;
+      if (g && validRepoName(g.name)) knownRepos.add(g.name);
+    }
   }
   // A session sums what its transcript and its subagents' hold. Each of them counts from one source: the one whose copy
   // COPY_ORDER names.
@@ -449,8 +476,10 @@ export function derive(db, config, { dirtySessions = null, full = false, failedS
     if (r.lines_removed !== null) cur.lines_removed = (cur.lines_removed ?? 0) + r.lines_removed;
     if (r.repo_url) {
       if (r.kind === "main" || !cur.repo_url) cur.repo_url = r.repo_url;
-      const u = repoFromUrl(r.repo_url);
-      if (validRepoName(u)) knownRepos.add(u);
+      if (needLocalDerive) {
+        const u = repoFromUrl(r.repo_url);
+        if (validRepoName(u)) knownRepos.add(u);
+      }
     }
     if (r.target_paths) {
       try {
@@ -459,17 +488,19 @@ export function derive(db, config, { dirtySessions = null, full = false, failedS
           const prev = cur.pathWeights[dir] ?? (cur.pathWeights[dir] = [0, 0]);
           prev[0] += Number(pair[0]) || 0;
           prev[1] += Number(pair[1]) || 0;
-          const g = r.source === "local" ? gitRepoOf(dir, gitCache, existsCache) : null;
-          if (g && validRepoName(g.name)) knownRepos.add(g.name);
+          if (needLocalDerive) {
+            const g = r.source === "local" ? gitRepoOf(dir, gitCache, existsCache) : null;
+            if (g && validRepoName(g.name)) knownRepos.add(g.name);
+          }
         }
       } catch { /* ignore malformed json */ }
     }
   }
   const sortedKnown = [...knownRepos].sort((a, b) => b.length - a.length);
-  const knownReposHash = sha256(sortedKnown.join("\n"));
+  const knownReposHash = needLocalDerive ? sha256(sortedKnown.join("\n")) : getMeta.get("known_repos_hash")?.value;
   const prevReposHash = getMeta.get("known_repos_hash")?.value;
-  const deriveAll = forceFull || knownReposHash !== prevReposHash;
-  const targetFiles = deriveAll ? files : files.filter((f) => expandedDirty.has(f.session_id));
+  const deriveAll = forceFull || (needLocalDerive && knownReposHash !== prevReposHash);
+  const targetFiles = deriveAll ? files : files.filter((f) => expandedDirty.has(f.session_id) || metaDirty.has(f.session_id));
 
   // The session this file continues or forks: of the sessions owning the requests it repeats, the latest to start.
   // CROSS JOIN keeps the order from the file's few repeats; left to the planner it scanned every file and request per file.
@@ -503,7 +534,7 @@ export function derive(db, config, { dirtySessions = null, full = false, failedS
       const ms = sessionMeta.get(f.session_id);
       // A session of another machine keeps the project that machine resolved, else its folder's name: its paths are not this disk's.
       const resolved = failedSources.has(f.source) ? { name: existing.get(f.session_id) ?? null, id: existingIds.get(f.session_id) ?? null }
-        : f.source !== "local" ? { name: mirrorProject(remoteProjects.get(f.source)?.[f.provider], f.session_id) ?? (f.cwd ? basename(f.cwd) || "(no project)" : null), id: mirrorProject(remoteIds.get(f.source)?.[f.provider], f.session_id) }
+        : f.source !== "local" ? mirrorResolved(f)
         : resolveSessionProject(f.cwd, ms?.repo_url ?? null, ms?.pathWeights ?? null, existing.get(f.session_id), existingIds.get(f.session_id), knownRepos, sortedKnown, gitCache, existsCache);
       const project = resolved.name;
 
@@ -582,11 +613,12 @@ export function derive(db, config, { dirtySessions = null, full = false, failedS
     db.exec("ROLLBACK");
     throw err;
   }
-  markRebuilds(db, prices, forceFull ? null : expandedDirty);
+  if (needLocalDerive) markRebuilds(db, prices, forceFull ? null : expandedDirty);
   saveProjects(db, config, savedProjects);
   saveProjects(db, config, savedIds, true);
   Object.assign(savedIds, readProjects(config, config.archive, true));
   // Include names just saved by this derive, so an unchanged scan stays a no-op.
   Object.assign(savedProjects, readProjects(config));
-  putMeta.run("projects_hash", projectsHash());
+  putMeta.run("projects_hash", localProjectsHash());
+  putMeta.run("mirror_projects_hash", mirrorHash);
 }

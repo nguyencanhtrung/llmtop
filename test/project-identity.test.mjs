@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
-import { cpSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import fs, { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { normalizeRepositoryId, remoteOf, validRepositoryId } from "../src/project-identity.mjs";
 import { loadConfig } from "../src/config.mjs";
 import { scan } from "../src/scan.mjs";
@@ -266,4 +268,65 @@ test("legacy --project name resolves across multiple checkout folder names for o
   await scan(cfg(client, ["box"]));
   assert.match(client.run(...args, "--project", "dashboard").stderr, /ambiguous project name/);
   assert.equal(client.run(...args, "--project", "dash-fork").code, 0);
+});
+
+test("incremental append reads only dirty repo configs and generic controls, never unchanged repos", async (t) => {
+  const scratchBase = join(dirname(fileURLToPath(import.meta.url)), ".scratch");
+  mkdirSync(scratchBase, { recursive: true });
+  const scratch = mkdtempSync(join(scratchBase, "work-"));
+  const home = makeHome();
+  try {
+    const repos = [0, 1, 2, 3].map((i) => repo(join(scratch, `proj-${i}`), `https://example.com/team/proj-${i}.git`));
+    const ctrl = repo(join(scratch, "control", "repo"), "https://example.com/team/control-app.git");
+    for (let i = 0; i < repos.length; i++) emit(home, sid(560 + i), repos[i]);
+    emit(home, sid(564), ctrl);
+
+    const cfgReads = [];
+    const origRead = fs.readFileSync;
+    t.mock.method(fs, "readFileSync", (p, ...rest) => {
+      if (typeof p === "string" && p.endsWith("/.git/config")) cfgReads.push(p);
+      return origRead(p, ...rest);
+    });
+    syncBuiltinESMExports();
+
+    await scan(cfg(home));
+    assert.equal(cfgReads.length, 5);
+
+    const sideIds = join(home.data, "archive", "claude", "project-ids.json");
+    const sideNames = join(home.data, "archive", "claude", "projects.json");
+    const mtimeBefore = { ids: statSync(sideIds).mtimeMs, names: statSync(sideNames).mtimeMs };
+
+    cfgReads.length = 0;
+    await scan(cfg(home));
+    assert.deepEqual(cfgReads, []);
+    assert.equal(statSync(sideIds).mtimeMs, mtimeBefore.ids);
+    assert.equal(statSync(sideNames).mtimeMs, mtimeBefore.names);
+
+    // Append 1 record to proj-0: only proj-0 and generic-named control/repo configs are read.
+    cfgReads.length = 0;
+    writeTranscript(home.transcripts, "synthetic", sid(560), [
+      assistant("2026-11-01T02:00:00Z", "560-app", { input_tokens: 10, output_tokens: 5 }, { rec: { cwd: repos[0] } }),
+    ], { append: true });
+    await scan(cfg(home));
+    assert.deepEqual(cfgReads.sort(), [join(ctrl, ".git", "config"), join(repos[0], ".git", "config")].sort());
+
+    // Changing proj-0's remote and appending updates its project_id.
+    writeFileSync(join(repos[0], ".git", "config"), '[remote "origin"]\n url = https://example.com/team/proj-0-moved.git\n');
+    writeTranscript(home.transcripts, "synthetic", sid(560), [
+      assistant("2026-11-01T02:05:00Z", "560-moved", { input_tokens: 10, output_tokens: 5 }, { rec: { cwd: repos[0] } }),
+    ], { append: true });
+    await scan(cfg(home));
+    assert.equal(session(home, sid(560)).project_id, "git:example.com/team/proj-0-moved");
+
+    const incremental = withDb(home, (db) => db.prepare("SELECT id, project, project_id FROM sessions ORDER BY id").all());
+    rmSync(join(home.data, "usage.db"));
+    await scan(cfg(home));
+    const rebuilt = withDb(home, (db) => db.prepare("SELECT id, project, project_id FROM sessions ORDER BY id").all());
+    assert.deepEqual(rebuilt, incremental);
+  } finally {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+    rmSync(scratch, { recursive: true, force: true });
+    rmSync(scratchBase, { recursive: true, force: true });
+  }
 });
