@@ -1,3 +1,4 @@
+import { resolveProject, projectLabel } from "../vm/projectFilter.ts";
 import { effortColor } from "../vm/colors.ts";
 import { useEffect, useId, useRef, useState } from "react";
 import { DateRange } from "../controls/DateRange.tsx";
@@ -15,7 +16,7 @@ const labels = { provider: "allProviders", project: "allProjects", model: "allMo
 const quickRanges = [["1", "today"], ["7", "d7"], ["14", "d14"], ["30", "d30"], ["all", "all"]] as const;
 
 function resolveFilter(M: ReturnType<typeof useDash>["M"], state: UrlState): Filter {
-  return { ...windowFor(M, state), provider: M.providers.indexOf(state.provider), machine: M.machines.indexOf(state.machine), project: M.projects.indexOf(state.project),
+  return { ...windowFor(M, state), provider: M.providers.indexOf(state.provider), machine: M.machines.indexOf(state.machine), project: resolveProject(M, state.project).index,
     model: M.models.indexOf(state.model), effort: M.efforts.indexOf(state.effort) };
 }
 
@@ -49,9 +50,9 @@ function ChoiceList({ field, draft, pick }: { field: FilterKey; draft: UrlState;
     const family = M.providers.includes(colors.providerNames[providerIndex]) ? colors.providerNames[providerIndex] : "";
     const token = field === "provider" ? colors.providers[colors.providerNames.indexOf(name)] : field === "project" ? colors.projects[id] :
       field === "model" ? colors.models[id] : field === "effort" ? effortColor(id) : "--req-weak";
-    return [{ name, family, token, output: output.get(id)! }];
+    return [{ name, value: field === "project" ? M.projectIds[id] : name, family, token, output: output.get(id)! }];
   }).sort((a, b) => a.family.localeCompare(b.family) || b.output - a.output);
-  const namesToPick = ["", ...rows.map(({ name }) => name)];
+  const namesToPick = ["", ...rows.map(({ value }) => value)];
   return (
     <div className="console-choices" onKeyDown={(event) => {
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
@@ -64,11 +65,11 @@ function ChoiceList({ field, draft, pick }: { field: FilterKey; draft: UrlState;
         onChange={(value) => { setActive(0); setQuery(value); }} />
       <button type="button" className="console-choice" aria-pressed={!draft[field]} data-active={active === 0}
         onClick={() => pick("")}>{t(labels[field])}</button>
-      {rows.map(({ name, family, token, output: value }, i) => (
+      {rows.map(({ name, value: choice, family, token, output: value }, i) => (
         <div key={name}>
           {family && family !== rows[i - 1]?.family ? <p className="console-choice-group">{family}</p> : null}
-          <button type="button" className="console-choice" aria-pressed={draft[field] === name} data-active={active === i + 1}
-            title={name} onClick={() => pick(name)}>
+          <button type="button" className="console-choice" aria-pressed={draft[field] === choice} data-active={active === i + 1}
+            title={name} onClick={() => pick(choice)}>
             <i className="console-swatch" style={{ background: `var(${token})` }} /><span>{name}</span><b className="num">{f.cmp(value)}</b>
           </button>
         </div>
@@ -78,7 +79,7 @@ function ChoiceList({ field, draft, pick }: { field: FilterKey; draft: UrlState;
 }
 
 function FilterSegment({ field, choose }: { field: FilterKey; choose: (field: FilterKey, value: string) => void }) {
-  const { S, t } = useDash();
+  const { M, S, t } = useDash();
   const p = usePopover(true);
   const label = useId();
   return (
@@ -86,7 +87,7 @@ function FilterSegment({ field, choose }: { field: FilterKey; choose: (field: Fi
       <button type="button" ref={p.trigger} className={`field pick${S[field] ? " on" : ""}`} aria-haspopup="dialog" aria-expanded={p.open}
         aria-label={t(field)} aria-controls={p.open ? label : undefined} onClick={() => p.setOpen(!p.open)}
         onKeyDown={(event) => { if (event.key === "ArrowDown") { event.preventDefault(); p.setOpen(true); } }}>
-        <span className="pv">{S[field] || t(labels[field])}</span><Chevron />
+        <span className="pv">{(field === "project" ? projectLabel(M, S[field]) : S[field]) || t(labels[field])}</span><Chevron />
       </button>
       {S[field] ? <button type="button" className="console-drop" aria-label={`${t("clear")} ${t(field)}`} onClick={() => choose(field, "")}>×</button> : null}
       {p.open ? <div ref={p.pop} className="pop console-filter-pop" style={p.place} id={label} role="dialog" aria-label={t(field)}>
@@ -191,7 +192,7 @@ export function ConsoleFilters({ variant = "console", onPalette }: { variant?: "
           <Search value={draft.q} placeholder={t("search")} clearLabel={t("clear")} onChange={(q) => patch({ q })} /> :
           page ? <ChoiceList key={page} field={page} draft={draft} pick={(value) => patch(choicePatch(page, value))} /> :
           <div className="console-mobile-choices">{keys.map((key) => <button className="shell-button" key={key} onClick={() => setPage(key)}>
-            {t(key)} · {draft[key] || t(labels[key])}
+            {t(key)} · {(key === "project" ? projectLabel(M, draft[key]) : draft[key]) || t(labels[key])}
           </button>)}<button className="shell-button" onClick={() => patch(empty)}>{t("reset")}</button></div>}
         <div className="console-mobile-submit">
           {page ? <button className="shell-button" onClick={() => setPage(undefined)}>{t("back")}</button> : null}

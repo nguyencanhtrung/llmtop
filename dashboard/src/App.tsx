@@ -1,3 +1,4 @@
+import { resolveProject } from "./vm/projectFilter.ts";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import lockupLight from "../../docs/brand/svg/llmtop-lockup.svg";
 import lockupDark from "../../docs/brand/svg/llmtop-lockup-reversed.svg";
@@ -172,6 +173,11 @@ export function App({ extra }: { extra?: Extra }) {
     setUrl(next);
   }, []);
 
+  const selectedProject = full ? resolveProject(full, url.project) : undefined;
+  useEffect(() => {
+    if (selectedProject?.migrated) set({ project: selectedProject.migrated }, { replace: true });
+  }, [selectedProject?.migrated, set]);
+
   const closeSession = () => {
     if (history.state?.llmtopOpenedSession) history.back();
     else set({ session: "" }, { replace: true });
@@ -267,7 +273,8 @@ export function App({ extra }: { extra?: Extra }) {
   const view: View = url.view;
   const provider = url.provider ? M.providers.indexOf(url.provider) : -1;
   const opts = visibleOptions(M, provider, M !== full);
-  const projectIdx = url.project ? M.projects.indexOf(url.project) : -1;
+  const projectIdx = selectedProject?.index ?? -1;
+  const projectOptions = projectIdx >= 0 && !opts.projects.includes(projectIdx) ? [...opts.projects, projectIdx] : opts.projects;
   const modelIdx = url.model ? M.models.indexOf(url.model) : -1;
   const effortIdx = url.effort ? M.efforts.indexOf(url.effort) : -1;
   const filter: Filter = {
@@ -275,7 +282,7 @@ export function App({ extra }: { extra?: Extra }) {
     to: url.range ? M.today : url.to,
     provider,
     machine: M.machines.indexOf(url.machine),
-    project: opts.projects.includes(projectIdx) ? projectIdx : -1,
+    project: projectIdx,
     model: opts.models.includes(modelIdx) ? modelIdx : -1,
     effort: opts.levels.includes(effortIdx) ? effortIdx : -1,
   };
@@ -284,7 +291,6 @@ export function App({ extra }: { extra?: Extra }) {
     const nextOpts = visibleOptions(M, nextPr, M !== full);
     const patch: Partial<UrlState> = { provider: v };
     if (url.model && !nextOpts.models.includes(M.models.indexOf(url.model))) patch.model = "";
-    if (url.project && !nextOpts.projects.includes(M.projects.indexOf(url.project))) patch.project = "";
     if (url.effort && !nextOpts.levels.includes(M.efforts.indexOf(url.effort))) patch.effort = "";
     set(patch);
   };
@@ -303,7 +309,7 @@ export function App({ extra }: { extra?: Extra }) {
             <DateRange from={filter.from} to={filter.to} min={M.first} max={M.today} onChange={(from, to) => set({ range: "", from, to })}
               locale={f.locale} weekdays={L.wdShort} label={t("dates")} prevLabel={t("prevMonth")} nextLabel={t("nextMonth")} />
             {M.providers.length > 1 ? <Select label={t("provider")} value={filter.provider < 0 ? "" : url.provider} onChange={onProviderChange} options={[{ value: "", label: t("allProviders") }, ...M.providers.map((n) => ({ value: n, label: n }))]} /> : null}
-            <Select label={t("project")} value={filter.project < 0 ? "" : url.project} onChange={(v) => set({ project: v })} options={[{ value: "", label: t("allProjects") }, ...opts.projects.map((p) => ({ value: M.projects[p], label: M.projects[p] }))]} />
+            <Select label={t("project")} value={projectIdx < 0 ? "" : M.projectIds[projectIdx]} onChange={(v) => set({ project: v })} options={[{ value: "", label: t("allProjects") }, ...projectOptions.map((p) => ({ value: M.projectIds[p], label: M.projects[p] }))]} />
             <Select label={t("model")} value={filter.model < 0 ? "" : url.model} onChange={(v) => set({ model: v })} options={[{ value: "", label: t("allModels") }, ...opts.models.map((m) => ({ value: M.models[m], label: M.models[m] }))]} />
             <Select label={t("effort")} value={filter.effort < 0 ? "" : url.effort} onChange={(v) => set({ effort: v })} options={[{ value: "", label: t("allEfforts") }, ...opts.levels.map((e) => ({ value: M.efforts[e], label: M.efforts[e] }))]} />
             {M.machines.length > 1 ? <Select label={t("machine")} value={filter.machine < 0 ? "" : url.machine} onChange={(v) => set({ machine: v })} options={[{ value: "", label: t("allMachines") }, ...M.machines.map((n) => ({ value: n, label: n }))]} /> : null}
@@ -340,11 +346,14 @@ export function App({ extra }: { extra?: Extra }) {
           </div> : null}
           <MachineStatus />
           {scan.error ? <ScanError error={scan.error} retry={refresh} busy={scan.busy} /> : null}
-          {ev ? ev.render() : !payload?.transcripts ? <NoProviders refresh={refresh} busy={scan.busy} /> :
+          {selectedProject?.error ? <div role="alert" className="special-scan-error project-filter-error">
+            <p>{t(selectedProject.error)} <strong>{url.project}</strong></p>
+            <button type="button" className="shell-button" onClick={() => set({ project: "" })}>{t("clearProjectFilter")}</button>
+          </div> : ev ? ev.render() : !payload?.transcripts ? <NoProviders refresh={refresh} busy={scan.busy} /> :
             renderer !== "classic" && !(view === "sessions" && url.q.trim()) && !(view === "projects" ? projectFacts : F).length ? <EmptyRange dropKey={dropKey} /> : body}
           {renderer === "console" ? <ShortcutHint openHelp={showHelp} /> : null}
           </div>
-          {url.session ? <SessionDetail sessionKey={url.session} onClose={closeSession} /> : null}
+          {url.session && !selectedProject?.error ? <SessionDetail sessionKey={url.session} onClose={closeSession} /> : null}
           {paletteOpen ? <Palette onClose={() => setPaletteOpen(false)} refresh={rescan} settings={showSettings} theme={toggleTheme} language={toggleLanguage} /> : null}
           {helpOpen ? <ShortcutHelp onClose={() => setHelpOpen(false)} /> : null}
           {settingsOpen ? <Settings style={style} providers={providers} hidden={hidden} onStyle={chooseStyle}

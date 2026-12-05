@@ -11,7 +11,7 @@ import { Mag, MetricSeg, Swatch, tip } from "../../ui.tsx";
 export function Projects({ F }: { F: Fact[] }) {
   const { M, S, t, f, set, filter } = useDash();
   const [order, setOrder] = useState<ProjectOrder>({ k: "cost", dir: -1 });
-  const open = (p: number) => set({ view: "overview", project: M.projects[p] });
+  const open = (p: number) => set({ view: "overview", project: M.projectIds[p] });
 
   const { rows, all, most, items, total } = buildProjectsVM(M, F, S.metric, order);
 
@@ -55,7 +55,7 @@ export function Projects({ F }: { F: Fact[] }) {
               <tr key={r.p} className="go" aria-current={filter.project === r.p || undefined} onClick={() => open(r.p)}>
                 <th className="name"><Swatch c={M.pColor(r.p)} /><button className="rowlink" onClick={(e) => { e.stopPropagation(); open(r.p); }}>{M.projects[r.p]}</button></th>
                 {columns.map((c) => <td key={c.k} className={c.cls}>{c.k === "sess"
-                  ? <BreakdownSessions project={M.projects[r.p]} count={f.int(r.n)}>{bar(c, r)}</BreakdownSessions>
+                  ? <BreakdownSessions project={r.p} count={f.int(r.n)}>{bar(c, r)}</BreakdownSessions>
                   : bar(c, r)}</td>)}
               </tr>
             )) : <tr><td colSpan={columns.length + 1} className="empty">{t("nodata")}</td></tr>}

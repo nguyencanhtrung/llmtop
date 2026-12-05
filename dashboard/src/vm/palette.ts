@@ -20,8 +20,9 @@ export function paletteFilters(M: Model): Candidate[] {
   }
   const names = { provider: M.providers, project: M.projects, model: M.models, effort: M.efforts, machine: M.machines };
   return FILTER_KEYS.flatMap((key) => [...used[key]].flatMap((index) => {
-    const value = names[key][index];
-    return value ? [{ key, value, text: searchable(value) }] : [];
+    const name = names[key][index];
+    const value = key === "project" ? M.projectIds[index] : name;
+    return name ? [{ key, value, text: searchable(name) }] : [];
   }));
 }
 

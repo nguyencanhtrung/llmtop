@@ -1,3 +1,4 @@
+import { projectLabel } from "../vm/projectFilter.ts";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useDash } from "../dash.ts";
 import type { Key } from "../i18n.tsx";
@@ -26,7 +27,7 @@ export function Palette({ onClose, refresh, settings, theme, language }: Actions
   const sessions = useMemo(() => [...new Set(slice(M, filter).map(({ s }) => s))].map((s) => M.sessions[s]), [M, filter]);
   const search = searchable(query).trim();
   const filters = suggestFilters(candidates, query).map((proposal): Result => ({
-    label: proposal.map(({ key, value }) => `${t(key)} · ${value}`).join("  +  "),
+    label: proposal.map(({ key, value }) => `${t(key)} · ${key === "project" ? projectLabel(M, value) : value}`).join("  +  "),
     run: () => {
       const patch = Object.fromEntries(proposal.map(({ key, value }) => [key, value]));
       if (patch.model && !patch.provider && M.providers.length > 1) {

@@ -41,7 +41,7 @@ export type MachineStatus = { name: string; host: string; ok: boolean; error: st
 export type Payload = {
   // machineNames: where sessions ran, "local" first; a session's mc is an index into it. machines: the registered ones.
   machineNames?: string[]; machines?: MachineStatus[];
-  today: string; scanned: string; models: string[]; providers?: string[]; projects: string[]; types: string[]; efforts: string[]; transcripts: number;
+  today: string; scanned: string; models: string[]; providers?: string[]; projects: string[]; projectIds?: string[]; projectNames?: string[]; types: string[]; efforts: string[]; transcripts: number;
   sessions: Session[]; facts: RawFact[]; subagents: Subagent[]; tools: Record<string, [number, number]>[];
   skills: Record<string, SkillUse>[]; skillSources: Record<string, SkillSource>;
   compactions: RawCompaction[]; context: RawCtx[]; edges: number[]; points: number[]; fires: Record<number, number | null>;
@@ -67,7 +67,7 @@ export function buildModel(data: Payload) {
   }
   return {
     today: data.today, scanned: data.scanned,
-    models: data.models, providers: data.providers ?? [], machines: data.machineNames ?? [], machineStatus: data.machines ?? [], projects: data.projects, types: data.types,
+    models: data.models, providers: data.providers ?? [], machines: data.machineNames ?? [], machineStatus: data.machines ?? [], projects: data.projects, projectIds: data.projectIds ?? data.projects, projectNames: data.projectNames ?? data.projects, types: data.types,
     // Levels low → max, then any other value seen as written; facts and runs hold an index into it.
     efforts: data.efforts,
     levels: data.efforts.map((_, e) => e).filter((e) => facts.some((f) => f.e === e)), // levels seen, low → max
@@ -104,12 +104,12 @@ export function providerOptions(M: Model, provider: number): { models: number[];
 }
 
 export function slice(M: Model, f: Filter, from = f.from, to = f.to) {
-  return M.facts.filter((x) => x.d >= from && x.d <= to && (f.provider < 0 || (M.sessions[x.s].pr ?? -1) === f.provider) && (f.machine < 0 || (M.sessions[x.s].mc ?? 0) === f.machine) && (f.project < 0 || M.sessions[x.s].p === f.project) && (f.model < 0 || x.m === f.model) && (f.effort < 0 || x.e === f.effort));
+  return M.facts.filter((x) => x.d >= from && x.d <= to && (f.provider < 0 || (M.sessions[x.s].pr ?? -1) === f.provider) && (f.machine < 0 || (M.sessions[x.s].mc ?? 0) === f.machine) && (f.project === -1 || M.sessions[x.s].p === f.project) && (f.model < 0 || x.m === f.model) && (f.effort < 0 || x.e === f.effort));
 }
 
 // Compactions and context rows under the same filter as the facts.
 export const keep = (M: Model, f: Filter, from = f.from, to = f.to) => <T extends { s: number; d: string; m: number; e: number }>(x: T) =>
-  x.d >= from && x.d <= to && (f.provider < 0 || (M.sessions[x.s].pr ?? -1) === f.provider) && (f.machine < 0 || (M.sessions[x.s].mc ?? 0) === f.machine) && (f.project < 0 || M.sessions[x.s].p === f.project) && (f.model < 0 || x.m === f.model) && (f.effort < 0 || x.e === f.effort);
+  x.d >= from && x.d <= to && (f.provider < 0 || (M.sessions[x.s].pr ?? -1) === f.provider) && (f.machine < 0 || (M.sessions[x.s].mc ?? 0) === f.machine) && (f.project === -1 || M.sessions[x.s].p === f.project) && (f.model < 0 || x.m === f.model) && (f.effort < 0 || x.e === f.effort);
 
 export const CAUSES = ["start", "compaction", "idle", "other"] as const;
 const RB_IDLE = CAUSES.indexOf("idle") * 3, RB_GAPS = CAUSES.length * 3;

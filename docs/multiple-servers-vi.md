@@ -32,10 +32,12 @@ Bản sao chứa transcript gốc của máy kia: prompt, kết quả công cụ
 Máy ngoại tuyến hoặc gặp lỗi được báo trên một dòng riêng, kèm thời điểm của dữ liệu đang hiển thị. Bản sao trước đó được giữ và vẫn được tính, các máy khác đồng bộ như thường. Nếu chỉ lần quét ở máy kia lỗi, llmtop vẫn thử lấy một bản sao hợp lệ của kho lưu trữ. Lượt truyền lỗi hoặc dữ liệu hỏng giữ lại bản sao trước. Các máy khác vẫn đồng bộ. Liên kết (symlink) trong kho lưu trữ của máy kia không được sao chép.
 ## Cách tính
 
-Một request có trên hai máy chỉ được tính một lần. Các dự án trùng tên trên nhiều máy hiển thị thành một dự án; tên là tên được xác định trên máy đã chạy phiên.
+Một request có trên hai máy chỉ được tính một lần. Các phiên có định danh Git remote đã xác thực (`git:<host>/<namespace>/<repo>`) được gộp chung qua các checkout và máy khác nhau, kể cả khi tên thư mục cục bộ khác nhau. Các phiên chưa có định danh xác thực giữ phạm vi theo máy nguồn và tên dự án (`unknown:<machine>:<name>`).
 ## Phiên bản
 
-Các máy có thể chạy phiên bản llmtop khác nhau; chỉ định dạng kho lưu trữ là quan trọng. Bản sao ghi bằng định dạng kho mới hơn mức llmtop này đọc được sẽ bị bỏ qua khi quét và được báo là lỗi của máy đó; phần còn lại vẫn được quét.
+Các máy có thể chạy phiên bản llmtop khác nhau; chỉ định dạng kho lưu trữ là quan trọng. Hãy nâng cấp máy nhận trước khi phiên bản định dạng kho lưu trữ tăng (định dạng 2 bổ sung `project-ids.json`). Bản sao ghi bằng định dạng kho mới hơn mức llmtop này đọc được sẽ bị bỏ qua khi quét và được báo là lỗi của máy đó; phần còn lại vẫn được quét.
+
+Khi `SCHEMA_VERSION` tăng, lần quét hoặc truy vấn kế tiếp dựng lại `usage.db` một lần từ kho lưu trữ cục bộ và các bản sao. Sau khi nâng cấp máy nguồn, một lượt đồng bộ chỉ mang theo `project-ids.json` sẽ làm mới định danh dự án trên máy nhận mà không cần bản ghi transcript mới.
 ## Dashboard
 
 Khi có máy đã đăng ký, dashboard lọc theo máy và hiển thị trạng thái đồng bộ cuối của từng máy.

@@ -1,3 +1,4 @@
+import { projectLabel } from "../vm/projectFilter.ts";
 import { useEffect, type ReactNode } from "react";
 import { useDash } from "../dash.ts";
 import type { Fmt } from "../format.ts";
@@ -96,7 +97,7 @@ export function EmptyRange({ dropKey }: { dropKey?: FilterKey } = {}) {
   return (
     <section className="special-state">
       <h2>{t("nodata")}</h2>
-      <p>{scopeLabel(filter.from, filter.to, S.range, f, t)}{active.length ? ` · ${active.map((key) => S[key]).join(" · ")}` : ""}</p>
+      <p>{scopeLabel(filter.from, filter.to, S.range, f, t)}{active.length ? ` · ${active.map((key) => key === "project" ? projectLabel(M, S[key]) : S[key]).join(" · ")}` : ""}</p>
       {last ? <p>{L.lastSeen(f.dshort(last))}</p> : null}
       <div className="special-actions">
         {from && to && days ? <button type="button" className="shell-button" onClick={() => set({ range: "", from, to })}>

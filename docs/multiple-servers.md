@@ -32,10 +32,12 @@ The copy holds the other machine's raw transcripts: prompts, tool output and fil
 A machine that is offline or fails is reported on its own line with the time of the data still shown. Its earlier copy stays and is still counted, and the other machines sync as usual. If only the scan on the other machine fails, llmtop still tries to publish a valid copy of its archive. A failed or invalid transfer keeps the previous mirror. The other machines continue syncing. Links in the other machine's archive are not copied.
 ## Counting
 
-A request found on two machines is counted once. Projects with the same name on different machines are shown as one project; the name is the one resolved on the machine that ran the session.
+A request found on two machines is counted once. Sessions with a proven Git remote identity (`git:<host>/<namespace>/<repo>`) group together across checkouts and machines, even when local folder names differ. Sessions without a proven identity stay scoped to their source machine and project name (`unknown:<machine>:<name>`).
 ## Versions
 
-The machines can run different llmtop versions; only the archive format matters. A copy written in a newer archive format than this llmtop reads is left out of the scan and reported as that machine's error; the rest is still scanned.
+The machines can run different llmtop versions; only the archive format matters. Upgrade the receiver first when the archive format version increases (format 2 adds `project-ids.json`). A copy written in a newer archive format than this llmtop reads is left out of the scan and reported as that machine's error; the rest is still scanned.
+
+When `SCHEMA_VERSION` increases, the next scan or query performs a one-time rebuild of `usage.db` from the local archive and mirrors. After upgrading a source machine, a sync that brings only `project-ids.json` refreshes the receiver's project identities without requiring new transcript records.
 ## Dashboard
 
 With machines registered, the dashboard filters by machine and shows each machine's last sync status.

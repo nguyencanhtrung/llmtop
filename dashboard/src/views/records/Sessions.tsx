@@ -71,7 +71,7 @@ export function Sessions({ F, variant }: { F: Fact[]; variant: "console" | "donu
                 <td data-label={t("project")}>
                   <span className="record-project-name">
                     <i aria-hidden="true" className="record-project-dot" style={{ background: `var(${colors.projects[r.x.p] ?? "--proj-other"})` }} />
-                    <button type="button" className="rowlink" onClick={() => set({ project: name })} title={name}>{name}</button>
+                    <button type="button" className="rowlink" onClick={() => set({ project: M.projectIds[r.x.p] })} title={name}>{name}</button>
                   </span>
                 </td>
                 <td data-label={t("modelEffort")}><ModelEffort row={r} /></td>

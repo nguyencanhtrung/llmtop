@@ -4,12 +4,12 @@ import { findSessionIndex, sessionKey } from "./vm/sessionDetail.ts";
 
 test("selects the exact session even when abbreviated IDs and titles match", () => {
   const sessions = [
-    { id: "12345678", key: "12345678-first", title: "Build demo", pr: 0 },
-    { id: "12345678", key: "12345678-second", title: "Build demo", pr: 0 },
+    { id: "12345678", key: "12345678-a", title: "Build demo", pr: 0 },
+    { id: "12345678", key: "12345678-b", title: "Build demo", pr: 0 },
   ];
   assert.equal(findSessionIndex(sessions, sessionKey(sessions[1])), 1);
   assert.equal(findSessionIndex(sessions, "12345678"), -1);
-  assert.equal(findSessionIndex([{ ...sessions[1], pr: -1 }], "12345678-second"), -1);
+  assert.equal(findSessionIndex([{ ...sessions[1], pr: -1 }], "12345678-b"), -1);
 });
 
 test("can open a unique abbreviated ID from an older dashboard payload", () => {

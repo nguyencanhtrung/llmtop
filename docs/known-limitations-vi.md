@@ -6,7 +6,7 @@
 
 ## Trùng tên dự án
 
-Các repository khác nhau có cùng tên hiển thị thành một dự án ([#45](https://github.com/nguyencanhtrung/llmtop/issues/45)).
+Các repository có định danh Git remote đã xác thực được tách riêng ngay cả khi trùng tên thư mục. Kho lưu trữ cũ chưa có `project-ids.json` và thư mục không có remote nhận diện được dùng giá trị dự phòng theo máy nguồn và tên (`unknown:<machine>:<name>`). Việc gộp bí danh tường minh cho mirror, remote đổi tên hoặc bí danh SSH được theo dõi ở [#58](https://github.com/nguyencanhtrung/llmtop/issues/58).
 
 <a id="concurrent-scans"></a>
 

@@ -90,14 +90,14 @@ test("the first scan writes archive/VERSION, and an archive without one gets it"
   writeTranscript(home.transcripts, "slug", sid(56), [user("2026-11-01T01:00:00Z", "p")]);
   assert.equal(home.run("scan").code, 0);
   const version = join(home.data, "archive", "VERSION");
-  assert.equal(readFileSync(version, "utf8"), "1\n");
-  assert.equal(ARCHIVE_VERSION, 1);
+  assert.equal(readFileSync(version, "utf8"), "2\n");
+  assert.equal(ARCHIVE_VERSION, 2);
   // Missing, empty (a crash mid-write) and older versions are all marked as the current format.
-  for (const before of [null, "", " \n", "0\n"]) {
+  for (const before of [null, "", " \n", "0\n", "1\n"]) {
     if (before === null) rmSync(version);
     else writeFileSync(version, before);
     assert.equal(home.run("scan").code, 0);
-    assert.equal(readFileSync(version, "utf8"), "1\n");
+    assert.equal(readFileSync(version, "utf8"), "2\n");
     assert.deepEqual(readdirSync(join(home.data, "archive")).sort(), ["VERSION", "claude"]);
   }
   assert.equal(counts(home).sessions, 1);
@@ -112,7 +112,7 @@ test("an archive from a newer llmtop or with an unreadable VERSION fails scan an
   const archived = join(home.data, "archive", "claude", "slug", `${s}.jsonl.zst`);
   const size = statSync(archived).size;
   const dbBefore = statSync(join(home.data, "usage.db")).mtimeMs;
-  for (const [text, pattern] of [["2\n", /VERSION: the archive was written by a newer llmtop \(format 2.*update llmtop/], ["two\n", /does not hold an archive format version/]]) {
+  for (const [text, pattern] of [["3\n", /VERSION: the archive was written by a newer llmtop \(format 3.*update llmtop/], ["two\n", /does not hold an archive format version/]]) {
     writeFileSync(join(home.data, "archive", "VERSION"), text);
     const r = home.run("scan");
     assert.equal(r.code, 1);

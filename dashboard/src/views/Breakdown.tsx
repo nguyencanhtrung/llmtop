@@ -4,7 +4,7 @@ import { toUrl, type UrlState } from "../state.ts";
 import type { ContextVM } from "../vm/context.ts";
 import "./breakdown.css";
 
-type Breakdown = { project: string; count: string } | { model: string; provider?: string };
+type Breakdown = { project: number; count: string } | { model: string; provider?: string };
 
 export function CompactionRequestContext({ data }: { data: ContextVM["compactions"]["adjacent"] }) {
   const { t, L, f } = useDash();
@@ -34,10 +34,10 @@ export function useCompactionWaitStat({ wait, totalWait, timedCount, count }: Co
 }
 
 export function BreakdownSessions({ children, detail, ...breakdown }: Breakdown & { children: ReactNode; detail?: string }) {
-  const { S, t, set } = useDash();
+  const { M, S, t, set } = useDash();
   const isProject = "project" in breakdown;
-  const name = isProject ? breakdown.project : breakdown.model;
-  const scope = isProject ? { project: name } : breakdown;
+  const name = isProject ? M.projects[breakdown.project] : breakdown.model;
+  const scope = isProject ? { project: M.projectIds[breakdown.project] } : breakdown;
   const patch: Partial<UrlState> = { ...scope, view: "sessions", q: "", sessionsBy: "" };
   const label = `${t("viewSessions")} · ${name}`;
   return (

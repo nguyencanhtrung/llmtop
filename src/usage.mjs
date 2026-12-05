@@ -1,4 +1,5 @@
 // Usage rows shared by the `usage` command and the dashboard, so their totals cannot differ.
+import { fallbackProjectId } from "./project-identity.mjs";
 import { familyOf, modelName, providerLabel } from "./providers/index.mjs";
 import { zoner } from "./zone.mjs";
 import { cacheSaving, costKinds, priceAt, priceReport, readPrices, requestCost, usageKinds } from "./prices.mjs";
@@ -115,9 +116,27 @@ export function loadRows(db, config, now = new Date()) {
     return families.indexOf(family);
   };
 
-  const projectOut = new Map();
-  for (const s of sessionRows) projectOut.set(s.project ?? "(no project)", (projectOut.get(s.project ?? "(no project)") ?? 0) + (bySession.get(s.id) ?? []).reduce((n, r) => n + r.output, 0));
-  const projects = [...projectOut.keys()].sort((a, b) => projectOut.get(b) - projectOut.get(a) || a.localeCompare(b));
+  const projectIdOf = (s) => s.project_id ?? fallbackProjectId(s.source, s.project);
+  const projectOut = new Map(), namesById = new Map();
+  for (const s of sessionRows) {
+    const id = projectIdOf(s);
+    projectOut.set(id, (projectOut.get(id) ?? 0) + (bySession.get(s.id) ?? []).reduce((n, r) => n + r.output, 0));
+    const name = s.project ?? "(no project)";
+    if (!namesById.has(id) || name.localeCompare(namesById.get(id)) < 0) namesById.set(id, name);
+  }
+  const projectIds = [...projectOut.keys()].sort((a, b) => projectOut.get(b) - projectOut.get(a) || a.localeCompare(b));
+  const projectNames = projectIds.map((id) => namesById.get(id));
+  const counts = new Map();
+  for (const name of projectNames) counts.set(name, (counts.get(name) ?? 0) + 1);
+  // Full identities make collisions clear; a final collision guard handles names that contain label punctuation.
+  const usedLabels = new Set();
+  const projects = projectIds.map((id, i) => {
+    let label = projectNames[i];
+    if (counts.get(label) > 1) label = `${label} (${id.startsWith("git:") ? id.slice(4) : id})`;
+    if (usedLabels.has(label)) label = `${label} [${id}]`;
+    while (usedLabels.has(label)) label += " ";
+    usedLabels.add(label); return label;
+  });
 
   const providerOut = new Map();
   for (const s of sessionRows) providerOut.set(s.provider, (providerOut.get(s.provider) ?? 0) + (bySession.get(s.id) ?? []).reduce((n, r) => n + r.output, 0));
@@ -167,7 +186,7 @@ export function loadRows(db, config, now = new Date()) {
     index.set(s.id, i);
     const costState = s.cost === null ? "unknown" : s.cost_incomplete ? "incomplete" : s.cost_estimated ? "estimated" : "ok";
     sessions.push({
-      id: s.id, pr: providerKeys.indexOf(s.provider), mc: machineNames.indexOf(s.source), p: projects.indexOf(s.project ?? "(no project)"), title: s.title ?? "", day, hour, min: Number(minute.format(new Date(start))),
+      id: s.id, pr: providerKeys.indexOf(s.provider), mc: machineNames.indexOf(s.source), p: projectIds.indexOf(projectIdOf(s)), title: s.title ?? "", day, hour, min: Number(minute.format(new Date(start))),
       dur: s.last_ts && s.first_ts ? (Date.parse(s.last_ts) - Date.parse(s.first_ts)) / 60000 : 0,
       api: (s.api_ms ?? 0) / 1000, tool: (s.tool_ms ?? 0) / 1000, owner: owners.get(s.id) ?? 0, compact: compactions.get(s.id) ?? 0,
       la: s.lines_added ?? 0, lr: s.lines_removed ?? 0, parent: mainOut.size ? modelIdx(mostOf(mainOut)) : -1, effort: mostOf(efforts) ?? "",
@@ -275,7 +294,7 @@ export function loadRows(db, config, now = new Date()) {
   const factList = [...facts.values()];
   const today = zone(now.toISOString()).day;
   return {
-    models: families.map(modelName), providers, providerKeys, machineNames, projects, sessions, facts: factList, subagents, tools, skills, skillSources, today,
+    models: families.map(modelName), providers, providerKeys, machineNames, projects, projectIds, projectNames, sessions, facts: factList, subagents, tools, skills, skillSources, today,
     compactions: compactionList, context: [...ctxRows.values()], levels: Object.fromEntries(families.map((fam, m) => [m, levelOf(fam)])),
     first: factList.reduce((a, f) => (f.d < a ? f.d : a), today), scanned: now.toISOString(),
   };
@@ -344,7 +363,7 @@ export function groupBy(rows, F, by) {
     provider: (f) => rows.providers[rows.sessions[f.s].pr],
     machine: (f) => rows.machineNames[rows.sessions[f.s].mc],
     effort: (f) => f.e || "unknown",
-    project: (f) => rows.projects[rows.sessions[f.s].p],
+    project: (f) => rows.projectIds[rows.sessions[f.s].p],
     session: (f) => f.s,
   }[by];
   if (!keyOf) throw new Error(`--by takes day, model, provider, machine, effort, project, session, hour, tool, skill or subagent, got ${by}`);
@@ -353,7 +372,7 @@ export function groupBy(rows, F, by) {
     const k = keyOf(f);
     (groups.get(k) ?? groups.set(k, []).get(k)).push(f);
   }
-  return [...groups].map(([key, list]) => ({ key, ...totals(rows, list) }));
+  return [...groups].map(([key, list]) => ({ key, ...(by === "project" ? { label: rows.projects[rows.projectIds.indexOf(key)] } : {}), ...totals(rows, list) }));
 }
 
 // Tool calls and subagents of the sessions that have requests in the window.

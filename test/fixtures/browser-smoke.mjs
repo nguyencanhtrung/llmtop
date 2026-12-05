@@ -110,3 +110,94 @@ await withFixtureServer(seed, (base) => withChrome(async ({ send, evaluate }) =>
     }
   }
 }));
+
+// Focused UI contract checks: inject identity metadata over synthetic transcript data.
+// Source/archive identity derivation is covered by the backend integration tests.
+await withFixtureServer(seed, (base) => withChrome(async ({ send, evaluate }) => {
+  const ids = ["git:example.test/one/dashboard", "git:example.test/two/dashboard"];
+  await send("Page.addScriptToEvaluateOnNewDocument", { source: `
+    if (location.origin === ${JSON.stringify(base)}) {
+      const params = new URLSearchParams(location.search);
+      localStorage.setItem("llmtop.style", params.get("fixture-style") || "console");
+      localStorage.setItem("llmtop.lang", params.get("fixture-lang") || "en");
+      const original = window.fetch;
+      window.fetch = async (...args) => {
+        const response = await original(...args);
+        if (String(args[0]).endsWith("/api/data")) {
+          const data = await response.json();
+          data.projectIds = ${JSON.stringify(ids)};
+          data.projectNames = params.has("unique") ? ["unique", "dashboard"] : ["dashboard", "dashboard"];
+          data.projects = params.has("relabel") ? ["dashboard · changed one", "dashboard · changed two"] : ["dashboard · one", "dashboard · two"];
+          data.sessions.forEach((session, index) => { session.p = index % 2; });
+          return new Response(JSON.stringify(data), { status: 200, headers: response.headers });
+        }
+        return response;
+      };
+    }
+  ` });
+  async function navigate(style, project = "", extra = {}, path = "/sessions") {
+    const url = new URL(path, base);
+    url.search = new URLSearchParams({ range: "all", project, "fixture-style": style, ...extra }).toString();
+    await send("Page.navigate", { url: url.href });
+    await until("identity page", () => evaluate(`location.pathname === ${JSON.stringify(path)} && document.querySelector('[data-renderer]')?.dataset.renderer === ${JSON.stringify(style)}`));
+  }
+  const selected = () => evaluate('new URLSearchParams(location.search).get("project")');
+  async function click(expression) {
+    assert.equal(await evaluate(`(() => { const el = ${expression}; if (!el || !el.getClientRects().length) return false; el.click(); return true; })()`), true, expression);
+  }
+  for (const width of [1440, 390]) {
+    await send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false });
+    for (const style of ["classic", "console", "donut"]) {
+      const label = `identity ${style} ${width}px`;
+      await navigate(style, ids[1]);
+      await until(label, () => evaluate(`document.querySelector('main').textContent.includes('dashboard · two')`));
+      assert.equal(await selected(), ids[1], label);
+      assert.equal(await evaluate('document.querySelectorAll("main table tbody tr").length'), 1, `${label} excludes the other same-name repository`);
+      assert.equal(await evaluate('!!document.querySelector(".project-filter-error")'), false, label);
+
+      await navigate(style, ids[1], { relabel: "1" });
+      await until(`${label} changed labels`, () => evaluate(`document.querySelector('main').textContent.includes('dashboard · changed two')`));
+      assert.equal(await selected(), ids[1], `${label} stable ID after label changes`);
+
+      await navigate(style, "unique", { unique: "1" });
+      await until(`${label} legacy migration`, async () => (await selected()) === ids[0]);
+      for (const [value, lang, text] of [["dashboard", "en", "matches multiple repositories"], ["missing", "en", "could not be found"], ["dashboard", "vi", "khớp nhiều kho mã"], ["missing", "vi", "Không tìm thấy"]]) {
+        await navigate(style, value, { "fixture-lang": lang });
+        await until(`${label} ${value} ${lang}`, () => evaluate(`document.querySelector('.project-filter-error')?.textContent.includes(${JSON.stringify(text)})`));
+        assert.equal(await evaluate('!!document.querySelector(".overview-kpis, .record-table, .sessions-table, main table")'), false, `${label} invalid filter suppresses metrics`);
+        assert.equal(await selected(), value, `${label} invalid URL retained`);
+        await click('document.querySelector(".project-filter-error button")');
+        await until(`${label} reset`, async () => !(await selected()));
+      }
+
+      // The same ChoiceList drives desktop and the mobile draft sheet.
+      await navigate(style);
+      if (width === 390) {
+        await click('[...document.querySelectorAll(".console-mobile-bar button, .console-mobile-filters button, .console-filter-mobile button")].find(el => el.textContent.startsWith("Filters"))');
+        await click('[...document.querySelectorAll(".console-mobile-choices button")].find(el => el.textContent.startsWith("Project"))');
+      } else {
+        await click(style === "classic" ? 'document.querySelector(\'[aria-label="Project"][aria-haspopup="listbox"]\')' : 'document.querySelector(\'[aria-label="Project"][aria-haspopup="dialog"]\')');
+      }
+      await click('[...document.querySelectorAll(".console-choice, [role=option]")].find(el => el.textContent.includes("dashboard · two"))');
+      if (width === 390) await click('[...document.querySelectorAll(".console-mobile-submit button")].find(el => el.textContent === "Apply")');
+      await until(`${label} dropdown ID`, async () => (await selected()) === ids[1]);
+
+      await navigate(style);
+      await evaluate('document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true }))');
+      await until(`${label} palette`, () => evaluate('!!document.querySelector(".command-palette input")'));
+      await evaluate(`(() => { const input = document.querySelector('.command-palette input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'project:dashboard'); input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+      await until(`${label} palette choices`, () => evaluate(`document.querySelector('.command-results')?.textContent.includes('dashboard · two')`));
+      await click('[...document.querySelectorAll(".command-results button")].find(el => el.textContent.includes("dashboard · two"))');
+      await until(`${label} palette ID`, async () => (await selected()) === ids[1]);
+
+      await navigate(style, "", {}, "/projects");
+      await until(`${label} project rows`, () => evaluate('!!document.querySelector("a.breakdown-count")'));
+      const href = await evaluate('document.querySelector("a.breakdown-count").href');
+      assert.ok(ids.includes(new URL(href).searchParams.get("project")), `${label} project count link emits ID`);
+      await click('document.querySelector("a.breakdown-count")');
+      await until(`${label} project drilldown`, async () => ids.includes(await selected()));
+      assert.equal(await evaluate('location.pathname'), "/sessions", `${label} project drilldown view`);
+      console.log(`${label}: stable IDs, legacy feedback, controls and drilldowns passed`);
+    }
+  }
+}));
