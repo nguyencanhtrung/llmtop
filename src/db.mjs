@@ -3,14 +3,14 @@ import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 // Bump when the schema changes: an older database is then rebuilt from the archive; a newer one is refused.
-export const SCHEMA_VERSION = 17;
+export const SCHEMA_VERSION = 18;
 
 const SCHEMA = `
 CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE files(id INTEGER PRIMARY KEY, source TEXT NOT NULL DEFAULT 'local', provider TEXT, path TEXT, kind TEXT, session_id TEXT, agent_id TEXT,
   generation INTEGER DEFAULT 0, offset INTEGER DEFAULT 0, lines INTEGER DEFAULT 0, head_hash TEXT,
   archive_size INTEGER DEFAULT 0, first_ts TEXT, own_first TEXT, own_last TEXT, cwd TEXT, live INTEGER DEFAULT 1,
-  ctime_ms REAL,
+  ctime_ms REAL, mirror_fingerprint TEXT,
   UNIQUE(source, provider, path));
 CREATE TABLE records(uuid TEXT PRIMARY KEY, file_id INTEGER, line INTEGER, type TEXT, ts TEXT);
 CREATE INDEX files_session ON files(session_id);
@@ -79,6 +79,7 @@ function configureDb(db) {
 function upgradeInPlace(db) {
   const cols = db.prepare("PRAGMA table_info(files)").all();
   if (!cols.some((c) => c.name === "ctime_ms")) db.exec("ALTER TABLE files ADD COLUMN ctime_ms REAL");
+  if (!cols.some((c) => c.name === "mirror_fingerprint")) db.exec("ALTER TABLE files ADD COLUMN mirror_fingerprint TEXT");
   const fmCols = db.prepare("PRAGMA table_info(file_meta)").all();
   if (!fmCols.some((c) => c.name === "parser_state")) db.exec("ALTER TABLE file_meta ADD COLUMN parser_state TEXT");
   db.exec(`

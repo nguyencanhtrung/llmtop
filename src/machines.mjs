@@ -1,12 +1,15 @@
 // Other machines of the user (the config's `machines`), read over ssh. Only an explicit scan syncs them: each remote
-// llmtop scans its own transcripts, then rsync mirrors its archive into <data>/remotes/<name>/archive, which the local
-// scan ingests. Nothing here runs on a timer, and a sync changes nothing on the server beyond its own scan. Only
+// llmtop scans its own transcripts, then rsync stages its archive under <data>/remotes/<name>, which the local
+// scan ingests after publication. Nothing here runs on a timer, and a sync changes nothing on the server beyond its own scan. Only
 // `machine add`, run by the user, sets a machine up: it can authorize the user's ssh key and install or update llmtop there.
 import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
-import { normalizeMachines, ROOT } from "./config.mjs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
+import { loadConfig, normalizeMachines, ROOT } from "./config.mjs";
 import { localTime, table } from "./format.mjs";
+import { withLock } from "./lock.mjs";
+import { MIRROR_POINTER, MIRROR_PREFIX, mirrorArchiveRoot } from "./mirror-path.mjs";
+import { pruneMirrorGenerations, retainMissing, validateMirror } from "./mirror.mjs";
 import { compareSemver, fetchLatestVersion, registryUrl } from "./update.mjs";
 
 export const VERSION = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).version;
@@ -86,35 +89,67 @@ export function withScanErrors(results, machineErrors) {
   });
 }
 
-// ssh exits with 255 for its own failures (unreachable, no key accepted); any other code is the remote command's.
-// rsync never deletes or rewrites in place: a file gone on the server stays in the mirror, and each file is replaced whole.
-// -rt copies regular files and folders only, with their times: a symlink, device or special file on the server is left there.
-// lastSuccess is the last time the mirror was brought up to date; a failed remote scan with a working rsync still moves it,
-// with the scan's error kept, since the mirror then holds what that machine's own last scan archived.
+const pullLock = (config, name) => join(config.data, "pull-locks", `${name}.sqlite`);
+const writerLock = (config) => join(config.data, "write.lock");
+
+async function pullArchive(config, machine, dir, env, timeout) {
+  const previous = mirrorArchiveRoot(dir);
+  const stage = mkdtempSync(join(dir, MIRROR_PREFIX));
+  let published = false;
+  try {
+    // Compare contents as well as metadata. Rotation can reuse a name with
+    // the same size and filesystem timestamp. No flags copy links or devices.
+    const reuse = lstatSync(previous, { throwIfNoEntry: false })?.isDirectory() ? [`--link-dest=${previous}`] : [];
+    const copied = await run("rsync", ["-rtc", ...reuse, "-e", `ssh ${SSH_OPTIONS.join(" ")}`,
+      `${machine.host}:${machine.archive.replace(/\/+$/, "")}/`, `${stage}/`], env, timeout);
+    if (copied.code !== 0) throw new Error(failure("rsync", copied));
+    retainMissing(previous, stage);
+    await validateMirror(stage, previous);
+
+    // Scan and show hold the same lock while resolving a published mirror.
+    // A long, slow pull holds only this machine's pull lock.
+    await withLock(writerLock(config), () => {
+      // Prune generated directories only, so existing conventional mirrors remain readable by older versions.
+      pruneMirrorGenerations(dir, stage, previous);
+      writeAtomic(join(dir, MIRROR_POINTER), `${basename(stage)}\n`);
+      published = true;
+    });
+  } finally {
+    if (!published) rmSync(stage, { recursive: true, force: true });
+  }
+}
+
+// A failed remote scan can still yield a valid archive from the last scan.
+// Keep the scan error and advance lastSuccess only after publishing that archive.
 async function syncOne(config, name, env, timeout) {
   const machine = config.machines[name];
   const dir = join(config.remotes, name);
-  const status = { host: machine.host, lastAttempt: new Date().toISOString(), lastSuccess: readStatus(dir).lastSuccess ?? null, error: null };
   try {
-    mkdirSync(dir, { recursive: true });
-    // `env` sets the variable in any login shell (sh, csh, fish), where VAR=value before a command does not.
-    const scanned = await run("ssh", [...SSH_OPTIONS, machine.host, `env LLMTOP_NO_SYNC=1 ${remoteCommand(machine, "scan")}`], env, timeout);
-    if (scanned.missing || scanned.timedOut || scanned.code === 255) {
-      status.error = failure("ssh", scanned);
-    } else {
-      const copied = await run("rsync", ["-rt", "-e", `ssh ${SSH_OPTIONS.join(" ")}`, `${machine.host}:${machine.archive.replace(/\/+$/, "")}/`, `${join(dir, "archive")}/`], env, timeout);
-      if (copied.code !== 0) {
-        status.error = failure("rsync", copied);
-      } else {
+    return await withLock(pullLock(config, name), async () => {
+      // A long-lived dashboard or a waiting pull can retain a registration
+      // that another process removed or changed while it was waiting.
+      const current = loadConfig(config.configPath, env).machines[name];
+      if (!current || current.host !== machine.host || current.archive !== machine.archive || current.command !== machine.command) {
+        throw new Error("machine registration changed; reload llmtop before syncing");
+      }
+      const status = { host: machine.host, lastAttempt: new Date().toISOString(), lastSuccess: readStatus(dir).lastSuccess ?? null, error: null };
+      try {
+        mkdirSync(dir, { recursive: true });
+        // env works in shells that do not accept VAR=value before a command.
+        const scanned = await run("ssh", [...SSH_OPTIONS, machine.host, `env LLMTOP_NO_SYNC=1 ${remoteCommand(machine, "scan")}`], env, timeout);
+        if (scanned.missing || scanned.timedOut || scanned.code === 255) throw new Error(failure("ssh", scanned));
+        await pullArchive(config, machine, dir, env, timeout);
         status.lastSuccess = new Date().toISOString();
         if (scanned.code !== 0) status.error = `the scan on ${machine.host} failed (${failure(machine.command, scanned)}); its archive was copied as its last scan left it`;
+      } catch (err) {
+        status.error = err.message;
       }
-    }
-    writeAtomic(join(dir, "status.json"), `${JSON.stringify(status, null, 2)}\n`);
+      writeAtomic(join(dir, "status.json"), `${JSON.stringify(status, null, 2)}\n`);
+      return result(name, machine.host, status);
+    });
   } catch (err) {
-    status.error = err.message;
+    return result(name, machine.host, { ...readStatus(dir), error: err.message });
   }
-  return result(name, machine.host, status);
 }
 
 // The machines a sync reaches: none under LLMTOP_NO_SYNC=1 (set for the remote scans, so two machines that register
@@ -318,16 +353,21 @@ export async function machineCommand({ config, positional, options = {}, out, er
     const dir = resolve(config.remotes, name);
     const registered = Object.hasOwn(config.machines ?? {}, name);
     // Only a folder directly inside <data>/remotes is ever deleted; an entry with any other name is only unregistered.
-    const mirrored = dirname(dir) === resolve(config.remotes);
+    const mirrored = dirname(dir) === resolve(config.remotes) && basename(dir) === name;
     if (!registered && !mirrored) throw new Error(`not a machine name: ${name}`);
     if (!registered && !existsSync(dir)) throw new Error(`no machine named ${name}; see \`llmtop machine list\``);
-    if (registered) {
-      editConfig(config, (raw) => {
-        delete raw.machines[name];
-        if (!Object.keys(raw.machines).length) delete raw.machines;
-      });
-    }
-    if (mirrored) rmSync(dir, { recursive: true, force: true });
+    const remove = () => withLock(writerLock(config), () => {
+      if (registered) {
+        editConfig(config, (raw) => {
+          if (!raw.machines) return;
+          delete raw.machines[name];
+          if (!Object.keys(raw.machines).length) delete raw.machines;
+        });
+      }
+      if (mirrored) rmSync(dir, { recursive: true, force: true });
+    });
+    if (mirrored) await withLock(pullLock(config, basename(dir)), remove);
+    else await remove();
     out.write(`removed machine ${name} and its copied archive; run \`llmtop scan\` to drop its records from the database\n`);
     return 0;
   }

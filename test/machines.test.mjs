@@ -1,14 +1,17 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { createServer, request } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { zstdDecompressSync } from "node:zlib";
+import { zstdCompressSync, zstdDecompressSync } from "node:zlib";
 import { loadConfig } from "../src/config.mjs";
+import { withLock } from "../src/lock.mjs";
 import { machineCommand, machineStatus, syncMachines } from "../src/machines.mjs";
+import { mirrorArchiveRoot } from "../src/mirror-path.mjs";
 import { serve } from "../src/serve.mjs";
 import { assistant, sid, user, writeTranscript } from "./fixtures/build.mjs";
 import { makeHome } from "./fixtures/home.mjs";
@@ -79,7 +82,7 @@ function world(hosts, extra = {}) {
     config: () => loadConfig(file),
     home: (host) => join(dir, "home", host),
     remote: (host, ...path) => join(dir, "home", host, ARCHIVE, ...path),
-    mirror: (host, ...path) => join(dir, "data", "remotes", host, "archive", ...path),
+    mirror: (host, ...path) => join(mirrorArchiveRoot(join(dir, "data", "remotes", host)), ...path),
     status: (host) => JSON.parse(readFileSync(join(dir, "data", "remotes", host, "status.json"), "utf8")),
     down: (host) => writeFileSync(join(dir, "down", host), ""),
     hang: (host) => writeFileSync(join(dir, "hung", host), ""),
@@ -187,6 +190,118 @@ test("a remote scan that fails still lets rsync copy the archive, and the scan's
   assert.deepEqual(tree(w.mirror("alpha")), { "claude/demo/s1.jsonl": hex('{"n":1}\n') });
 });
 
+test("a rewritten transcript with the same size and mtime updates the mirror and the index", needsRsync, () => {
+  const w = world(["alpha"], { timeZone: "UTC" });
+  const date = "2026-11-01";
+  const timestamp = new Date(`${date}T08:00:00Z`);
+  const sessionId = sid(99);
+  const parts = ["claude", "demo", `${sessionId}.jsonl.zst`];
+  const file = w.remote("alpha", ...parts);
+  // The common first frame exceeds the scan's head fingerprint. Only a later
+  // frame changes, and its replacement remains the same compressed length.
+  const head = zstdCompressSync(`${JSON.stringify(user(timestamp.toISOString(), "message ".repeat(600), { sessionId }))}\n`);
+  const response = assistant(timestamp.toISOString(), "same-request", {}, { rec: { sessionId } });
+  const archive = (output) => {
+    response.message.usage.output_tokens = output;
+    return Buffer.concat([head, zstdCompressSync(`${JSON.stringify(response)}\n`)]);
+  };
+  const initial = archive(100);
+  let changedOutput = 101, changed = archive(changedOutput);
+  while (changed.length !== initial.length && changedOutput < 199) changed = archive(++changedOutput);
+  assert.equal(changed.length, initial.length);
+  assert.notDeepEqual(changed, initial);
+  const write = (bytes) => {
+    writeFileSync(file, bytes);
+    utimesSync(file, timestamp, timestamp);
+  };
+  const scan = () => {
+    const result = w.run(["scan"]);
+    assert.equal(result.code, 0, result.stderr);
+    assert.match(result.stdout, /machine alpha \(alpha\): synced/);
+  };
+  const output = () => JSON.parse(w.run(["usage", "--since", date, "--until", date, "--json"]).stdout).total.o;
+  write(initial);
+  scan();
+  assert.equal(output(), 100);
+  write(changed);
+  scan();
+  assert.deepEqual(readFileSync(w.mirror("alpha", ...parts)), changed);
+  assert.equal(output(), changedOutput);
+});
+
+test("an interrupted or invalid staged transfer preserves the mirror until a valid retry", async () => {
+  const w = world(["alpha"]);
+  const config = w.config();
+  const relative = "claude/demo/transcript.jsonl.zst";
+  const incoming = join(w.dir, "incoming.zst");
+  const valid = (value) => zstdCompressSync(`{"n":${value}}\n`);
+  writeFileSync(join(w.dir, "bin", "rsync"), `#!/bin/sh
+for dest do :; done
+mkdir -p "$dest/claude/demo"
+cp "$FAKE_SSH/incoming.zst" "$dest/${relative}"
+if [ -e "$FAKE_SSH/interrupted" ]; then exit 23; fi
+`, { mode: 0o755 });
+  const sync = async () => (await syncMachines(config, { env: w.env }))[0];
+  writeFileSync(incoming, valid(1));
+  const first = await sync();
+  assert.equal(first.ok, true, first.error);
+  const old = w.mirror("alpha");
+
+  writeFileSync(incoming, valid(2));
+  writeFileSync(join(w.dir, "interrupted"), "");
+  const interrupted = await sync();
+  assert.match(interrupted.error, /rsync exited with 23/);
+  assert.equal(interrupted.lastSuccess, first.lastSuccess);
+  assert.equal(w.mirror("alpha"), old);
+
+  rmSync(join(w.dir, "interrupted"));
+  writeFileSync(incoming, valid(2).subarray(0, -1));
+  const corrupt = await sync();
+  assert.equal(corrupt.ok, false, "a successful rsync can still deliver a partial Zstd frame");
+  assert.equal(corrupt.lastSuccess, first.lastSuccess);
+  assert.equal(w.mirror("alpha"), old);
+  assert.deepEqual(readFileSync(w.mirror("alpha", relative)), valid(1));
+
+  writeFileSync(incoming, valid(2));
+  const retry = await sync();
+  assert.equal(retry.ok, true, retry.error);
+  assert.notEqual(w.mirror("alpha"), old);
+  assert.deepEqual(readFileSync(w.mirror("alpha", relative)), valid(2));
+});
+
+test("simultaneous pulls serialize without taking the writer lock during transfer", { timeout: 10000 }, async () => {
+  const w = world(["alpha"]);
+  const config = w.config();
+  const active = join(w.dir, "transfer-active");
+  const release = join(w.dir, "release-transfer");
+  writeFileSync(join(w.dir, "bin", "rsync"), `#!/bin/sh
+for dest do :; done
+mkdir "$FAKE_SSH/transfer-active" || exit 44
+trap 'rmdir "$FAKE_SSH/transfer-active"' EXIT
+while [ ! -f "$FAKE_SSH/release-transfer" ]; do sleep 0.05; done
+printf '1\\n' > "$dest/VERSION"
+`, { mode: 0o755 });
+  const pull = () => syncMachines(config, { env: w.env, timeout: 4000 });
+  const first = pull();
+  let second;
+  try {
+    const deadline = Date.now() + 2000;
+    while (!existsSync(active) && Date.now() < deadline) await sleep(20);
+    assert.ok(existsSync(active), "first transfer reached the network phase");
+    second = pull();
+    // Let the competing pull reach the lock before releasing the first.
+    await sleep(150);
+    assert.deepEqual(w.calls("alpha"), ["NO_SYNC=1 scan"]);
+    await withLock(join(config.data, "write.lock"), () => assert.ok(existsSync(active)), { timeout: 250 });
+  } finally {
+    writeFileSync(release, "");
+    const results = (await Promise.all([first, second])).flat().filter(Boolean);
+    for (const row of results) assert.equal(row.ok, true, row.error);
+  }
+  assert.deepEqual(w.calls("alpha"), ["NO_SYNC=1 scan", "NO_SYNC=1 scan"]);
+  assert.equal(readFileSync(w.mirror("alpha", "VERSION"), "utf8"), "1\n");
+});
+
 test("a missing remote archive, a missing ssh and a missing rsync are each reported as that machine's error", async (t) => {
   const w = world(["alpha"]);
   const empty = mkdtempSync(join(tmpdir(), "llmtop-nopath-"));
@@ -224,11 +339,15 @@ test("a mirror the scan cannot read (a newer archive format) is that machine's e
   writeFileSync(w.remote("alpha", "VERSION"), "99\n");
   const r = w.run(["scan"]);
   assert.equal(r.code, 0, r.stderr);
-  assert.match(r.stderr, /^machine alpha \(alpha\): .*written by a newer llmtop \(format 99.*; showing data from \d{4}-\d\d-\d\d \d\d:\d\d$/m);
+  assert.match(r.stderr, /^machine alpha \(alpha\): .*written by a newer llmtop \(format 99.*; no data from it yet$/m);
   assert.doesNotMatch(r.stdout, /alpha.*synced/);
   assert.match(r.stdout, /^machine beta \(beta\): synced$/m);
 
-  // A scan that syncs nothing still names the machine it left out, and only that one.
+  // A local-only scan still reports an unreadable legacy mirror. The rejected
+  // transfer above did not create one, so simulate a copy left by an old client.
+  const legacy = w.mirror("alpha");
+  mkdirSync(legacy);
+  writeFileSync(join(legacy, "VERSION"), "99\n");
   const local = w.run(["scan"], { LLMTOP_NO_SYNC: "1" });
   assert.match(local.stderr, /^machine alpha \(alpha\): .*written by a newer llmtop/m);
   assert.doesNotMatch(local.stdout + local.stderr, /beta/);
@@ -238,7 +357,7 @@ test("a mirror the scan cannot read (a newer archive format) is that machine's e
     const [alpha, beta] = await machines();
     assert.equal(alpha.ok, false);
     assert.match(alpha.error, /written by a newer llmtop \(format 99/);
-    assert.match(alpha.lastSuccess, ISO);
+    assert.equal(alpha.lastSuccess, null);
     assert.deepEqual([beta.ok, beta.error], [true, null]);
 
     // The server's own report of a refresh carries it too.
@@ -325,7 +444,7 @@ test("machine add, list and remove edit the config file, keep its other keys and
   const removed = w.run(["machine", "remove", "alpha"]);
   assert.equal(removed.code, 0);
   assert.match(removed.stdout, /removed machine alpha.*llmtop scan/);
-  assert.deepEqual(readdirSync(join(w.dir, "data")).sort(), ["remotes", "usage.db"]);
+  assert.deepEqual(readdirSync(join(w.dir, "data")).sort(), ["pull-locks", "remotes", "usage.db", "write.lock"]);
   assert.deepEqual(tree(join(w.dir, "data", "remotes")), { "beta/archive/kept.jsonl": hex("beta\n"), "beta/status.json": tree(join(w.dir, "data", "remotes", "beta"))["status.json"] });
   assert.equal(readFileSync(join(w.dir, "data", "usage.db"), "utf8"), "database");
   assert.deepEqual(saved(), { ...original, machines: { beta: { host: "user@beta", archive: "/srv/llmtop/archive" }, gamma: { host: "alpha" } } });
@@ -387,7 +506,7 @@ function twoMachines() {
   writeFileSync(join(w.home("box"), "env"), `export LLMTOP_CONFIG='${server.config}'\n`);
   const local = makeHome({ machines: { box: { host: "box", command: `${process.execPath} ${BIN}`, archive: join(server.data, "archive") } } });
   writeTranscript(local.transcripts, "demo", sid(72), [user("2026-11-01T02:00:00Z", "written here"), assistant("2026-11-01T02:00:05Z", "m2", { output_tokens: 50 })]);
-  return { w, server, local, mirror: join(local.data, "remotes", "box", "archive") };
+  return { w, server, local, mirror: () => mirrorArchiveRoot(join(local.data, "remotes", "box")) };
 }
 
 test("llmtop scan syncs the machines first, reports each on its own line, and stays local under LLMTOP_NO_SYNC=1", needsRsync, () => {
@@ -407,14 +526,61 @@ test("llmtop scan syncs the machines first, reports each on its own line, and st
   const archived = tree(join(server.data, "archive"));
   const transcript = Object.keys(archived).find((path) => path.endsWith(".jsonl.zst"));
   assert.ok(zstdDecompressSync(Buffer.from(archived[transcript], "hex")).includes("marker-7f3a"), "the server archived its transcript");
-  assert.deepEqual(tree(mirror), archived);
+  assert.deepEqual(tree(mirror()), archived);
 
   // An unreachable machine is an error line, with the age of its data; the local scan still succeeds.
   w.down("box");
   const stale = w.run(["scan"], { LLMTOP_CONFIG: local.config });
   assert.equal(stale.code, 0, stale.stderr);
   assert.match(stale.stderr, /^machine box \(box\): ssh exited with 255: .*Connection refused; showing data from \d{4}-\d\d-\d\d \d\d:\d\d$/m);
-  assert.deepEqual(tree(mirror), archived);
+  assert.deepEqual(tree(mirror()), archived);
+});
+
+test("a machine serves its own archive while pulling another machine, and only direct registrations contribute usage", needsRsync, () => {
+  const w = world(["b", "c"]);
+  const date = "2026-11-01";
+  const timestamp = `${date}T01:00:00Z`;
+  const remote = (host, home) => ({ host, command: `${process.execPath} ${BIN}`, archive: join(home.data, "archive") });
+  const c = makeHome();
+  const b = makeHome({ machines: { c: remote("c", c) } });
+  const a = makeHome({ machines: { b: remote("b", b) } });
+  writeTranscript(b.transcripts, "demo", sid(73), [user(timestamp, "written on B"), assistant(timestamp, "b-first", { output_tokens: 30 })]);
+  writeTranscript(c.transcripts, "demo", sid(74), [user(timestamp, "written on C"), assistant(timestamp, "c-first", { output_tokens: 40 })]);
+  for (const [name, home] of [["b", b], ["c", c]]) {
+    writeFileSync(join(w.home(name), "env"), `export LLMTOP_CONFIG='${home.config}' FAKE_SSH='${w.dir}'\nexport PATH='${join(w.dir, "bin")}':"$PATH"\n`);
+  }
+  const run = (home, args) => {
+    const result = w.run(args, { LLMTOP_CONFIG: home.config });
+    assert.equal(result.code, 0, result.stderr);
+    return result.stdout;
+  };
+  const output = (home) => JSON.parse(run(home, ["usage", "--since", date, "--until", date, "--json"])).total.o;
+  const sshLog = join(w.dir, "log");
+  const connectedHosts = () => readFileSync(sshLog, "utf8").split("\n").filter((arg) => arg === "b" || arg === "c");
+  const localArchive = (home) => tree(join(home.data, "archive"));
+  const mirror = (home, name) => tree(mirrorArchiveRoot(join(home.data, "remotes", name)));
+
+  run(b, ["scan"]);
+  assert.equal(output(b), 70);
+  assert.deepEqual(connectedHosts(), ["c", "c"]);
+  assert.deepEqual(mirror(b, "c"), localArchive(c));
+  rmSync(sshLog);
+
+  run(a, ["scan"]);
+  assert.equal(output(a), 30);
+  assert.deepEqual(connectedHosts(), ["b", "b"]);
+  assert.deepEqual(mirror(a, "b"), localArchive(b));
+  rmSync(sshLog);
+
+  const config = JSON.parse(readFileSync(a.config, "utf8"));
+  config.machines.c = remote("c", c);
+  writeFileSync(a.config, JSON.stringify(config));
+  run(a, ["scan"]);
+  assert.equal(output(a), 70);
+  assert.deepEqual(connectedHosts().sort(), ["b", "b", "c", "c"]);
+  assert.deepEqual(mirror(a, "c"), localArchive(c));
+  assert.equal(output(b), 70);
+  assert.equal(output(c), 40);
 });
 
 // What the page sends with every POST; the server refuses one without it.
