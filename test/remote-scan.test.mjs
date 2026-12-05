@@ -323,6 +323,30 @@ test("a mirror file cut short is its machine's error: the rest is scanned, and t
   assert.equal((await scan(config)).records, 0);
 });
 
+test("replacing a partially indexed mirror resets committed batches from the previous copy", async () => {
+  const { client } = clientHome();
+  const config = configOf(client, ["box"]);
+  await scan(config);
+
+  const id = sid(85);
+  const file = join(mirrorDir(client, "box"), "claude", "zeta", `${id}.jsonl.zst`);
+  mkdirSync(dirname(file), { recursive: true });
+  const at = "2026-11-02T01:00:00Z";
+  const head = Array.from({ length: 4999 }, () => user(at, "remote task", { sessionId: id }));
+  const frame = (output_tokens) => zstdCompressSync(Buffer.from(jsonl([
+    ...head, assistant(at, "first", { output_tokens }, { rec: { sessionId: id } }),
+  ])));
+  const tail = zstdCompressSync(Buffer.from(jsonl([assistant(at, "tail", { output_tokens: 8 }, { rec: { sessionId: id } })])));
+
+  writeFileSync(file, Buffer.concat([frame(2), tail.subarray(0, tail.length >> 1)]));
+  assert.equal((await scan(config)).machineErrors.length, 1);
+  assert.equal(tokens(client).o, 102);
+
+  writeFileSync(file, Buffer.concat([frame(4), tail]));
+  assert.deepEqual((await scan(config)).machineErrors, []);
+  assert.equal(tokens(client).o, 112);
+});
+
 test("a mirror file that is not an archive, or holds a line too long to read, is its machine's error and no one else's", async () => {
   const { remote } = await remoteHome(2);
   const { client, s } = clientHome();

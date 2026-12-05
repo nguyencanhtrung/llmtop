@@ -234,11 +234,12 @@ async function scanInto(db, config, had, remotes, { onProgress = () => {} }) {
     const maxLine = d.remote ? MIRROR_LINE_MAX : 0;
     let mirrorFingerprint = null;
     if (d.remote) {
-      const { full, prefix } = await mirrorHashes(arc, file.archive_size);
-      const previous = file.mirror_fingerprint?.slice(-64);
-      if (file.offset > 0 && (arcSize < file.archive_size ||
-          (previous ? prefix !== previous : (await archiveHead(arc, file.offset, maxLine)) !== file.head_hash))) restart();
-      mirrorFingerprint = mirrorId + full;
+      const previous = file.mirror_fingerprint?.split(":");
+      const previousSize = previous ? Number(previous[2]) : file.archive_size;
+      const { full, prefix } = await mirrorHashes(arc, previousSize);
+      if (file.offset > 0 && (arcSize < previousSize ||
+          (previous ? prefix !== previous[3] : (await archiveHead(arc, file.offset, maxLine)) !== file.head_hash))) restart();
+      mirrorFingerprint = `${mirrorId}${arcSize}:${full}`;
     }
 
     // The archive is ahead of the cursor when a scan died between the append and the commit,
@@ -267,7 +268,9 @@ async function scanInto(db, config, had, remotes, { onProgress = () => {} }) {
           lines = l.line;
           if (++batch % 5000 === 0) {
             ingest.flush?.(file.id);
-            saveCursor.run(offset, lines, hashHead(Buffer.concat(head)), file.archive_size, firstTs, cwd, file.live, ownFirst, ownLast, curCtime, file.mirror_fingerprint, file.id);
+            // A later pull can replace this file before the remaining lines are read.
+            // Record which copy supplied this batch while keeping archive_size at the last completed cursor.
+            saveCursor.run(offset, lines, hashHead(Buffer.concat(head)), file.archive_size, firstTs, cwd, file.live, ownFirst, ownLast, curCtime, mirrorFingerprint, file.id);
             db.exec("COMMIT");
             kept = totals.records;
             db.exec("BEGIN");
