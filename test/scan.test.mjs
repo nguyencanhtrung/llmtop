@@ -706,3 +706,47 @@ for (const schedule of ["interim", "delete", "rebuild"]) test(`one hub edit cann
   assert.equal(projectsOf(home)[s], "targetapp");
   assert.deepEqual(counts(home), totals);
 });
+
+// Live non-repository output is observed activity, not missing target history.
+for (const activity of ["Edit", "Read"]) test(`live non-Git noise cannot freeze continued ${activity} attribution`, () => {
+  const run = (noise, schedule) => {
+    const home = makeHome();
+    const cwd = join(home.dir, "hubapp"), target = join(home.dir, "targetapp"), next = join(home.dir, "nextapp");
+    // A matching basename must not manufacture a repository identity either.
+    const scratch = join(home.dir, "notes", "targetapp");
+    for (const dir of [cwd, target, next]) mkdirSync(join(dir, ".git"), { recursive: true });
+    mkdirSync(scratch, { recursive: true });
+    const session = sid(140);
+    const tool = (id, dir, name = activity) => assistant("2026-11-01T01:00:05Z", id, {}, {
+      rec: { cwd }, content: [{ type: "tool_use", id: `tu-${id}`, name, input: { file_path: join(dir, "main.ts") } }],
+    });
+    const scanNow = () => assert.equal(home.run("scan").code, 0);
+    writeTranscript(home.transcripts, "slug", session, [user("2026-11-01T01:00:00Z", "work", { cwd }),
+      ...Array.from({ length: 3 }, (_, i) => tool(`target-${i}`, target))]);
+    scanNow();
+    assert.equal(projectsOf(home)[session], "targetapp");
+    rmSync(target, { recursive: true });
+    if (schedule === "rounds") { scanNow(); assert.equal(projectsOf(home)[session], "targetapp"); }
+    const sequence = [];
+    for (let i = 0; i < 20; i++) {
+      writeTranscript(home.transcripts, "slug", session, [tool(`next-${i}`, next),
+        ...(noise ? [tool(`noise-${i}`, scratch)] : []),
+        ...(noise === "mixed" ? [tool(`other-noise-${i}`, scratch, activity === "Read" ? "Edit" : "Read")] : [])], { append: true });
+      if (schedule === "rounds") { scanNow(); sequence.push(projectsOf(home)[session]); }
+    }
+    scanNow();
+    assert.equal(projectsOf(home)[session], "nextapp");
+    const totals = counts(home);
+    rmSync(join(home.data, "usage.db"));
+    scanNow();
+    assert.equal(projectsOf(home)[session], "nextapp");
+    assert.deepEqual(counts(home), totals);
+    return sequence;
+  };
+  const baseline = run(null, "rounds");
+  assert.equal(baseline.indexOf("nextapp") + 1, 4, "new work must outweigh three missing historical votes");
+  for (const noise of ["same", "mixed"]) {
+    assert.deepEqual(run(noise, "rounds"), baseline, "live non-Git noise cannot delay reassignment");
+    run(noise, "batch");
+  }
+});

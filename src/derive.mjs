@@ -235,7 +235,7 @@ function resolveSessionProject(cwd, repoUrl, pathWeights, existingProject, known
     let name = gitRepoOf(dir, gitCache, existsCache)?.name ?? null;
     if (!name && !incomplete && (!checkExists(dir, existsCache) || inTmpDir(dir))) name = matchFallbackPath(dir, cwdRepo, knownRepos, sortedKnown);
     if (!name) {
-      if (incomplete) { unknownW += w; unknownR += r; }
+      if (incomplete && !checkExists(dir, existsCache)) { unknownW += w; unknownR += r; }
       continue;
     }
     const cur = byRepo.get(name) ?? { name, w: 0, r: 0 };
@@ -243,7 +243,7 @@ function resolveSessionProject(cwd, repoUrl, pathWeights, existingProject, known
     cur.r += r;
     byRepo.set(name, cur);
   }
-  // All unresolved weights may belong to the saved project. Count them once,
+  // Missing directories may belong to the saved project. Count them once,
   // as a counterfactual candidate, rather than only weakening denominators.
   const repos = [...byRepo.values()];
   if (incomplete) repos.push({ name: reference, w: unknownW, r: unknownR, unresolved: true });
