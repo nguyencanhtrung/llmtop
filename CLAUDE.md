@@ -49,6 +49,12 @@ Run `make test` and `make check` after every change; `make build` when the dashb
 - `usage` and the dashboard must report the same totals for the same window and filters; a change to one changes both.
 - Keep README.md and README_VI.md in step and written as current state.
 
+## README writing
+
+- Keep `README.md` and `README_VI.md` concise: product value, key features, the shortest working quickstart, and links to further documentation.
+- Summarize each feature or limitation in one short bullet. Put detailed setup, configuration, edge cases, and troubleshooting in a focused document under `docs/`, linked from the relevant README summary.
+- When adding important topics, keep the main takeaway in both READMEs and create or update the detailed guide in `docs/`. Maintain links when moving content.
+
 ## Git
 
 Follow [CONTRIBUTING.md](CONTRIBUTING.md) for Issues, branches, commits and pull requests. No AI or tool attribution in commits or pull requests.

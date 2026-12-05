@@ -25,6 +25,7 @@ _Tổng quan Console với 30 ngày dữ liệu giả lập._
 ## Vì sao dùng llmtop?
 
 - **Chạy ngay trên máy.** Đọc transcript có sẵn, không cần cấu hình, khóa API hay proxy. Không gửi telemetry. Máy khác chỉ được đọc khi bạn đăng ký.
+- **Nhiều server, một dashboard.** Tổng hợp mức sử dụng từ các máy của bạn qua SSH khi yêu cầu. [Hướng dẫn](docs/multiple-servers-vi.md).
 - **Hiệu quả của cache.** Ước tính chi phí tiết kiệm nhờ prompt caching và so sánh chi phí ở các ngưỡng nén context.
 - **Web và CLI.** Xem biểu đồ trong trình duyệt hoặc xuất `--json` cho script và thanh trạng thái.
 
@@ -55,6 +56,7 @@ llmtop sao chép bản ghi mới vào kho cục bộ chỉ ghi thêm và lập c
 ## Tính năng
 
 - **Mức sử dụng và chi phí.** Theo dõi token, chi phí, cache tiết kiệm và tốc độ theo provider.
+- **Nhiều server.** Đồng bộ qua SSH/rsync, lọc theo máy và xem trạng thái đồng bộ. [Thiết lập](docs/multiple-servers-vi.md).
 - **Xu hướng dự án.** So sánh token đầu ra và chi phí theo ngày, dự án hoặc model.
 - **Chi tiết phiên.** Xem tổng số liệu, effort và công việc giao cho subagent.
 - **Phân tích context.** So sánh các lần dựng lại cache, xem thời gian chờ nén trung vị khi log có đủ mốc thời gian, và thử ngưỡng nén.
@@ -114,49 +116,18 @@ Dùng `llmtop usage --by provider --json` để truy xuất số liệu theo nh�
 
 Xem [tham khảo lệnh](docs/command.md) để biết cách agent đọc JSON, đối chiếu tổng token, đồng bộ máy và quản lý bản cài đặt.
 
-## Nhiều máy
+## Hạn chế đã biết
 
-llmtop có thể tính chung mức sử dụng trên các máy khác của bạn, ví dụ một máy phát triển từ xa, với máy này. llmtop đọc các máy đó qua ssh và chỉ khi bạn yêu cầu quét.
-
-Xem [các lệnh quản lý máy](docs/command.md#operations) để đăng ký, đồng bộ hoặc gỡ máy.
-
-- **Thiết lập.** `machine add` ghi máy vào cấu hình rồi kiểm tra bằng `llmtop --version` qua ssh. Trong terminal, lệnh để ssh hỏi bạn chấp nhận host key mới; nếu chưa có khóa nào dùng được, lệnh chạy `ssh-copy-id`, hỏi mật khẩu một lần và cấp quyền cho khóa công khai của bạn ở đó. llmtop không bao giờ thấy mật khẩu. Dù có terminal hay không, lệnh tìm llmtop trong login shell và các thư mục nvm của máy kia; nếu chưa có thì cài `llmtop@latest` bằng npm của máy đó (vào `~/.local` khi không ghi được thư mục global; không bao giờ dùng sudo) và lưu đường dẫn đầy đủ vào `command`. Node.js phải có sẵn ở đó. llmtop cũ ở đó được chính lệnh `llmtop update` của nó đưa lên bản mới nhất (tra trên npmjs); nếu máy này cũ hơn, lệnh nhắc bạn chạy `llmtop update` tại đây. Với `--command`, không có gì được cài hay cập nhật ở đó. Nếu kiểm tra vẫn lỗi, lệnh in lý do kèm gợi ý, còn máy vẫn được đăng ký. Tên máy gồm chữ thường, chữ số, `.`, `_` và `-`; `local` dành riêng cho máy này.
-- **Quét.** `llmtop scan` và nút **Làm mới** của dashboard làm ba việc với từng máy: chạy `llmtop scan` ở đó qua ssh, sao chép kho lưu trữ của nó về đây bằng `rsync`, rồi tính bản sao trong lần quét cục bộ. Sau lần đồng bộ đầu, `rsync` chỉ truyền phần thay đổi. Mỗi nguồn được đăng ký trực tiếp. Nếu A đọc B và B đọc C, A cần đăng ký C để tính dữ liệu của C. Mở dashboard chỉ quét máy này, và không có gì chạy theo lịch. `LLMTOP_NO_SYNC=1` giữ lần quét trong máy này.
-- **Yêu cầu.** Một khóa ssh không có passphrase hoặc đã nạp vào `ssh-agent` (tạo bằng `ssh-keygen`). `rsync` trên cả hai máy. Node.js 22.18+ hoặc 24+ và npm trên máy kia. Host là bí danh ssh hoặc `user@host`; nếu cần cổng hay địa chỉ IPv6, khai báo bí danh trong `~/.ssh/config`.
-- **Lưu trữ.** Bản sao mỗi máy nằm trong `remotes/<name>/` dưới thư mục dữ liệu (mặc định `~/.config/llmtop/data/`). llmtop tải vào vùng tạm, kiểm tra rồi mới đưa vào sử dụng. Tệp đã xóa ở nguồn vẫn còn trong bản sao. `status.json` ghi trạng thái đồng bộ. `machine remove` xóa bản sao, và lần quét kế tiếp dựng lại cơ sở dữ liệu không có máy đó.
-- **Quyền riêng tư.** Bản sao chứa transcript gốc của máy kia: prompt, kết quả công cụ và đường dẫn tệp. Chỉ đăng ký máy của chính bạn.
-- **Khi có lỗi.** Máy ngoại tuyến hoặc gặp lỗi được báo trên một dòng riêng, kèm thời điểm của dữ liệu đang hiển thị. Bản sao trước đó được giữ và vẫn được tính, các máy khác đồng bộ như thường. Nếu chỉ lần quét ở máy kia lỗi, llmtop vẫn thử lấy một bản sao hợp lệ của kho lưu trữ. Lượt truyền lỗi hoặc dữ liệu hỏng giữ lại bản sao trước. Các máy khác vẫn đồng bộ. Liên kết (symlink) trong kho lưu trữ của máy kia không được sao chép.
-- **Cách tính.** Một request có trên hai máy chỉ được tính một lần. Các dự án trùng tên trên nhiều máy hiển thị thành một dự án; tên là tên được xác định trên máy đã chạy phiên.
-- **Phiên bản.** Các máy có thể chạy phiên bản llmtop khác nhau; chỉ định dạng kho lưu trữ là quan trọng. Bản sao ghi bằng định dạng kho mới hơn mức llmtop này đọc được sẽ bị bỏ qua khi quét và được báo là lỗi của máy đó; phần còn lại vẫn được quét.
-- **Dashboard.** Khi có máy đã đăng ký, dashboard lọc theo máy và hiển thị trạng thái đồng bộ cuối của từng máy.
-### Hạn chế đã biết
-
-- **Trùng tên dự án.** Các repository khác nhau có cùng tên hiển thị thành một dự án ([#45](https://github.com/nguyencanhtrung/llmtop/issues/45)).
-- **Quét đồng thời.** Các tiến trình llmtop hiện tại dùng chung một khóa khi quét hoặc công bố bản sao trong cùng thư mục dữ liệu. Cập nhật mọi tiến trình ghi vào thư mục đó để áp dụng cơ chế khóa. Các dòng đã trùng trước đây vẫn nằm trong archive.
-- **Tính nhất quán.** Client đưa toàn bộ lượt tải đã kiểm tra vào sử dụng cùng lúc. Nếu máy nguồn ghi trong lúc tải, các tệp có thể phản ánh các thời điểm khác nhau.
-- **Tệp nguồn lỗi.** Tệp transcript nén bị hỏng hoặc có dòng dài hơn 64 MiB sau khi giải nén sẽ chặn cập nhật của máy đó. Dashboard tiếp tục dùng bản sao trước. Kiểm tra tệp được nêu trong lỗi đồng bộ, khôi phục bản hợp lệ ở nguồn rồi thử lại. Ở lượt đồng bộ đầu sau khi nâng cấp, tệp hỏng chỉ còn trong thư mục mirror cũ sẽ bị bỏ qua khi tạo bản sao mới.
-- **Chi phí lưu trữ và đồng bộ.** Rsync đọc kho lưu trữ ở cả hai máy để so sánh nội dung. Máy nhận dùng chung tệp chưa đổi giữa các bản sao và giữ thư mục mirror cũ để hỗ trợ quay lại phiên bản trước. Những tệp đã đổi có thể chiếm thêm dung lượng trên máy nhận.
-- **Mã thoát.** `llmtop scan` thoát với mã 0 khi chỉ có máy khác lỗi; xem dòng lỗi của máy hoặc `llmtop machine list`.
-- **Giới hạn thời gian.** Mỗi lệnh ssh hoặc rsync dừng sau 30 phút. rsync bị dừng có thể để lại tiến trình ssh của nó, và tiến trình nền do login profile trên server khởi động có thể khiến `machine add` chờ lâu đến mức đó.
-- **Node trên server.** Node.js không được cài giúp. Node chỉ được nạp bởi shell tương tác (fnm, asdf hoặc mise trong `.bashrc`) có thể không được tìm thấy; hãy dùng `--command`. Gỡ phiên bản Node có đường dẫn đã lưu làm đồng bộ lỗi cho đến khi thêm lại máy.
-- **Cập nhật trên server.** Chỉ `machine add` cài hoặc cập nhật llmtop ở đó, lần quét thì không. Nếu npm ở đó dùng prefix khác với llmtop đã đăng ký, lệnh có thể cài thêm bản thứ hai; hãy tự chạy `llmtop update` ở đó hoặc dùng `--command`.
-- **Windows.** Chưa hỗ trợ ([#42](https://github.com/nguyencanhtrung/llmtop/issues/42)).
-
-`machine add` lưu máy dưới khóa `machines` trong cấu hình. `--command` và `--archive` đặt hai khóa tùy chọn:
-
-```json
-{
-  "machines": {
-    "devbox": { "host": "me@devbox.example", "command": "llmtop", "archive": ".config/llmtop/data/archive" }
-  }
-}
-```
-
-| Khóa | Mặc định | Ý nghĩa |
-| --- | --- | --- |
-| `host` | bắt buộc | Bí danh ssh hoặc `user@host` |
-| `command` | `llmtop` | Cách khởi chạy llmtop ở đó, ví dụ `/full/path/to/llmtop` hoặc `/full/path/to/node /full/path/to/llmtop` |
-| `archive` | `.config/llmtop/data/archive` | Thư mục kho lưu trữ của máy đó, tính từ thư mục home từ xa nếu không phải đường dẫn tuyệt đối; không chứa khoảng trắng |
+- [Trùng tên dự án](docs/known-limitations-vi.md#same-project-name): Repository khác nhau trùng tên được gộp chung.
+- [Quét đồng thời](docs/known-limitations-vi.md#concurrent-scans): Cần nâng cấp mọi tiến trình ghi để áp dụng khóa quét.
+- [Tính nhất quán](docs/known-limitations-vi.md#consistency): Lượt tải không phải snapshot của máy nguồn.
+- [Tệp nguồn lỗi](docs/known-limitations-vi.md#invalid-source-files): Tệp hỏng hoặc dòng quá 64 MiB chặn cập nhật bản sao.
+- [Chi phí lưu trữ và đồng bộ](docs/known-limitations-vi.md#disk-and-transfer-cost): Kiểm tra nội dung và giữ bản sao tốn dung lượng, I/O.
+- [Mã thoát](docs/known-limitations-vi.md#exit-code): Lỗi riêng máy từ xa không làm lệnh scan trả mã khác 0.
+- [Giới hạn thời gian](docs/known-limitations-vi.md#time-limit): Mỗi lệnh SSH hoặc rsync giới hạn 30 phút.
+- [Node trên server](docs/known-limitations-vi.md#node-on-the-server): Server phải có Node và tìm được đường dẫn chạy.
+- [Cập nhật trên server](docs/known-limitations-vi.md#update-on-the-server): Lần quét không cập nhật llmtop trên server.
+- [Windows](docs/known-limitations-vi.md#windows): Chưa hỗ trợ Windows.
 
 ## Cấu hình
 
@@ -166,7 +137,7 @@ Cấu hình tùy chọn nằm trong `~/.config/llmtop/config.json`. Bạn có th
 | --- | --- |
 | [Cấu hình mẫu](llmtop.config.example.json) | Các tùy chọn đọc dữ liệu và chạy dashboard |
 | [Reverse proxy](#reverse-proxy) | Khóa `allowedHosts` |
-| [Nhiều máy](#nhiều-máy) | Khóa `machines` |
+| [Nhiều server](docs/multiple-servers-vi.md) | Khóa `machines` |
 | [Bảng giá](prices.md) | Giá token theo model và thời điểm |
 | [Hướng dẫn đóng góp](CONTRIBUTING.md) | Quy trình phát triển và kiểm tra |
 | [Bộ nhận diện](docs/brand/README.md) | Logo và tài nguyên thiết kế |

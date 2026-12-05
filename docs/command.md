@@ -52,7 +52,7 @@ Compare the same provider, cutoff, timezone and machine coverage. Codex account 
 | `llmtop update [--force]` | Upgrade the global install and scan with the new version |
 | `llmtop uninstall [--dry-run] [--purge] [--yes]` | Remove the global install. Use `--dry-run` to preview, or `--purge` to also remove llmtop's config and data |
 
-Use `LLMTOP_CONFIG` to select a config file and `LLMTOP_DATA` to select a data directory. See the [example config](../llmtop.config.example.json) and [multi-machine setup](../README.md#multiple-machines).
+Use `LLMTOP_CONFIG` to select a config file and `LLMTOP_DATA` to select a data directory. See the [example config](../llmtop.config.example.json) and [multi-machine setup](multiple-servers.md).
 
 ## Sync and recovery
 
