@@ -101,7 +101,8 @@ export function normalizeProjectAliases(raw, where = "config") {
 }
 
 export function reloadProjectAliases(config) {
-  if (config?.configPath && existsSync(config.configPath)) {
+  if (config?.configPath) {
+    if (!existsSync(config.configPath)) return {};
     let raw;
     try {
       raw = JSON.parse(readFileSync(config.configPath, "utf8"));
@@ -110,7 +111,7 @@ export function reloadProjectAliases(config) {
     }
     return normalizeProjectAliases(raw?.projectAliases, config.configPath);
   }
-  return normalizeProjectAliases(config?.projectAliases, config?.configPath ?? "config");
+  return normalizeProjectAliases(config?.projectAliases, "config");
 }
 
 // Reads the optional config file (~/.config/llmtop/config.json by default; LLMTOP_CONFIG points elsewhere).

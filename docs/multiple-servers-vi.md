@@ -47,7 +47,8 @@ Dùng `projectAliases` trong `config.json` để ánh xạ chính xác các ID d
 }
 ```
 
-Ánh xạ chỉ cho phép một cấp: chuỗi nối tiếp, vòng lặp, tự ánh xạ, ký tự đại diện và ID chứa thông tin đăng nhập đều bị từ chối. Thay đổi có hiệu lực ngay ở thời điểm truy vấn mà không cần quét lại transcript; dashboard đang chạy nhận cấu hình mới khi tải lại hoặc làm mới trang mà không cần khởi động lại server, trong khi định danh gốc trong archive và mirror vẫn giữ nguyên. Liên kết hoặc bộ lọc `--project` dùng ID gốc đã ánh xạ sẽ tự chuyển về ID chuẩn.
+Ánh xạ chỉ cho phép một cấp: chuỗi nối tiếp, vòng lặp, tự ánh xạ, ký tự đại diện và ID chứa thông tin đăng nhập đều bị từ chối. Thay đổi có hiệu lực ngay ở thời điểm truy vấn mà không cần quét lại transcript; dashboard đang chạy nhận cấu hình mới khi tải lại hoặc làm mới trang mà không cần khởi động lại server, trong khi định danh gốc trong archive và mirror vẫn giữ nguyên. Nhóm đã gộp giữ tên hiển thị của chính ID chuẩn nếu có (ngược lại lấy tên đầu tiên theo thứ tự chữ cái trong các bí danh). Liên kết hoặc bộ lọc `--project` dùng ID gốc đã ánh xạ sẽ tự chuyển về ID chuẩn; nếu ID chuẩn đó chưa có dữ liệu, CLI báo lỗi và dashboard hiển thị thông báo không tìm thấy dự án.
+
 ## Phiên bản
 
 Các máy có thể chạy phiên bản llmtop khác nhau; chỉ định dạng kho lưu trữ là quan trọng. Hãy nâng cấp máy nhận trước khi phiên bản định dạng kho lưu trữ tăng (định dạng 2 bổ sung `project-ids.json`). Bản sao ghi bằng định dạng kho mới hơn mức llmtop này đọc được sẽ bị bỏ qua khi quét và được báo là lỗi của máy đó; phần còn lại vẫn được quét.

@@ -40,9 +40,11 @@ test("normalizeProjectAliases validates IDs and enforces deterministic one-level
   assert.deepEqual(normalizeProjectAliases({
     "git:gitlab.com/team/app": "git:github.com/team/app",
     "unknown:devbox:app": "git:github.com/team/app",
+    "unknown:local:%40scope%2Fpkg": "git:github.com/team/app",
   }), {
     "git:gitlab.com/team/app": "git:github.com/team/app",
     "unknown:devbox:app": "git:github.com/team/app",
+    "unknown:local:%40scope%2Fpkg": "git:github.com/team/app",
   });
   for (const [label, bad, pattern] of [
     ["non-object", ["a"], /must be an object/],
@@ -50,6 +52,8 @@ test("normalizeProjectAliases validates IDs and enforces deterministic one-level
     ["none:", { "none:": "git:github.com/team/app" }, /invalid source project ID/],
     ["wildcard", { "git:github.com/team/*": "git:github.com/team/app" }, /invalid source project ID/],
     ["credential", { "git:user:secret@github.com/team/app": "git:github.com/team/app" }, /invalid source project ID/],
+    ["unknown url credential", { "unknown:local:https%3A%2F%2Fuser%3Atok%40github.com%2Fx": "git:github.com/a/b" }, /invalid source project ID/],
+    ["unknown userpass", { "unknown:local:user%3Apass%40host": "git:github.com/a/b" }, /invalid source project ID/],
     ["bad target", { "git:gitlab.com/team/app": "bad" }, /invalid canonical project ID/],
     ["self-mapping", { "git:github.com/team/app": "git:github.com/team/app" }, /self-mapping/],
     ["2-cycle", { "git:a.com/x/y": "git:b.com/x/y", "git:b.com/x/y": "git:a.com/x/y" }, /cycle detected/],
@@ -100,12 +104,14 @@ test("projectAliases merges mirrors, old/new paths and source-scoped fallbacks w
   assert.equal(merged.groups[0].rows.length, 2);
   assert.equal(merged.total.tokens, 2125);
   const mergedRow = merged.groups[0].rows.find((r) => r.key === canonical);
+  assert.equal(mergedRow.label, "app (github.com/team/app)");
   assert.equal(mergedRow.sessions, 4);
   assert.equal(mergedRow.tokens, 1600);
 
   const apiMerged = await apiGet(api, "/api/data");
   assert.equal(apiMerged.code, 200);
   assert.deepEqual(apiMerged.json.projectIds, [canonical, "git:github.com/other/app"]);
+  assert.deepEqual(apiMerged.json.projects, ["app (github.com/team/app)", "app (github.com/other/app)"]);
   assert.deepEqual(apiMerged.json.projectAliases, aliases);
 
   const dashRows = buildUsageRows(loadConfig(client.config));
@@ -142,4 +148,20 @@ test("projectAliases merges mirrors, old/new paths and source-scoped fallbacks w
   assert.equal(split.groups[0].rows.length, 5);
   const apiSplit = await apiGet(api, "/api/data");
   assert.equal(apiSplit.json.projectIds.length, 5);
+
+  // Merged group keeps the canonical ID's own name even when an alias sorts alphabetically earlier.
+  const zeta = repo(join(client.dir, "zeta"), "https://github.com/team/zeta.git");
+  const aaa = join(remote.dir, "aaa");
+  mkdirSync(aaa, { recursive: true });
+  emit(client, sid(610), zeta, 100);
+  emit(remote, sid(611), aaa, 200);
+  await scan(loadConfig(remote.config));
+  cpSync(join(remote.data, "archive"), join(client.data, "remotes", "devbox", "archive"), { recursive: true });
+  writeCfg(client, {
+    machines: { devbox: { host: "devbox.example" } },
+    projectAliases: { "unknown:devbox:aaa": "git:github.com/team/zeta" },
+  });
+  await scan(loadConfig(client.config));
+  const zetaRows = queryCli().groups[0].rows;
+  assert.equal(zetaRows.find((r) => r.key === "git:github.com/team/zeta").label, "zeta");
 });

@@ -47,7 +47,8 @@ Use `projectAliases` in `config.json` to map exact raw project IDs (`git:<host>/
 }
 ```
 
-Mappings are one-level only: chains, cycles, self-mappings, wildcards, and credential-bearing IDs are rejected. Edits take effect at query time without rescanning transcripts; a running dashboard picks up `config.json` changes on reload or refresh without restarting the server, while archived raw identities and mirrors remain untouched. Links or `--project` filters using a mapped raw ID resolve to its canonical ID.
+Mappings are one-level only: chains, cycles, self-mappings, wildcards, and credential-bearing IDs are rejected. Edits take effect at query time without rescanning transcripts; a running dashboard picks up `config.json` changes on reload or refresh without restarting the server, while archived raw identities and mirrors remain untouched. A merged group keeps the canonical ID's own display name when present (otherwise the alphabetically first alias name). Links or `--project` filters using a mapped raw ID resolve to its canonical ID; if that canonical target has no indexed usage, the CLI exits with an error and the dashboard reports an unknown project.
+
 ## Versions
 
 The machines can run different llmtop versions; only the archive format matters. Upgrade the receiver first when the archive format version increases (format 2 adds `project-ids.json`). A copy written in a newer archive format than this llmtop reads is left out of the scan and reported as that machine's error; the rest is still scanned.

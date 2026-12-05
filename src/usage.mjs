@@ -118,22 +118,25 @@ export function loadRows(db, config, now = new Date()) {
   };
 
   const projectAliases = normalizeProjectAliases(config.projectAliases, config.configPath ?? "config");
+  const rawProjectIdOf = (s) => s.project_id ?? fallbackProjectId(s.source, s.project);
   const projectIdOf = (s) => {
-    const raw = s.project_id ?? fallbackProjectId(s.source, s.project);
+    const raw = rawProjectIdOf(s);
     return Object.hasOwn(projectAliases, raw) ? projectAliases[raw] : raw;
   };
-  const projectOut = new Map(), namesById = new Map(), allNamesById = new Map();
+  const projectOut = new Map(), namesById = new Map(), canonicalNamesById = new Map(), allNamesById = new Map();
   for (const s of sessionRows) {
-    const id = projectIdOf(s);
+    const raw = rawProjectIdOf(s);
+    const id = Object.hasOwn(projectAliases, raw) ? projectAliases[raw] : raw;
     projectOut.set(id, (projectOut.get(id) ?? 0) + (bySession.get(s.id) ?? []).reduce((n, r) => n + r.output, 0));
     const name = s.project ?? "(no project)";
     if (!namesById.has(id) || name.localeCompare(namesById.get(id)) < 0) namesById.set(id, name);
+    if (raw === id && (!canonicalNamesById.has(id) || name.localeCompare(canonicalNamesById.get(id)) < 0)) canonicalNamesById.set(id, name);
     let set = allNamesById.get(id);
     if (!set) allNamesById.set(id, (set = new Set()));
     set.add(name);
   }
   const projectIds = [...projectOut.keys()].sort((a, b) => projectOut.get(b) - projectOut.get(a) || a.localeCompare(b));
-  const projectNames = projectIds.map((id) => namesById.get(id));
+  const projectNames = projectIds.map((id) => canonicalNamesById.get(id) ?? namesById.get(id));
   const projectAllNames = projectIds.map((id) => [...allNamesById.get(id)].sort((a, b) => a.localeCompare(b)));
   const counts = new Map();
   for (const name of projectNames) counts.set(name, (counts.get(name) ?? 0) + 1);
