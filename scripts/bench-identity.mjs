@@ -1,7 +1,7 @@
 // Reproducible before/after benchmark for repository identity scan overhead.
 // Usage: node scripts/bench-identity.mjs [--baseline <ref>] [--reps <n>]
 import { spawnSync } from "node:child_process";
-import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -92,9 +92,22 @@ async function timeScan(rootDir, cfgPath) {
   const { loadConfig } = await import(join(rootDir, "src/config.mjs"));
   const { scan } = await import(join(rootDir, "src/scan.mjs"));
   const cfg = loadConfig(cfgPath);
+  const phases = { find: 0, read: 0, finish: 0 };
+  let curStep = null, stepStart = 0;
   const t0 = performance.now();
-  await scan(cfg);
-  return performance.now() - t0;
+  await scan(cfg, {
+    onProgress(p) {
+      const now = performance.now();
+      if (p.step !== curStep) {
+        if (curStep && Object.hasOwn(phases, curStep)) phases[curStep] += now - stepStart;
+        curStep = p.step;
+        stepStart = now;
+      }
+    },
+  });
+  const end = performance.now();
+  if (curStep && Object.hasOwn(phases, curStep)) phases[curStep] += end - stepStart;
+  return { total: end - t0, ...phases };
 }
 
 function stats(arr) {
@@ -106,53 +119,77 @@ function stats(arr) {
   };
 }
 
+function summarizeRuns(runs) {
+  return {
+    total: stats(runs.map((r) => r.total)),
+    find: stats(runs.map((r) => r.find)),
+    read: stats(runs.map((r) => r.read)),
+    finish: stats(runs.map((r) => r.finish)),
+  };
+}
+
 function nonTmpRepoBase() {
   const base = join(os.homedir(), ".cache");
   mkdirSync(base, { recursive: true });
   return mkdtempSync(join(base, "llmtop-bench-repos-"));
 }
 
-async function runCorpusBench(name, buildFn, rootDir) {
-  const times = { first: [], rebuild: [], repeat: [], append: [] };
+async function runCorpusBench(name, buildFn, rootDir, { includeLocalMeta = false } = {}) {
+  const runs = { first: [], rebuild: [], repeat: [], append: [], ...(includeLocalMeta ? { localMeta: [] } : {}) };
+  let localMetaUpserts = null;
   for (let rep = 0; rep < REPS; rep++) {
     const tmp = mkdtempSync(join(os.tmpdir(), `llmtop-b59-${name}-`));
     const repoBase = nonTmpRepoBase();
     try {
       const { transcripts, files } = buildFn(tmp, repoBase);
       const { cfgPath, data } = writeCfg(tmp, transcripts);
-      times.first.push(await timeScan(rootDir, cfgPath));
-      times.repeat.push(await timeScan(rootDir, cfgPath));
+      runs.first.push(await timeScan(rootDir, cfgPath));
+      runs.repeat.push(await timeScan(rootDir, cfgPath));
       rmSync(join(data, "usage.db"));
-      times.rebuild.push(await timeScan(rootDir, cfgPath));
+      runs.rebuild.push(await timeScan(rootDir, cfgPath));
       const f0 = files[0];
       appendFileSync(f0.path, JSON.stringify(assistant("2026-11-01T02:00:00Z", `m-app-${rep}`, { input_tokens: 50, output_tokens: 10 }, { rec: { cwd: f0.cwd } })) + "\n");
-      times.append.push(await timeScan(rootDir, cfgPath));
+      runs.append.push(await timeScan(rootDir, cfgPath));
+      if (includeLocalMeta) {
+        if (rep === 0) {
+          const db = new DatabaseSync(join(data, "usage.db"));
+          db.exec("CREATE TABLE up_log(n); CREATE TRIGGER tr_up AFTER UPDATE ON sessions BEGIN INSERT INTO up_log VALUES(1); END;");
+          db.close();
+        }
+        const sideIds = join(data, "archive", "claude", "project-ids.json");
+        const cur = JSON.parse(readFileSync(sideIds, "utf8"));
+        cur[f0.id] = "git:github.com/team/renamed-local";
+        writeFileSync(sideIds, JSON.stringify(cur));
+        runs.localMeta.push(await timeScan(rootDir, cfgPath));
+        if (rep === 0) {
+          const db = new DatabaseSync(join(data, "usage.db"));
+          localMetaUpserts = db.prepare("SELECT COUNT(*) n FROM up_log").get().n;
+          db.close();
+        }
+      }
     } finally {
       rmSync(tmp, { recursive: true, force: true });
       rmSync(repoBase, { recursive: true, force: true });
     }
   }
-  return Object.fromEntries(Object.entries(times).map(([k, v]) => [k, stats(v)]));
+  const out = Object.fromEntries(Object.entries(runs).map(([k, v]) => [k, summarizeRuns(v)]));
+  if (includeLocalMeta) out.localMetaUpserts = localMetaUpserts;
+  return out;
 }
 
-async function runMirrorBench(rootDir, isCandidate) {
-  const times = { metaUpdate: [], repeatMirror: [] };
-  let metaUpserts = 0;
+async function runMirrorBench(name, buildFn, rootDir, isCandidate) {
+  const runs = {
+    metaRenameProjects: [],
+    repeatMirror: [],
+    ...(isCandidate ? { metaUpdateIds: [] } : {}),
+  };
+  let renameUpserts = 0, idsUpserts = null;
   for (let rep = 0; rep < REPS; rep++) {
-    const remote = mkdtempSync(join(os.tmpdir(), "llmtop-b59-rem-"));
-    const client = mkdtempSync(join(os.tmpdir(), "llmtop-b59-cli-"));
+    const remote = mkdtempSync(join(os.tmpdir(), `llmtop-b59-rem-${name}-`));
+    const client = mkdtempSync(join(os.tmpdir(), `llmtop-b59-cli-${name}-`));
+    const repoBase = nonTmpRepoBase();
     try {
-      const transcripts = join(remote, "transcripts");
-      const r0 = makeRepo(join(remote, "repos", "r0"), "https://github.com/team/r0.git");
-      const ids = [];
-      for (let i = 0; i < 50; i++) {
-        const id = sid(3000 + i);
-        ids.push(id);
-        writeTranscript(transcripts, "r0", id, [
-          user("2026-11-01T01:00:00Z", `p-${i}`, { cwd: r0 }),
-          assistant("2026-11-01T01:01:00Z", `m-${i}`, { input_tokens: 100, output_tokens: 20 }, { rec: { cwd: r0 } }),
-        ]);
-      }
+      const { transcripts, files } = buildFn(remote, repoBase);
       const { cfgPath: rCfg, data: rData } = writeCfg(remote, transcripts);
       await timeScan(rootDir, rCfg);
       const { cfgPath: cCfg, data: cData } = writeCfg(client, join(client, "empty-tx"), { box: { host: "box.example" } });
@@ -163,26 +200,82 @@ async function runMirrorBench(rootDir, isCandidate) {
         db.exec("CREATE TABLE up_log(n); CREATE TRIGGER tr_up AFTER UPDATE ON sessions BEGIN INSERT INTO up_log VALUES(1); END; CREATE TRIGGER tr_ins AFTER INSERT ON sessions BEGIN INSERT INTO up_log VALUES(1); END;");
         db.close();
       }
-      const sidecar = join(cData, "remotes", "box", "archive", "claude", isCandidate ? "project-ids.json" : "projects.json");
-      const cur = JSON.parse(readFileSync(sidecar, "utf8"));
-      cur[ids[0]] = isCandidate ? "git:github.com/team/r0-renamed" : "r0-renamed";
-      writeFileSync(sidecar, JSON.stringify(cur));
-      times.metaUpdate.push(await timeScan(rootDir, cCfg));
+      const projPath = join(cData, "remotes", "box", "archive", "claude", "projects.json");
+      const curProj = JSON.parse(readFileSync(projPath, "utf8"));
+      curProj[files[0].id] = "renamed-mirror-proj";
+      writeFileSync(projPath, JSON.stringify(curProj));
+      runs.metaRenameProjects.push(await timeScan(rootDir, cCfg));
       if (rep === 0) {
         const db = new DatabaseSync(join(cData, "usage.db"));
-        metaUpserts = db.prepare("SELECT COUNT(*) n FROM up_log").get().n;
+        renameUpserts = db.prepare("SELECT COUNT(*) n FROM up_log").get().n;
+        db.exec("DELETE FROM up_log");
         db.close();
       }
-      times.repeatMirror.push(await timeScan(rootDir, cCfg));
+      runs.repeatMirror.push(await timeScan(rootDir, cCfg));
+      if (isCandidate) {
+        const idsPath = join(cData, "remotes", "box", "archive", "claude", "project-ids.json");
+        const curIds = JSON.parse(readFileSync(idsPath, "utf8"));
+        curIds[files[0].id] = "git:github.com/team/renamed-mirror";
+        writeFileSync(idsPath, JSON.stringify(curIds));
+        runs.metaUpdateIds.push(await timeScan(rootDir, cCfg));
+        if (rep === 0) {
+          const db = new DatabaseSync(join(cData, "usage.db"));
+          idsUpserts = db.prepare("SELECT COUNT(*) n FROM up_log").get().n;
+          db.close();
+        }
+      }
     } finally {
       rmSync(remote, { recursive: true, force: true });
       rmSync(client, { recursive: true, force: true });
+      rmSync(repoBase, { recursive: true, force: true });
     }
   }
-  return { metaUpdate: stats(times.metaUpdate), repeatMirror: stats(times.repeatMirror), metaUpserts };
+  return {
+    metaRenameProjects: summarizeRuns(runs.metaRenameProjects),
+    renameUpserts,
+    repeatMirror: summarizeRuns(runs.repeatMirror),
+    ...(isCandidate ? { metaUpdateIds: summarizeRuns(runs.metaUpdateIds), idsUpserts } : {}),
+  };
 }
 
-function measureCounters(name, buildFn) {
+function runRsyncBench(rootDir) {
+  const src = mkdtempSync(join(os.tmpdir(), "llmtop-b59-rsync-src-"));
+  const dst = mkdtempSync(join(os.tmpdir(), "llmtop-b59-rsync-dst-"));
+  const repoBase = nonTmpRepoBase();
+  try {
+    const { transcripts } = buildCorpusA(src, repoBase);
+    const { cfgPath, data } = writeCfg(src, transcripts);
+    spawnSync(process.execPath, [join(rootDir, "bin", "llmtop.mjs"), "scan"], {
+      env: { ...process.env, LLMTOP_CONFIG: cfgPath, LLMTOP_NO_SYNC: "1" },
+      encoding: "utf8",
+    });
+    const archiveDir = `${join(data, "archive")}/`;
+    const initial = [], incremental = [];
+    for (let rep = 0; rep < REPS; rep++) {
+      const stage = join(dst, `rep-${rep}`);
+      mkdirSync(stage, { recursive: true });
+      const t0 = performance.now();
+      const r1 = spawnSync("rsync", ["-rt", "--checksum", archiveDir, stage], { encoding: "utf8" });
+      if (r1.status !== 0) throw new Error(`rsync failed: ${r1.stderr}`);
+      initial.push(performance.now() - t0);
+      const t1 = performance.now();
+      const r2 = spawnSync("rsync", ["-rt", "--checksum", archiveDir, stage], { encoding: "utf8" });
+      if (r2.status !== 0) throw new Error(`rsync incremental failed: ${r2.stderr}`);
+      incremental.push(performance.now() - t1);
+    }
+    return {
+      note: "Local rsync -rt --checksum on Corpus A archive (200 sessions); excludes SSH handshake latency.",
+      initial: stats(initial),
+      unchangedChecksumCheck: stats(incremental),
+    };
+  } finally {
+    rmSync(src, { recursive: true, force: true });
+    rmSync(dst, { recursive: true, force: true });
+    rmSync(repoBase, { recursive: true, force: true });
+  }
+}
+
+function measureCounters(name, buildFn, rootDir) {
   const tmp = mkdtempSync(join(os.tmpdir(), `llmtop-b59-cnt-${name}-`));
   const repoBase = nonTmpRepoBase();
   try {
@@ -203,15 +296,21 @@ function measureCounters(name, buildFn) {
       if (r.status !== 0) throw new Error(r.stderr);
       return JSON.parse(r.stdout.trim()).gitConfigReads;
     };
-    const firstGitConfigReads = countOpens(`import { loadConfig } from "${REPO}/src/config.mjs"; import { scan } from "${REPO}/src/scan.mjs"; await scan(loadConfig("${cfgPath}"));`);
+    const firstGitConfigReads = countOpens(`import { loadConfig } from "${rootDir}/src/config.mjs"; import { scan } from "${rootDir}/src/scan.mjs"; await scan(loadConfig("${cfgPath}"));`);
     const sideIds = join(data, "archive", "claude", "project-ids.json");
     const sideNames = join(data, "archive", "claude", "projects.json");
-    const mtimeBefore = { ids: statSync(sideIds).mtimeMs, names: statSync(sideNames).mtimeMs };
-    const repeatGitConfigReads = countOpens(`import { loadConfig } from "${REPO}/src/config.mjs"; import { scan } from "${REPO}/src/scan.mjs"; await scan(loadConfig("${cfgPath}"));`);
-    const mtimeAfter = { ids: statSync(sideIds).mtimeMs, names: statSync(sideNames).mtimeMs };
+    const mtimeBefore = {
+      ids: existsSync(sideIds) ? statSync(sideIds).mtimeMs : null,
+      names: statSync(sideNames).mtimeMs,
+    };
+    const repeatGitConfigReads = countOpens(`import { loadConfig } from "${rootDir}/src/config.mjs"; import { scan } from "${rootDir}/src/scan.mjs"; await scan(loadConfig("${cfgPath}"));`);
+    const mtimeAfter = {
+      ids: existsSync(sideIds) ? statSync(sideIds).mtimeMs : null,
+      names: statSync(sideNames).mtimeMs,
+    };
     const f0 = files[0];
     appendFileSync(f0.path, JSON.stringify(assistant("2026-11-01T02:00:00Z", "m-cnt-app", { input_tokens: 50, output_tokens: 10 }, { rec: { cwd: f0.cwd } })) + "\n");
-    const appendGitConfigReads = countOpens(`import { loadConfig } from "${REPO}/src/config.mjs"; import { scan } from "${REPO}/src/scan.mjs"; await scan(loadConfig("${cfgPath}"));`);
+    const appendGitConfigReads = countOpens(`import { loadConfig } from "${rootDir}/src/config.mjs"; import { scan } from "${rootDir}/src/scan.mjs"; await scan(loadConfig("${cfgPath}"));`);
     return {
       firstGitConfigReads,
       repeatGitConfigReads,
@@ -242,18 +341,25 @@ try {
     },
     corpusA: {
       baseline: await runCorpusBench("a-base", buildCorpusA, baselineDir),
-      candidate: await runCorpusBench("a-cand", buildCorpusA, REPO),
-      counters: measureCounters("a", buildCorpusA),
+      candidate: await runCorpusBench("a-cand", buildCorpusA, REPO, { includeLocalMeta: true }),
+      baselineCounters: measureCounters("a-base", buildCorpusA, baselineDir),
+      candidateCounters: measureCounters("a-cand", buildCorpusA, REPO),
     },
     corpusB: {
       baseline: await runCorpusBench("b-base", buildCorpusB, baselineDir),
       candidate: await runCorpusBench("b-cand", buildCorpusB, REPO),
-      counters: measureCounters("b", buildCorpusB),
+      baselineCounters: measureCounters("b-base", buildCorpusB, baselineDir),
+      candidateCounters: measureCounters("b-cand", buildCorpusB, REPO),
     },
-    mirror: {
-      baseline: await runMirrorBench(baselineDir, false),
-      candidate: await runMirrorBench(REPO, true),
+    mirrorCorpusA: {
+      baseline: await runMirrorBench("a-base", buildCorpusA, baselineDir, false),
+      candidate: await runMirrorBench("a-cand", buildCorpusA, REPO, true),
     },
+    mirrorCorpusB: {
+      baseline: await runMirrorBench("b-base", buildCorpusB, baselineDir, false),
+      candidate: await runMirrorBench("b-cand", buildCorpusB, REPO, true),
+    },
+    remoteTransfer: runRsyncBench(REPO),
   };
   console.log(JSON.stringify(results, null, 2));
 } finally {
