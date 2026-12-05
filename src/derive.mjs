@@ -193,12 +193,42 @@ function missingSavedProjectEvidence(cwd, pathWeights, existingProject, gitCache
   return !dirs.some((dir) => gitRepoOf(dir, gitCache, existsCache)?.name === existingProject);
 }
 
+// The same ordered activity policy evaluates observed repositories and the
+// possible saved support. Unknown provenance never establishes a new identity.
+function selectActivity(repos, cwdRepo, incomplete) {
+  const totalW = repos.reduce((n, x) => n + x.w, 0);
+  const totalR = repos.reduce((n, x) => n + x.r, 0);
+  const totalScore = totalW + totalR;
+  const cwdEntry = cwdRepo ? repos.find((x) => x.name === cwdRepo.name) : null;
+  const cwdScore = (cwdEntry?.w ?? 0) + (cwdEntry?.r ?? 0);
+  const bestOther = repos.find((x) => (x.unresolved || !GENERIC_DIR_RE.test(x.name)) && (!cwdRepo || x.name !== cwdRepo.name)) ?? null;
+  // A real replacement needs a strict majority when saved evidence is missing.
+  const majority = (entry, value, total) => value >= 0.5 * total && (!incomplete || entry.unresolved || value > 0.5 * total);
+  if (cwdRepo && bestOther) {
+    const otherScore = bestOther.w + bestOther.r;
+    if (bestOther.w > 0 && bestOther.w > (cwdEntry?.w ?? 0) && majority(bestOther, bestOther.w, totalW)) return bestOther;
+    if (totalW === 0 && bestOther.r >= 3 && bestOther.r > (cwdEntry?.r ?? 0) && majority(bestOther, bestOther.r, totalR)) return bestOther;
+    if (bestOther.r >= 5 && otherScore >= 2 * cwdScore && majority(bestOther, otherScore, totalScore)) return bestOther;
+  }
+  if (!cwdRepo && bestOther && (bestOther.w > 0 || bestOther.r >= 2)
+    && (!incomplete || (bestOther.w > 0 ? majority(bestOther, bestOther.w, totalW) : totalW === 0 && majority(bestOther, bestOther.r, totalR)))) return bestOther;
+  if (incomplete && cwdEntry && ((cwdEntry.w > 0 && cwdEntry.w > 0.5 * totalW)
+    || (totalW === 0 && cwdEntry.r >= 3 && cwdEntry.r > 0.5 * totalR))) return cwdEntry;
+  return null;
+}
+
 function resolveSessionProject(cwd, repoUrl, pathWeights, existingProject, knownRepos, sortedKnown, gitCache, existsCache) {
-  const incomplete = missingSavedProjectEvidence(cwd, pathWeights, existingProject, gitCache, existsCache);
+  // A first scan needs the same possible historical support as a later scan.
+  // This reference is only a fallback name, never proof of repository identity.
+  const launch = projectOf(cwd, gitCache, existsCache);
+  const urlRepo = repoFromUrl(repoUrl);
+  const missingName = launch && !launch.onDisk
+    ? matchSeg(basename(cwd), new Set(), knownRepos, sortedKnown) ?? launch.name : null;
+  const reference = existingProject ?? (launch?.onDisk ? launch.name : null) ?? urlRepo ?? missingName;
+  const incomplete = missingSavedProjectEvidence(cwd, pathWeights, reference, gitCache, existsCache);
   // Keep cumulative history in the denominator even when its directories cannot
   // nominate a replacement. Deletion must not amplify surviving activity.
   const cwdRepo = cwd ? gitRepoOf(cwd, gitCache, existsCache) : null;
-  const urlRepo = repoFromUrl(repoUrl);
   const byRepo = new Map();
   let unknownW = 0, unknownR = 0;
   for (const [dir, [w, r]] of Object.entries(pathWeights ?? {})) {
@@ -213,28 +243,23 @@ function resolveSessionProject(cwd, repoUrl, pathWeights, existingProject, known
     cur.r += r;
     byRepo.set(name, cur);
   }
-  const repos = [...byRepo.values()].sort((a, b) => (b.w - a.w) || ((b.w + b.r) - (a.w + a.r)));
-  const totalW = repos.reduce((n, x) => n + x.w, unknownW);
-  const totalR = repos.reduce((n, x) => n + x.r, unknownR);
-  const totalScore = totalW + totalR;
-  const cwdEntry = cwdRepo ? byRepo.get(cwdRepo.name) : null;
-  const cwdScore = (cwdEntry?.w ?? 0) + (cwdEntry?.r ?? 0);
-  const bestOther = repos.find((x) => !GENERIC_DIR_RE.test(x.name) && (!cwdRepo || x.name !== cwdRepo.name)) ?? null;
-
-  if (cwdRepo && bestOther) {
-    const otherScore = bestOther.w + bestOther.r;
-    if (bestOther.w > 0 && bestOther.w > (cwdEntry?.w ?? 0) && bestOther.w >= 0.5 * totalW && (!incomplete || bestOther.w > 0.5 * totalW)) return bestOther.name;
-    if (totalW === 0 && bestOther.r >= 3 && bestOther.r > (cwdEntry?.r ?? 0) && bestOther.r >= 0.5 * totalR && (!incomplete || bestOther.r > 0.5 * totalR)) return bestOther.name;
-    if (bestOther.r >= 5 && otherScore >= 2 * cwdScore && otherScore >= 0.5 * totalScore && (!incomplete || otherScore > 0.5 * totalScore)) return bestOther.name;
-  }
-  if (!cwdRepo && !incomplete && urlRepo) return urlRepo;
-  if (!cwdRepo && bestOther && (bestOther.w > 0 || bestOther.r >= 2)
-    && (!incomplete || (bestOther.w > 0 ? bestOther.w > 0.5 * totalW : totalW === 0 && bestOther.r > 0.5 * totalR))) return bestOther.name;
-  if (incomplete && cwdEntry && ((cwdEntry.w > 0 && cwdEntry.w > 0.5 * totalW)
-    || (totalW === 0 && cwdEntry.r >= 3 && cwdEntry.r > 0.5 * totalR))) return cwdRepo.name;
+  // All unresolved weights may belong to the saved project. Count them once,
+  // as a counterfactual candidate, rather than only weakening denominators.
+  const repos = [...byRepo.values()];
+  if (incomplete) repos.push({ name: reference, w: unknownW, r: unknownR, unresolved: true });
+  repos.sort((a, b) => (b.w - a.w) || ((b.w + b.r) - (a.w + a.r))
+    || (Number(Boolean(b.unresolved)) - Number(Boolean(a.unresolved))));
+  // A supplied but missing launch path keeps the conservative launch thresholds
+  // on the first scan too. Its basename/saved name cannot prove repo identity.
+  const missingLaunch = Boolean(cwd && !checkExists(cwd, existsCache));
+  const activityCwd = cwdRepo ?? (missingLaunch ? { name: null } : null);
+  const selected = selectActivity(repos, activityCwd, incomplete);
+  // For every unavailable launch context, qualifying actual activity precedes URL.
+  if (selected) return selected.unresolved ? reference : selected.name;
+  const bestOther = repos.find((x) => !x.unresolved && !GENERIC_DIR_RE.test(x.name) && (!cwdRepo || x.name !== cwdRepo.name)) ?? null;
   // Preserve saved attribution only when evidence is incomplete. Complete
   // evidence uses the same resolution order regardless of earlier scans.
-  if (incomplete) return existingProject;
+  if (incomplete) return reference;
   if (cwdRepo) {
     if (GENERIC_DIR_RE.test(cwdRepo.name)) {
       if (urlRepo && !GENERIC_DIR_RE.test(urlRepo)) return urlRepo;

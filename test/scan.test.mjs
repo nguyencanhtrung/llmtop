@@ -350,6 +350,76 @@ for (const removeHub of [false, true]) test(`saved hub target survives deletion 
   assert.deepEqual(counts(home), totals);
 });
 
+test("deleting launch checkout cannot promote two pre-existing sibling reads", () => {
+  const home = makeHome();
+  const hub = join(home.dir, "hubapp"), other = join(home.dir, "otherapp"), discovered = join(home.dir, "discoveredapp");
+  for (const dir of [hub, other, discovered]) mkdirSync(join(dir, ".git"), { recursive: true });
+  const session = sid(122);
+  const read = (id) => assistant("2026-11-01T01:00:05Z", id, {}, {
+    rec: { cwd: hub }, content: [{ type: "tool_use", id: `tu-${id}`, name: "Read", input: { file_path: join(other, "main.ts") } }],
+  });
+  writeTranscript(home.transcripts, "slug", session, [user("2026-11-01T01:00:00Z", "work", { cwd: hub }), read("first"), read("second")]);
+  assert.equal(home.run("scan").code, 0);
+  assert.equal(projectsOf(home)[session], "hubapp");
+  rmSync(hub, { recursive: true });
+  writeTranscript(home.transcripts, "slug", sid(123), [user("2026-11-01T02:00:00Z", "discover", { cwd: discovered })]);
+  assert.equal(home.run("scan").code, 0);
+  assert.equal(projectsOf(home)[session], "hubapp");
+  const before = counts(home);
+  rmSync(join(home.data, "usage.db"));
+  assert.equal(home.run("scan").code, 0);
+  assert.equal(projectsOf(home)[session], "hubapp");
+  assert.deepEqual(counts(home), before);
+  writeTranscript(home.transcripts, "slug", session, [read("third")], { append: true });
+  assert.equal(home.run("scan").code, 0);
+  assert.equal(projectsOf(home)[session], "otherapp", "fresh activity reaches the original three-read threshold");
+  rmSync(join(home.data, "usage.db"));
+  assert.equal(home.run("scan").code, 0);
+  assert.equal(projectsOf(home)[session], "otherapp");
+});
+
+// Deleting evidence alone must not turn a selected target into surviving activity.
+for (const [targetEdits, targetReads, hubEdits, hubReads, otherReads] of [
+  [0, 20, 1, 0, 0], [3, 20, 4, 0, 0], [1, 0, 0, 0, 100],
+  [2, 8, 1, 3, 0], [0, 8, 0, 3, 0], [4, 2, 2, 5, 7],
+]) test(`deletion preserves mixed activity target (${[targetEdits, targetReads, hubEdits, hubReads, otherReads]})`, () => {
+  const home = makeHome();
+  const hub = join(home.dir, "hubapp"), target = join(home.dir, "targetapp");
+  const other = join(home.dir, "otherapp"), discovered = join(home.dir, "discoveredapp");
+  for (const dir of [hub, target, other, discovered]) mkdirSync(join(dir, ".git"), { recursive: true });
+  const session = sid(120);
+  let serial = 0;
+  const activity = (dir, edits, reads) => Array.from({ length: edits + reads }, (_, i) => {
+    const id = `mixed-${serial++}`;
+    return assistant("2026-11-01T01:00:05Z", id, { input_tokens: 10, output_tokens: 5 }, {
+      rec: { cwd: hub }, content: [{ type: "tool_use", id: `tu-${id}`, name: i < edits ? "Edit" : "Read", input: { file_path: join(dir, "main.ts") } }],
+    });
+  });
+  writeTranscript(home.transcripts, "slug", session, [user("2026-11-01T01:00:00Z", "work", { cwd: hub }),
+    ...activity(target, targetEdits, targetReads), ...activity(hub, hubEdits, hubReads), ...activity(other, 0, otherReads)]);
+  assert.equal(home.run("scan").code, 0);
+  assert.equal(projectsOf(home)[session], "targetapp", "complete evidence selects the target first");
+  rmSync(target, { recursive: true });
+  assert.equal(home.run("scan").code, 0);
+  assert.equal(projectsOf(home)[session], "targetapp");
+  writeTranscript(home.transcripts, "slug", sid(121), [user("2026-11-01T02:00:00Z", "discover", { cwd: discovered })]);
+  assert.equal(home.run("scan").code, 0);
+  assert.equal(projectsOf(home)[session], "targetapp", "another session forces full derive without new target-session work");
+  const before = counts(home);
+  rmSync(join(home.data, "usage.db"));
+  assert.equal(home.run("scan").code, 0);
+  assert.equal(projectsOf(home)[session], "targetapp");
+  assert.deepEqual(counts(home), before);
+  writeTranscript(home.transcripts, "slug", session, activity(hub, 40, 0), { append: true });
+  assert.equal(home.run("scan").code, 0);
+  assert.equal(projectsOf(home)[session], "hubapp", "sufficient real new work can still replace the saved target");
+  const continued = counts(home);
+  rmSync(join(home.data, "usage.db"));
+  assert.equal(home.run("scan").code, 0);
+  assert.equal(projectsOf(home)[session], "hubapp");
+  assert.deepEqual(counts(home), continued);
+});
+
 for (const historical of ["none", "hub writes", "hub reads", "other writes", "continued reads"]) test(`saved target requires sufficient cumulative activity after deletion (${historical})`, () => {
   const home = makeHome();
   const hub = join(home.dir, "hubapp"), target = join(hub, "targetapp"), other = join(home.dir, "otherapp");
@@ -428,6 +498,113 @@ for (const scenario of ["generic cwd", "temp known-name", "weighted tie"]) test(
   assert.equal(run(true), run(false));
 });
 
+// Missing launch metadata cannot outrank completed work in an observable repository.
+for (const withUrl of [true, false]) for (const activity of ["FileChange", "Read-1", "Read-2", "Read-3", "none"]) test(`missing launch URL uses the same activity policy across scan schedules (${activity}, URL: ${withUrl})`, () => {
+  for (const schedule of ["one-shot", "before activity", "each item"]) {
+    const home = makeHome();
+    const transcripts = join(home.dir, "codex"), target = join(home.dir, "activityapp");
+    const cwd = join(home.dir, "missing-launch", "repo");
+    mkdirSync(transcripts);
+    mkdirSync(join(target, ".git"), { recursive: true });
+    writeFileSync(home.config, JSON.stringify({ providers: { codex: { transcripts } }, data: "data", prices: "prices.md" }));
+    const session = sid(130), file = join(transcripts, `rollout-${session}.jsonl`);
+    const row = (type, payload) => ({ timestamp: "2026-11-10T01:10:00Z", type, payload });
+    const rows = [row("session_meta", { id: session, cwd, git: withUrl ? { repository_url: "git@github.com:synthetic/urltarget.git" } : {} }),
+      row("turn_context", { model: "gpt-6.2-sol", cwd }),
+      row("token_usage_record", { response_id: "r1", usage: { input_tokens: 100, output_tokens: 10 } })];
+    const save = () => writeFileSync(file, rows.map((r) => JSON.stringify(r)).join("\n") + "\n");
+    save();
+    if (schedule !== "one-shot") {
+      assert.equal(home.run("scan").code, 0);
+      assert.equal(projectsOf(home)[session], withUrl ? "urltarget" : "repo");
+    }
+    const n = activity === "FileChange" ? 1 : Number(activity.split("-")[1] ?? 0);
+    for (let i = 0; i < n; i++) {
+      if (activity === "FileChange") rows.push(row("event_msg", { type: "item_completed", item: {
+        type: "FileChange", status: "completed", changes: { [join(target, "main.js")]: { type: "add", content: "x\n" } },
+      } }));
+      else rows.push(row("response_item", { type: "function_call", call_id: `read-${i}`, name: "exec_command",
+        arguments: { cmd: `git -C ${target} status --short` },
+      }));
+      save();
+      if (schedule === "each item") assert.equal(home.run("scan").code, 0);
+    }
+    assert.equal(home.run("scan").code, 0);
+    const expected = activity === "FileChange" || activity === "Read-3" ? "activityapp" : withUrl ? "urltarget" : "repo";
+    assert.equal(projectsOf(home)[session], expected, `${schedule} ${home.dir}`);
+    const totals = counts(home);
+    rmSync(join(home.data, "usage.db"));
+    assert.equal(home.run("scan").code, 0);
+    assert.equal(projectsOf(home)[session], expected, `${schedule} rebuild`);
+    assert.deepEqual(counts(home), totals);
+  }
+});
+
+// URL fallback and unresolved history must have the same weight before any saved scan.
+for (const context of ["null", "omitted"]) for (const unknownReads of [1, 3])
+for (const activity of ["FileChange", "Read-1", "Read-2", "Read-3"]) test(`unavailable launch URL cadence (${context}, unknown reads: ${unknownReads}, ${activity})`, () => {
+  for (const schedule of ["one-shot", "before activity", "each item"]) {
+    const home = makeHome();
+    const transcripts = join(home.dir, "codex"), target = join(home.dir, "activityapp");
+    mkdirSync(transcripts);
+    mkdirSync(join(target, ".git"), { recursive: true });
+    writeFileSync(home.config, JSON.stringify({ providers: { codex: { transcripts } }, data: "data", prices: "prices.md" }));
+    const session = sid(132), file = join(transcripts, `rollout-${session}.jsonl`);
+    const row = (type, payload) => ({ timestamp: "2026-11-10T01:10:00Z", type, payload });
+    const launch = context === "null" ? { cwd: null } : {};
+    const rows = [row("session_meta", { id: session, ...launch, git: { repository_url: "git@github.com:synthetic/urltarget.git" } }),
+      row("turn_context", { model: "gpt-6.2-sol", ...launch }),
+      row("token_usage_record", { response_id: "r1", usage: { input_tokens: 100, output_tokens: 10 } })];
+    for (let i = 0; i < unknownReads; i++) rows.push(row("response_item", { type: "function_call", name: "exec_command",
+      arguments: { cmd: `git -C ${join(home.dir, "missingother")} status --short` } }));
+    const scan = () => {
+      writeFileSync(file, rows.map((r) => JSON.stringify(r)).join("\n") + "\n");
+      const result = home.run("scan");
+      assert.equal(result.code, 0, result.stderr);
+    };
+    if (schedule !== "one-shot") { scan(); assert.equal(projectsOf(home)[session], "urltarget"); }
+    const n = activity === "FileChange" ? 1 : Number(activity.split("-")[1]);
+    for (let i = 0; i < n; i++) {
+      rows.push(activity === "FileChange" ? row("event_msg", { type: "item_completed", item: {
+        type: "FileChange", status: "completed", changes: { [join(target, "main.js")]: { type: "add", content: "x\n" } },
+      } }) : row("response_item", { type: "function_call", name: "exec_command",
+        arguments: { cmd: `git -C ${target} status --short` } }));
+      if (schedule === "each item") scan();
+    }
+    scan();
+    const expected = activity === "FileChange" || (unknownReads === 1 && n >= 2) ? "activityapp" : "urltarget";
+    assert.equal(projectsOf(home)[session], expected, schedule);
+    const totals = counts(home);
+    assert.equal(totals.requests, 1);
+    rmSync(join(home.data, "usage.db"));
+    scan();
+    assert.equal(projectsOf(home)[session], expected, `${schedule} rebuild`);
+    assert.deepEqual(counts(home), totals);
+  }
+});
+
+test("saved weighted target outranks a different launch URL after cwd deletion", () => {
+  const home = makeHome();
+  const transcripts = join(home.dir, "codex"), cwd = join(home.dir, "hubapp"), target = join(home.dir, "activityapp");
+  for (const dir of [transcripts, join(cwd, ".git"), join(target, ".git")]) mkdirSync(dir, { recursive: true });
+  writeFileSync(home.config, JSON.stringify({ providers: { codex: { transcripts } }, data: "data", prices: "prices.md" }));
+  const session = sid(131);
+  const rows = [{ type: "session_meta", payload: { id: session, cwd, git: { repository_url: "git@github.com:synthetic/urltarget.git" } } },
+    { type: "turn_context", payload: { model: "gpt-6.2-sol", cwd } },
+    { type: "event_msg", payload: { type: "item_completed", item: { type: "FileChange", status: "completed",
+      changes: { [join(target, "main.js")]: { type: "add", content: "x\n" } } } } }];
+  writeFileSync(join(transcripts, `rollout-${session}.jsonl`), rows.map((r) => JSON.stringify({ timestamp: "2026-11-10T01:10:00Z", ...r })).join("\n") + "\n");
+  assert.equal(home.run("scan").code, 0);
+  assert.equal(projectsOf(home)[session], "activityapp");
+  rmSync(cwd, { recursive: true });
+  // Rebuild forces selection from the same archived records and saved name.
+  const totals = counts(home);
+  rmSync(join(home.data, "usage.db"));
+  assert.equal(home.run("scan").code, 0);
+  assert.equal(projectsOf(home)[session], "activityapp");
+  assert.deepEqual(counts(home), totals);
+});
+
 test("missing launch directory allows cumulative reads to reach the read threshold", () => {
   const home = makeHome();
   const cwd = join(home.dir, "hubapp"), target = join(home.dir, "realapp");
@@ -437,12 +614,12 @@ test("missing launch directory allows cumulative reads to reach the read thresho
   assert.equal(home.run("scan").code, 0);
   assert.equal(projectsOf(home)[session], "hubapp");
   rmSync(cwd, { recursive: true });
-  for (let i = 0; i < 2; i++) {
+  for (let i = 0; i < 3; i++) {
     writeTranscript(home.transcripts, "slug", session, [assistant("2026-11-01T01:00:05Z", `read-${i}`, {}, {
       rec: { cwd }, content: [{ type: "tool_use", id: `tu-${i}`, name: "Read", input: { file_path: join(target, "main.ts") } }],
     })], { append: true });
     assert.equal(home.run("scan").code, 0);
-    assert.equal(projectsOf(home)[session], i === 0 ? "hubapp" : "realapp");
+    assert.equal(projectsOf(home)[session], i < 2 ? "hubapp" : "realapp");
   }
 });
 
