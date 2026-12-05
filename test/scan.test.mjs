@@ -380,3 +380,62 @@ for (const historical of ["none", "hub writes", "hub reads", "other writes", "co
   assert.equal(projectsOf(home)[s], "hubapp");
   assert.deepEqual(counts(home), totals);
 });
+
+
+for (const scenario of ["generic cwd", "temp known-name", "weighted tie"]) test(`complete evidence is independent of mid-session scans (${scenario})`, () => {
+  const run = (midSession) => {
+    const home = makeHome();
+    const cwd = join(home.dir, scenario === "weighted tie" ? "hubapp" : "repo");
+    const real = join(home.dir, "realapp"), other = join(home.dir, "otherapp");
+    for (const dir of [cwd, real, other]) mkdirSync(join(dir, ".git"), { recursive: true });
+    const clone = join(home.dir, "temp", "realapp-review");
+    mkdirSync(clone, { recursive: true });
+    const tool = (id, dir, name = "Edit") => assistant("2026-11-01T01:00:05Z", id, { input_tokens: 10, output_tokens: 5 }, {
+      rec: { cwd },
+      content: [{ type: "tool_use", id: `tu-${id}`, name, input: { file_path: join(dir, "main.ts") } }],
+    });
+    // Both schedules use equivalent synthetic evidence and independently expected names.
+    const first = [user("2026-11-01T01:00:00Z", "work", { cwd }),
+      ...(scenario === "weighted tie" ? Array.from({ length: 3 }, (_, i) => tool(`target-${i}`, real)) : [])];
+    const later = scenario === "weighted tie"
+      ? [...Array.from({ length: 3 }, (_, i) => tool(`hub-${i}`, cwd)), ...Array.from({ length: 2 }, (_, i) => tool(`other-${i}`, other))]
+      : [tool("read", scenario === "temp known-name" ? clone : real, "Read")];
+    const expected = scenario === "weighted tie" ? "hubapp" : "realapp";
+    const session = sid(110);
+    writeTranscript(home.transcripts, "slug", sid(112), [user("2026-11-01T00:00:00Z", "seed", { cwd: real })]);
+    writeTranscript(home.transcripts, "slug", session, midSession ? first : [...first, ...later]);
+    assert.equal(home.run("scan").code, 0);
+    assert.equal(projectsOf(home)[session], midSession ? (scenario === "weighted tie" ? "realapp" : "repo") : expected);
+    if (midSession) {
+      writeTranscript(home.transcripts, "slug", session, later, { append: true });
+      assert.equal(home.run("scan").code, 0);
+    }
+    const project = projectsOf(home)[session];
+    assert.equal(project, expected);
+    const totals = counts(home);
+    rmSync(join(home.data, "usage.db"));
+    assert.equal(home.run("scan").code, 0);
+    assert.equal(projectsOf(home)[session], expected);
+    assert.deepEqual(counts(home), totals);
+    return project;
+  };
+  assert.equal(run(true), run(false));
+});
+
+test("missing launch directory retains the checkpoint while continued reads accumulate", () => {
+  const home = makeHome();
+  const cwd = join(home.dir, "hubapp"), target = join(home.dir, "realapp");
+  for (const dir of [cwd, target]) mkdirSync(join(dir, ".git"), { recursive: true });
+  const session = sid(113);
+  writeTranscript(home.transcripts, "slug", session, [user("2026-11-01T01:00:00Z", "work", { cwd })]);
+  assert.equal(home.run("scan").code, 0);
+  assert.equal(projectsOf(home)[session], "hubapp");
+  rmSync(cwd, { recursive: true });
+  for (let i = 0; i < 2; i++) {
+    writeTranscript(home.transcripts, "slug", session, [assistant("2026-11-01T01:00:05Z", `read-${i}`, {}, {
+      rec: { cwd }, content: [{ type: "tool_use", id: `tu-${i}`, name: "Read", input: { file_path: join(target, "main.ts") } }],
+    })], { append: true });
+    assert.equal(home.run("scan").code, 0);
+    assert.equal(projectsOf(home)[session], i === 0 ? "hubapp" : "realapp");
+  }
+});

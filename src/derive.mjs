@@ -182,9 +182,11 @@ function matchFallbackPath(dir, cwdRepo, knownRepos, sortedKnown) {
 }
 
 function resolveSessionProject(cwd, repoUrl, pathWeights, existingProject, knownRepos, sortedKnown, gitCache, existsCache, previousWeights) {
+  const incomplete = existingProject && ((cwd && !checkExists(cwd, existsCache))
+    || Object.keys(pathWeights ?? {}).some((dir) => !checkExists(dir, existsCache)));
   // Missing paths remove historical votes. Compare only newly observed activity in
   // that case; a missing checkpoint (upgrade/rebuild) establishes a baseline.
-  if (existingProject && Object.keys(pathWeights ?? {}).some((dir) => !checkExists(dir, existsCache))) {
+  if (incomplete) {
     pathWeights = Object.fromEntries(Object.entries(pathWeights ?? {}).map(([dir, pair]) => [dir,
       pair.map((n, i) => previousWeights ? Math.max(0, n - (previousWeights[dir]?.[i] ?? 0)) : 0)]));
   }
@@ -193,7 +195,7 @@ function resolveSessionProject(cwd, repoUrl, pathWeights, existingProject, known
   const byRepo = new Map();
   for (const [dir, [w, r]] of Object.entries(pathWeights ?? {})) {
     let name = gitRepoOf(dir, gitCache, existsCache)?.name ?? null;
-    if (!name && !existingProject && (!checkExists(dir, existsCache) || inTmpDir(dir))) name = matchFallbackPath(dir, cwdRepo, knownRepos, sortedKnown);
+    if (!name && !incomplete && (!checkExists(dir, existsCache) || inTmpDir(dir))) name = matchFallbackPath(dir, cwdRepo, knownRepos, sortedKnown);
     if (!name) continue;
     const cur = byRepo.get(name) ?? { name, w: 0, r: 0 };
     cur.w += w;
@@ -214,13 +216,13 @@ function resolveSessionProject(cwd, repoUrl, pathWeights, existingProject, known
     if (totalW === 0 && bestOther.r >= 3 && bestOther.r > (cwdEntry?.r ?? 0) && bestOther.r >= 0.5 * totalR) return bestOther.name;
     if (bestOther.r >= 5 && otherScore >= 2 * cwdScore && otherScore >= 0.5 * totalScore) return bestOther.name;
   }
-  if (!cwdRepo && !existingProject && urlRepo) return urlRepo;
+  if (!cwdRepo && !incomplete && urlRepo) return urlRepo;
   if (!cwdRepo && bestOther && (bestOther.w > 0 || bestOther.r >= 2)) return bestOther.name;
-  if (existingProject && cwdEntry && ((cwdEntry.w > 0 && cwdEntry.w >= 0.5 * totalW)
+  if (incomplete && cwdEntry && ((cwdEntry.w > 0 && cwdEntry.w >= 0.5 * totalW)
     || (totalW === 0 && cwdEntry.r >= 3 && cwdEntry.r >= 0.5 * totalR))) return cwdRepo.name;
-  // Saved attribution outranks incomplete evidence and the launch repository alone.
-  // Only resolved target activity above can replace a saved hub-to-target attribution.
-  if (existingProject) return existingProject;
+  // Preserve saved attribution only when evidence is incomplete. Complete
+  // evidence uses the same resolution order regardless of earlier scans.
+  if (incomplete) return existingProject;
   if (cwdRepo) {
     if (GENERIC_DIR_RE.test(cwdRepo.name)) {
       if (urlRepo && !GENERIC_DIR_RE.test(urlRepo)) return urlRepo;
@@ -421,7 +423,8 @@ export function derive(db, config, { dirtySessions = null, full = false } = {}) 
       // Retain the baseline while evidence is incomplete, so subthreshold work
       // accumulates across scans instead of being forgotten at each refresh.
       if (f.source === "local" && (!previousWeights || project !== existing.get(f.session_id)
-        || !Object.keys(ms?.pathWeights ?? {}).some((dir) => !checkExists(dir, existsCache)))) {
+        || (!(f.cwd && !checkExists(f.cwd, existsCache))
+          && !Object.keys(ms?.pathWeights ?? {}).some((dir) => !checkExists(dir, existsCache))))) {
         putMeta.run(weightsKey, JSON.stringify(ms?.pathWeights ?? {}));
       }
       const t = titles.all(f.id);
