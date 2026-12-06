@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -114,6 +114,46 @@ export function reloadProjectAliases(config) {
   return normalizeProjectAliases(config?.projectAliases, "config");
 }
 
+export const DEFAULT_AUTO_SCAN = Object.freeze({ enabled: false, intervalSec: 60 });
+export const MIN_AUTO_SCAN_SEC = 15;
+export const MAX_AUTO_SCAN_SEC = 86400;
+
+export function normalizeAutoScan(raw, where = "config") {
+  if (raw === undefined) return { ...DEFAULT_AUTO_SCAN };
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    throw new Error(`autoScan in ${where} must be an object { enabled, intervalSec }`);
+  }
+  const enabled = raw.enabled === undefined ? DEFAULT_AUTO_SCAN.enabled : raw.enabled;
+  if (typeof enabled !== "boolean") {
+    throw new Error(`autoScan.enabled in ${where} must be a boolean`);
+  }
+  const intervalSec = raw.intervalSec === undefined ? DEFAULT_AUTO_SCAN.intervalSec : raw.intervalSec;
+  if (!Number.isInteger(intervalSec) || intervalSec < MIN_AUTO_SCAN_SEC || intervalSec > MAX_AUTO_SCAN_SEC) {
+    throw new Error(`autoScan.intervalSec in ${where} must be an integer between ${MIN_AUTO_SCAN_SEC} and ${MAX_AUTO_SCAN_SEC}`);
+  }
+  return { enabled, intervalSec };
+}
+
+export function saveAutoScan(config, next) {
+  const normalized = normalizeAutoScan(next, "autoScan");
+  const file = config?.configPath;
+  if (!file) return normalized;
+  let raw = {};
+  try {
+    raw = JSON.parse(readFileSync(file, "utf8"));
+  } catch (err) {
+    if (err.code !== "ENOENT") throw new Error(`cannot read config ${file}: ${err.message}`);
+  }
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    throw new Error(`cannot update ${file}: root must be a JSON object`);
+  }
+  raw.autoScan = normalized;
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(`${file}.tmp`, `${JSON.stringify(raw, null, 2)}\n`);
+  renameSync(`${file}.tmp`, file);
+  return normalized;
+}
+
 // Reads the optional config file (~/.config/llmtop/config.json by default; LLMTOP_CONFIG points elsewhere).
 // A missing file means all defaults; relative paths resolve against the config's folder. An unknown
 // provider name is an error. Keys this module does not know are returned untouched. tolerantMachines keeps invalid
@@ -137,6 +177,8 @@ export function loadConfig(path, env = process.env, { tolerantMachines = false }
     ...raw,
     allowedHosts: normalizeAllowedHosts(raw.allowedHosts, file),
     projectAliases: normalizeProjectAliases(raw.projectAliases, file),
+    autoScan: normalizeAutoScan(raw.autoScan, file),
+    autoScanConfigured: raw.autoScan !== undefined,
     machines: normalizeMachines(raw.machines, file, { tolerant: tolerantMachines }),
     remotes: join(data, "remotes"),
     configPath: file,

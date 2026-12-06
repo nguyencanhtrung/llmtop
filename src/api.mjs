@@ -9,7 +9,7 @@
 // A POST is answered only to the page itself (see foreign). Every answer carries x-llmtop-version, so a page left open
 // across an upgrade can tell. Hosts other than localhost are answered only when the config's allowedHosts lists them.
 import { buildUsageRows } from "./dashboard.mjs";
-import { reloadProjectAliases } from "./config.mjs";
+import { normalizeAutoScan, reloadProjectAliases, saveAutoScan } from "./config.mjs";
 import { machineStatus, syncMachines, VERSION, withScanErrors } from "./machines.mjs";
 import { scan } from "./scan.mjs";
 
@@ -43,11 +43,47 @@ function rebound(req, allowed) {
   }
 }
 
+function readJsonBody(req, maxBytes = 8192) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    let settled = false;
+    req.on("data", (chunk) => {
+      if (settled) return;
+      size += chunk.length;
+      if (size > maxBytes) {
+        settled = true;
+        req.resume();
+        reject(Object.assign(new Error("request body too large"), { status: 413 }));
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => {
+      if (settled) return;
+      settled = true;
+      try {
+        resolve(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+      } catch {
+        reject(Object.assign(new Error("invalid JSON body"), { status: 400 }));
+      }
+    });
+    req.on("error", (err) => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    });
+  });
+}
+
 // Returns a handler that answers /api/* and resolves true, or resolves false for any other path.
 // onScan receives each scan's totals and the machines it synced. `extra` adds handlers, "METHOD /api/path": () => value, that run in the
 // same queue; a built-in route wins over an extra one of the same name.
 export function createApi(config, { onScan = () => {}, routes: extra = {} } = {}) {
   const allowed = config.allowedHosts ?? [];
+  let autoScan = normalizeAutoScan(config.autoScan);
+  let timer = null;
+  let scanPending = false;
   let queue = Promise.resolve();
   let progress = null;
   let syncProgress = null;
@@ -59,9 +95,55 @@ export function createApi(config, { onScan = () => {}, routes: extra = {} } = {}
       .finally(() => { syncing = null; syncProgress = null; });
     return syncing;
   };
+  const runLocalAutoScan = () => {
+    if (scanPending || progress !== null) return;
+    scanPending = true;
+    const done = queue.then(async () => {
+      try {
+        const t = await scan(config, { onProgress: (p) => { progress = p; } });
+        machineErrors = t.machineErrors;
+        onScan(t, []);
+      } catch {
+        // Keep background timer alive on transient scan errors.
+      } finally {
+        progress = null;
+        scanPending = false;
+      }
+    });
+    queue = done;
+  };
+  const reschedule = () => {
+    if (timer) {
+      clearInterval(timer);
+      timer = null;
+    }
+    if (autoScan.enabled) {
+      timer = setInterval(runLocalAutoScan, autoScan.intervalSec * 1000);
+      timer.unref?.();
+    }
+  };
+  reschedule();
   const routes = {
     ...extra,
-    "GET /api/data": () => ({ ...buildUsageRows({ ...config, projectAliases: reloadProjectAliases(config) }), machines: withScanErrors(machineStatus(config), machineErrors) }),
+    "GET /api/data": () => ({ ...buildUsageRows({ ...config, projectAliases: reloadProjectAliases(config) }), machines: withScanErrors(machineStatus(config), machineErrors), autoScan }),
+    "GET /api/settings": () => ({ autoScan }),
+    "POST /api/settings": async (_url, _machines, req) => {
+      const body = await readJsonBody(req);
+      if (!body || typeof body !== "object" || Array.isArray(body) || !Object.hasOwn(body, "autoScan")) {
+        throw Object.assign(new Error("expected { autoScan }"), { status: 400 });
+      }
+      let next;
+      try {
+        next = normalizeAutoScan(body.autoScan, "request");
+      } catch (err) {
+        throw Object.assign(new Error(err.message), { status: 400 });
+      }
+      saveAutoScan(config, next);
+      autoScan = next;
+      config.autoScan = next;
+      reschedule();
+      return { autoScan };
+    },
     "POST /api/scan": async (url, machines) => {
       try {
         const t = await scan(config, { onProgress: (p) => { progress = p; } });
@@ -73,7 +155,7 @@ export function createApi(config, { onScan = () => {}, routes: extra = {} } = {}
       }
     },
   };
-  return (req, res) => {
+  const handler = (req, res) => {
     let url;
     try {
       url = new URL(req.url, "http://localhost");
@@ -102,10 +184,10 @@ export function createApi(config, { onScan = () => {}, routes: extra = {} } = {}
     const enqueue = (machines) => {
       const done = queue.then(async () => {
         try {
-          const body = JSON.stringify(await route(url, machines));
+          const body = JSON.stringify(await route(url, machines, req));
           res.writeHead(200, JSON_TYPE).end(body);
         } catch (err) {
-          res.writeHead(500, JSON_TYPE).end(JSON.stringify({ error: err.message }));
+          res.writeHead(err?.status ?? 500, JSON_TYPE).end(JSON.stringify({ error: err.message }));
         }
       });
       queue = done;
@@ -114,4 +196,11 @@ export function createApi(config, { onScan = () => {}, routes: extra = {} } = {}
     const synced = req.method === "POST" && path === "/api/scan" && url.searchParams.get("machines") === "1";
     return (synced ? sync().then(enqueue) : enqueue([])).then(() => true);
   };
+  handler.stop = () => {
+    if (timer) {
+      clearInterval(timer);
+      timer = null;
+    }
+  };
+  return handler;
 }

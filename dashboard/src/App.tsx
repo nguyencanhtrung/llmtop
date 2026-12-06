@@ -9,7 +9,7 @@ import { DashContext, type Dash } from "./dash.ts";
 import { labelOf, type Extra } from "./extra.ts";
 import { makeFmt } from "./format.ts";
 import { T, type Key, type Lang } from "./i18n.tsx";
-import { buildModel, dayAdd, days, slice, type Filter, type Payload } from "./model.ts";
+import { buildModel, dayAdd, days, slice, type AutoScanSettings, type Filter, type Payload } from "./model.ts";
 import { parseUrl, toUrl, VIEWS, type UrlState, type View } from "./state.ts";
 import { ConsoleFilters } from "./shell/ConsoleFilters.tsx";
 import { StyleColorsContext } from "./shell/styleColors.ts";
@@ -79,6 +79,8 @@ export function App({ extra }: { extra?: Extra }) {
   const [payload, setPayload] = useState<Payload | null>(null);
   const [loadError, setLoadError] = useState("");
   const [scan, setScan] = useState<ScanState>({ busy: false });
+  const [autoScanBusy, setAutoScanBusy] = useState(false);
+  const [autoScanError, setAutoScanError] = useState("");
   const [updated, setUpdated] = useState(false); // the server's version changed since this page loaded (see getJson)
   const [limit, setLimit] = useState(25);
   const L = T[lang];
@@ -205,6 +207,22 @@ export function App({ extra }: { extra?: Extra }) {
   const dropKey = order.at(-1);
   const removeFilter = () => { if (dropKey) set({ [dropKey]: "" }); };
   const showSettings = () => setSettingsOpen(true);
+  const updateAutoScan = async (next: AutoScanSettings) => {
+    setAutoScanBusy(true);
+    setAutoScanError("");
+    try {
+      const res = await getJson<{ autoScan: AutoScanSettings }>("/api/settings", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ autoScan: next }),
+      });
+      setPayload((cur) => cur ? { ...cur, autoScan: res.autoScan } : cur);
+    } catch {
+      setAutoScanError(t("autoScanSaveError"));
+    } finally {
+      setAutoScanBusy(false);
+    }
+  };
   const showHelp = () => setHelpOpen(true);
   const showPalette = () => setPaletteOpen(true);
   const toggleLanguage = () => chooseLanguage(lang === "vi" ? "en" : "vi");
@@ -356,8 +374,9 @@ export function App({ extra }: { extra?: Extra }) {
           {url.session && !selectedProject?.error ? <SessionDetail sessionKey={url.session} onClose={closeSession} /> : null}
           {paletteOpen ? <Palette onClose={() => setPaletteOpen(false)} refresh={rescan} settings={showSettings} theme={toggleTheme} language={toggleLanguage} /> : null}
           {helpOpen ? <ShortcutHelp onClose={() => setHelpOpen(false)} /> : null}
-          {settingsOpen ? <Settings style={style} providers={providers} hidden={hidden} onStyle={chooseStyle}
-            onToggle={toggleProvider} onClose={() => setSettingsOpen(false)} /> : null}
+          {settingsOpen ? <Settings style={style} providers={providers} hidden={hidden}
+            autoScan={payload?.autoScan} autoScanBusy={autoScanBusy} autoScanError={autoScanError}
+            onStyle={chooseStyle} onToggle={toggleProvider} onAutoScan={updateAutoScan} onClose={() => setSettingsOpen(false)} /> : null}
         </main>
       </div>
       </StyleColorsContext.Provider>
