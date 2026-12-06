@@ -132,25 +132,11 @@ export function worktreePathsOf(commonGitDir) {
   for (const e of entries) {
     if (!e.isDirectory()) continue;
     try {
-      const gitdir = readFileSync(join(commonGitDir, "worktrees", e.name, "gitdir"), "utf8").trim();
-      const root = gitdir.replace(/[/\\]\.git$/, "");
-      if (root && root !== gitdir) out.push(root);
+      const raw = readFileSync(join(commonGitDir, "worktrees", e.name, "gitdir"), "utf8").trim();
+      const abs = resolve(join(commonGitDir, "worktrees", e.name), raw);
+      const root = abs.replace(/[/\\]\.git$/, "");
+      if (root && root !== abs) out.push(root);
     } catch { /* ignore unreadable/missing worktree gitdir */ }
   }
   return out;
-}
-
-export function extractPushRepoUrls(text) {
-  if (typeof text !== "string" || !text) return { push: [], pr: [] };
-  const push = new Set();
-  for (const m of text.matchAll(/^To\s+(\S+)\s*$/gm)) {
-    const id = normalizeRepositoryId(m[1]);
-    if (id) push.add(id);
-  }
-  const pr = new Set();
-  for (const m of text.matchAll(/https:\/\/[a-zA-Z0-9.-]+(?::\d+)?\/[a-zA-Z0-9._-]+\/[a-zA-Z0-9._-]+(?=\/(?:pull|merge_requests)\/\d+|\/-\/merge_requests\/\d+)/g)) {
-    const id = normalizeRepositoryId(m[0]);
-    if (id) pr.add(id);
-  }
-  return { push: [...push], pr: [...pr] };
 }

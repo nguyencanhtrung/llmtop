@@ -445,3 +445,104 @@ test("Claude Bash git push and gh pr create outputs recover deleted worktree ide
   assert.equal(session(home, sid(592)).project_id, "git:example.com/upstream/app");
   assert.equal(session(home, sid(593)).project_id, null);
 });
+
+test("Claude push/PR parser state persists across incremental scans and matches rebuild", async () => {
+  const home = makeHome();
+  const appendStep = (id, cwd, records, append = false) => writeTranscript(home.transcripts, "synthetic", id, records, { append });
+
+  // Case 1: push A in scan 1, push B in scan 2 -> ambiguous (null), matching rebuild.
+  const id1 = sid(595);
+  const cwd1 = join(home.dir, "gone-split-push");
+  appendStep(id1, cwd1, [
+    user("2026-11-01T01:00:00Z", "push a", { cwd: cwd1 }),
+    assistant("2026-11-01T01:00:05Z", `${id1}-a0`, { input_tokens: 10, output_tokens: 5 }, {
+      rec: { cwd: cwd1 }, content: [{ type: "tool_use", id: `${id1}-t0`, name: "Bash", input: { command: "git push origin a" } }],
+    }),
+    user("2026-11-01T01:00:06Z", [{ type: "tool_result", tool_use_id: `${id1}-t0`, content: "To git@example.com:team/a.git\n * [new branch] a -> a" }], { cwd: cwd1 }),
+  ]);
+
+  // Case 2: push upstream in scan 1, fork PR in scan 2 -> push wins (upstream), matching rebuild.
+  const id2 = sid(596);
+  const cwd2 = join(home.dir, "gone-split-fork");
+  appendStep(id2, cwd2, [
+    user("2026-11-01T01:00:00Z", "push upstream", { cwd: cwd2 }),
+    assistant("2026-11-01T01:00:05Z", `${id2}-a0`, { input_tokens: 10, output_tokens: 5 }, {
+      rec: { cwd: cwd2 }, content: [{ type: "tool_use", id: `${id2}-t0`, name: "Bash", input: { command: "git push upstream feat" } }],
+    }),
+    user("2026-11-01T01:00:06Z", [{ type: "tool_result", tool_use_id: `${id2}-t0`, content: "To https://example.com/upstream/app.git\n * [new branch] feat -> feat" }], { cwd: cwd2 }),
+  ]);
+
+  // Case 3: tool_use in scan 1, tool_result in scan 2 -> recovers repo on scan 2.
+  const id3 = sid(597);
+  const cwd3 = join(home.dir, "gone-split-call");
+  appendStep(id3, cwd3, [
+    user("2026-11-01T01:00:00Z", "push pending", { cwd: cwd3 }),
+    assistant("2026-11-01T01:00:05Z", `${id3}-a0`, { input_tokens: 10, output_tokens: 5 }, {
+      rec: { cwd: cwd3 }, content: [{ type: "tool_use", id: `${id3}-t0`, name: "Bash", input: { command: "git push origin feat" } }],
+    }),
+  ]);
+
+  await scan(cfg(home));
+  assert.equal(session(home, id1).project_id, "git:example.com/team/a");
+  assert.equal(session(home, id2).project_id, "git:example.com/upstream/app");
+  assert.equal(session(home, id3).project_id, null);
+
+  appendStep(id1, cwd1, [
+    assistant("2026-11-01T01:01:05Z", `${id1}-a1`, { input_tokens: 10, output_tokens: 5 }, {
+      rec: { cwd: cwd1 }, content: [{ type: "tool_use", id: `${id1}-t1`, name: "Bash", input: { command: "git push origin b" } }],
+    }),
+    user("2026-11-01T01:01:06Z", [{ type: "tool_result", tool_use_id: `${id1}-t1`, content: "To git@example.com:team/b.git\n * [new branch] b -> b" }], { cwd: cwd1 }),
+  ], true);
+  appendStep(id2, cwd2, [
+    assistant("2026-11-01T01:01:05Z", `${id2}-a1`, { input_tokens: 10, output_tokens: 5 }, {
+      rec: { cwd: cwd2 }, content: [{ type: "tool_use", id: `${id2}-t1`, name: "Bash", input: { command: "gh pr create --fill" } }],
+    }),
+    user("2026-11-01T01:01:06Z", [{ type: "tool_result", tool_use_id: `${id2}-t1`, content: "https://example.com/fork/app/pull/43" }], { cwd: cwd2 }),
+  ], true);
+  appendStep(id3, cwd3, [
+    user("2026-11-01T01:01:06Z", [{ type: "tool_result", tool_use_id: `${id3}-t0`, content: "To git@example.com:team/app.git\n * [new branch] feat -> feat" }], { cwd: cwd3 }),
+  ], true);
+
+  await scan(cfg(home));
+  const incremental = [session(home, id1), session(home, id2), session(home, id3)];
+  assert.equal(incremental[0].project_id, null);
+  assert.equal(incremental[1].project_id, "git:example.com/upstream/app");
+  assert.equal(incremental[2].project_id, "git:example.com/team/app");
+
+  rmSync(join(home.data, "usage.db"));
+  await scan(cfg(home));
+  assert.deepEqual([session(home, id1), session(home, id2), session(home, id3)], incremental);
+});
+
+test("incremental scan recovers deleted worktree via relative gitdir and survives corrupt ledger", async () => {
+  const scratchBase = join(dirname(fileURLToPath(import.meta.url)), ".scratch");
+  mkdirSync(scratchBase, { recursive: true });
+  const scratch = mkdtempSync(join(scratchBase, "incwt-"));
+  const home = makeHome();
+  try {
+    const main = repo(join(scratch, "app"), "https://example.com/team/app.git");
+    emit(home, sid(598), main);
+    await scan(cfg(home));
+    assert.equal(session(home, sid(598)).project_id, "git:example.com/team/app");
+
+    // Corrupt repo-ledger.json and add a deleted worktree with a relative gitdir pointer.
+    writeFileSync(join(home.data, "repo-ledger.json"), "{not-valid-json");
+    const wt = join(scratch, "app-wt-rel-gone");
+    const gd = join(main, ".git", "worktrees", "wt-rel");
+    mkdirSync(gd, { recursive: true });
+    writeFileSync(join(gd, "commondir"), "../..\n");
+    writeFileSync(join(gd, "gitdir"), "../../../../app-wt-rel-gone/.git\n");
+
+    emit(home, sid(599), wt);
+    await scan(cfg(home));
+    const inc = session(home, sid(599));
+    assert.equal(inc.project_id, "git:example.com/team/app");
+
+    rmSync(join(home.data, "usage.db"));
+    await scan(cfg(home));
+    assert.deepEqual(session(home, sid(599)), inc);
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+    rmSync(scratchBase, { recursive: true, force: true });
+  }
+});
