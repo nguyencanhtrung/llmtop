@@ -2,12 +2,6 @@
 
 [README](../README_VI.md) · [Nhiều server](multiple-servers-vi.md)
 
-<a id="same-project-name"></a>
-
-## Trùng tên dự án
-
-Các repository có định danh Git remote đã xác thực được tách riêng ngay cả khi trùng tên thư mục. Kho lưu trữ cũ chưa có `project-ids.json` và thư mục không có remote nhận diện được dùng giá trị dự phòng theo máy nguồn và tên (`unknown:<machine>:<name>`). Để gộp mirror, remote đổi tên, bí danh SSH hoặc thư mục chưa có remote mà không sửa archive, hãy cấu hình `projectAliases` trong `config.json` (xem [Bí danh dự án](multiple-servers-vi.md#b%C3%AD-danh-d%E1%BB%B1-%C3%A1n)).
-
 <a id="concurrent-scans"></a>
 
 ## Quét đồng thời

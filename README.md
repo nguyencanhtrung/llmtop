@@ -58,6 +58,7 @@ It copies new records into a local append-only archive and indexes them in SQLit
 - **Usage and cost.** Track tokens, spending, cache savings, and speed across providers.
 - **Multiple servers.** Sync over SSH/rsync, filter by machine, and check sync status. [Setup](docs/multiple-servers.md).
 - **Project trends.** Compare daily output and cost by project or model.
+- **Repository identity.** Keep repositories with the same folder name separate by Git remote identity across checkouts and machines, and group mirrors or renames with `projectAliases`. [Details](docs/multiple-servers.md#counting).
 - **Session details.** Inspect session totals, effort, and delegated work.
 - **Context analysis.** Compare cache rebuilds, see median compaction wait when logs include timing, and test compaction thresholds.
 
@@ -118,7 +119,6 @@ See the [command reference](docs/command.md) for agent queries, token accounting
 
 ## Known limitations
 
-- [Same project name](docs/known-limitations.md#same-project-name): Legacy or remote-less projects fall back to source-machine + name; use `projectAliases` to group mirrors or renames.
 - [Concurrent scans](docs/known-limitations.md#concurrent-scans): All writers must be upgraded for scan locking.
 - [Consistency](docs/known-limitations.md#consistency): A pull is not a snapshot of the source.
 - [Invalid source files](docs/known-limitations.md#invalid-source-files): Damaged files or lines over 64 MiB block publication.
