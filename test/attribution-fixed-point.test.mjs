@@ -178,6 +178,8 @@ test("missing name hints cannot make an uncertainty winner lose on the next deri
   assert.equal(home.run("scan").code, 0);
   assert.equal(project(home, id), "oldapp");
   rmSync(old, { recursive: true });
+  // Simulate unknown provenance without a path-ledger entry.
+  rmSync(join(home.data, "repo-ledger.json"), { force: true });
   writeTranscript(home.transcripts, "slug", id, [...tools("next", next, 3), ...tools("read", next, 100, "Read"), ...tools("real", real, 2)], { append: true });
   assert.equal(home.run("scan").code, 0);
   stable(home, id, "oldapp");
