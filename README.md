@@ -38,6 +38,12 @@ npm install -g llmtop
 llmtop start
 ```
 
+On a fresh machine without Node.js/npm, run the guided installer (checks dependencies, asks before installing user-local Node.js, and installs `llmtop@latest`) or `make install` from a checkout:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/nguyencanhtrung/llmtop/main/scripts/install.sh | bash
+```
+
 Open <http://localhost:4310>. Use `llmtop stop` to stop the server or `npx llmtop serve` to try it without installing.
 
 ## How it works

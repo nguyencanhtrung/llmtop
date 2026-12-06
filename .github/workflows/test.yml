@@ -50,3 +50,29 @@ jobs:
 
       # Node built-ins only: no npm ci needed.
       - run: node scripts/upgrade-check.mjs
+
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Fresh-machine install smoke test (no Node.js on PATH)
+        run: |
+          set -euo pipefail
+          FRESH_HOME="${RUNNER_TEMP}/llmtop-fresh-home"
+          mkdir -p "$FRESH_HOME"
+          env -i \
+            HOME="$FRESH_HOME" \
+            USER="${USER:-runner}" \
+            SHELL="/bin/bash" \
+            PATH="/usr/bin:/bin:/usr/sbin:/sbin" \
+            NO_COLOR=1 \
+            ./scripts/install.sh --yes --no-sync
+          test -x "$FRESH_HOME/.local/share/llmtop/node/bin/node"
+          test -x "$FRESH_HOME/.local/share/llmtop/node/bin/llmtop"
+          "$FRESH_HOME/.local/share/llmtop/node/bin/llmtop" --version
