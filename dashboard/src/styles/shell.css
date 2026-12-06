@@ -52,7 +52,7 @@
   cursor: pointer;
 }
 .shell-button:hover, .shell-button[aria-pressed="true"] { background: var(--row-active); }
-.shell-button:focus-visible, .shell-options input:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.shell-button:focus-visible, .shell-options input:focus-visible, .shell-options select:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 .shell-button svg { width: var(--space-4); height: var(--space-4); fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .mobile-sheet {
   width: min(100%, 32rem);
@@ -72,8 +72,10 @@
 .shell-options label { display: flex; align-items: center; gap: var(--space-2); min-height: var(--tap-min); padding: var(--space-2); cursor: pointer; }
 .shell-options label:hover { background: var(--row-active); }
 .shell-options input { accent-color: var(--focus); }
+.shell-options select { margin-inline-start: auto; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: var(--space-1) var(--space-2); font: inherit; }
 .shell-options small { display: block; color: var(--ink-2); }
 .shell-options p { margin: var(--space-2); color: var(--ink-2); font-size: var(--fs-sm); }
+.shell-options .shell-error { color: var(--err, var(--warn)); }
 .shell-provider { flex: 0 0 var(--space-2); height: var(--space-2); border-radius: 50%; }
 .shell-session-count { margin-inline-start: auto; color: var(--ink-2); }
 

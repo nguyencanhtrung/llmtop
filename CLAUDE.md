@@ -28,8 +28,8 @@ Run `make test` and `make check` after every change; `make build` when the dashb
 | `src/machines.mjs` | The `machine add/list/remove` command and the sync of the config's `machines` (validated by `normalizeMachines` in `src/config.mjs`): per machine, `ssh <host> 'env LLMTOP_NO_SYNC=1 <command> scan'`, then `rsync -rt` of its archive (regular files only, no links); run by `llmtop scan` and `POST /api/scan?machines=1` only |
 | `data/remotes/<name>/` | One registered machine: `archive/`, a mirror of its archive that scan ingests with the machine's name as `source`, and `status.json`, its last sync |
 | `src/db.mjs` | Schema of `data/usage.db`; bump `SCHEMA_VERSION` on any change and the database is rebuilt from the archive |
-| `src/derive.mjs`, `src/usage.mjs`, `src/prices.mjs`, `src/effort.mjs`, `src/rebuilds.mjs`, `src/context.mjs` | Per-session values, usage rows and groupings, cost from `prices.md`, cache rebuilds per request, compactions and the context replay |
-| `src/dashboard.mjs`, `src/api.mjs`, `src/serve.mjs` | Rows for the page, the JSON API (`/api/data`, `/api/scan`), the local server |
+| `src/derive.mjs`, `src/usage.mjs`, `src/prices.mjs`, `src/effort.mjs`, `src/rebuilds.mjs`, `src/context.mjs` | Per-session values (`repo-ledger.json` for local deleted-worktree path recovery), usage rows and groupings, cost from `prices.md`, cache rebuilds per request, compactions and the context replay |
+| `src/dashboard.mjs`, `src/api.mjs`, `src/serve.mjs` | Rows for the page, the JSON API (`/api/data`, `/api/scan`, `/api/settings` for opt-in local-only `autoScan`), the local server |
 | `dashboard/` | Vite + React + TypeScript app; one file per view in `dashboard/src/views/`, strings in `i18n.tsx` (English and Vietnamese) |
 | `dashboard/src/extra.ts`, `dashboard/src/index.ts` | How another app embeds the dashboard with views of its own |
 | `test/` | `node --test` suites; `test/fixtures/` builds synthetic transcripts in temp folders, `demo.mjs` the `make demo` data |

@@ -1,7 +1,8 @@
 import { spawn, spawnSync } from "node:child_process";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { defaultConfigDir, ROOT } from "./config.mjs";
+import { createInterface } from "node:readline/promises";
+import { defaultConfigDir, DEFAULT_AUTO_SCAN, MAX_AUTO_SCAN_SEC, MIN_AUTO_SCAN_SEC, ROOT, saveAutoScan } from "./config.mjs";
 
 export function serverStatePath(config) {
   return join(config.data, "serve.json");
@@ -430,7 +431,51 @@ export async function startBackgroundServer(config, { port, deps = {} } = {}) {
   };
 }
 
+export async function promptAutoScanSetup(config, { input = process.stdin, out = process.stdout, ask } = {}) {
+  if (config.autoScanConfigured) return config.autoScan ?? { ...DEFAULT_AUTO_SCAN };
+  const interactive = Boolean(ask) || (Boolean(input?.isTTY) && Boolean(out?.isTTY));
+  if (!interactive) return config.autoScan ?? { ...DEFAULT_AUTO_SCAN };
+  let rl = null;
+  const question = ask ?? ((promptText) => {
+    rl ??= createInterface({ input, output: out });
+    return Promise.race([
+      rl.question(promptText).catch(() => ""),
+      new Promise((resolve) => rl.once("close", () => resolve(""))),
+    ]);
+  });
+  try {
+    const ans = (await question(
+      "Enable local-only background auto-scan while the dashboard daemon is running? (captures short-lived git worktrees; never syncs remote machines over SSH) [y/N]: ",
+    )).trim();
+    let next = { ...DEFAULT_AUTO_SCAN };
+    if (/^y(?:es)?$/i.test(ans)) {
+      const rawSec = (await question(
+        `Local auto-scan interval in seconds [${DEFAULT_AUTO_SCAN.intervalSec}] (${MIN_AUTO_SCAN_SEC}-${MAX_AUTO_SCAN_SEC}, e.g. 30, 60, 120, 300): `,
+      )).trim();
+      let intervalSec = DEFAULT_AUTO_SCAN.intervalSec;
+      if (rawSec) {
+        const parsed = Number(rawSec);
+        if (Number.isInteger(parsed) && parsed >= MIN_AUTO_SCAN_SEC && parsed <= MAX_AUTO_SCAN_SEC) {
+          intervalSec = parsed;
+        } else {
+          out?.write?.(`Invalid interval "${rawSec}"; using ${DEFAULT_AUTO_SCAN.intervalSec}s.\n`);
+        }
+      }
+      next = { enabled: true, intervalSec };
+    }
+    const saved = saveAutoScan(config, next);
+    config.autoScan = saved;
+    config.autoScanConfigured = true;
+    return saved;
+  } finally {
+    rl?.close();
+  }
+}
+
 export async function startCommand({ config, options = {}, out, err = process.stderr, deps = {} }) {
+  if (!options.yes && findRunningServers(config, deps).servers.length === 0) {
+    await promptAutoScanSetup(config, { input: deps.input ?? process.stdin, out, ask: deps.ask });
+  }
   const res = await startBackgroundServer(config, { port: options.port, deps });
   if (res.alreadyRunning) {
     const where = res.server.port ? `, http://localhost:${res.server.port}` : "";
@@ -442,5 +487,10 @@ export async function startCommand({ config, options = {}, out, err = process.st
     return 1;
   }
   out.write(`dashboard at http://localhost:${res.port} in the background (pid ${res.pid}, log ${res.logPath}); run \`llmtop stop\` to stop\n`);
+  if (config.autoScan?.enabled) {
+    out.write(`local auto-scan: every ${config.autoScan.intervalSec}s (change in Dashboard -> Settings)\n`);
+  } else {
+    out.write("local auto-scan: off (enable anytime in Dashboard -> Settings)\n");
+  }
   return 0;
 }

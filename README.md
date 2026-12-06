@@ -58,7 +58,8 @@ It copies new records into a local append-only archive and indexes them in SQLit
 - **Usage and cost.** Track tokens, spending, cache savings, and speed across providers.
 - **Multiple servers.** Sync over SSH/rsync, filter by machine, and check sync status. [Setup](docs/multiple-servers.md).
 - **Project trends.** Compare daily output and cost by project or model.
-- **Repository identity.** Keep repositories with the same folder name separate by Git remote identity across checkouts and machines, and group mirrors or renames with `projectAliases`. [Details](docs/multiple-servers.md#counting).
+- **Repository identity.** Keep repositories with the same folder name separate by Git remote identity across checkouts and machines, recover identity for deleted `git worktree` sessions via local path ledger, worktree pointers, and push/PR metadata, and group mirrors or renames with `projectAliases`. [Details](docs/multiple-servers.md#counting).
+- **Opt-in local auto-scan.** Disabled by default; optionally enable a local-only background scan interval during `llmtop start` setup or in Dashboard Settings to capture short-lived worktrees without touching SSH machine sync.
 - **Session details.** Inspect session totals, effort, and delegated work.
 - **Context analysis.** Compare cache rebuilds, see median compaction wait when logs include timing, and test compaction thresholds.
 

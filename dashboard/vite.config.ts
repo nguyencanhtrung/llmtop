@@ -19,6 +19,7 @@ function llmtopApi(): Plugin {
           for (const l of [...lines, ...errors]) console.log(`${at(new Date().toISOString())}  ${l}`);
         },
       });
+      server.httpServer?.once("close", () => api.stop?.());
       server.middlewares.use((req, res, next) => {
         api(req, res).then((handled: boolean) => handled || next(), next);
       });

@@ -38,9 +38,10 @@ type RawCtx = [number, string, number, number, number[], number[], number[] | nu
 // A registered machine's last sync: ok is false before the first sync and after a failed one, whose error is kept;
 // lastSuccess is when its copied data was last brought up to date.
 export type MachineStatus = { name: string; host: string; ok: boolean; error: string | null; lastAttempt: string | null; lastSuccess: string | null };
+export type AutoScanSettings = { enabled: boolean; intervalSec: number };
 export type Payload = {
   // machineNames: where sessions ran, "local" first; a session's mc is an index into it. machines: the registered ones.
-  machineNames?: string[]; machines?: MachineStatus[];
+  machineNames?: string[]; machines?: MachineStatus[]; autoScan?: AutoScanSettings;
   today: string; scanned: string; models: string[]; providers?: string[]; projects: string[]; projectIds?: string[]; projectNames?: string[]; projectAllNames?: string[][]; projectAliases?: Record<string, string>; types: string[]; efforts: string[]; transcripts: number;
   sessions: Session[]; facts: RawFact[]; subagents: Subagent[]; tools: Record<string, [number, number]>[];
   skills: Record<string, SkillUse>[]; skillSources: Record<string, SkillSource>;
