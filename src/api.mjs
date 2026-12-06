@@ -102,9 +102,12 @@ export function createApi(config, { onScan = () => {}, routes: extra = {} } = {}
       try {
         const t = await scan(config, { onProgress: (p) => { progress = p; } });
         machineErrors = t.machineErrors;
-        onScan(t, []);
-      } catch {
-        // Keep background timer alive on transient scan errors.
+        const hasChanges = (t.files + t.records + t.copied + t.generations) > 0
+          || (t.prices?.errors?.length ?? 0) > 0
+          || (t.machineErrors?.length ?? 0) > 0;
+        if (hasChanges) onScan(t, []);
+      } catch (err) {
+        process.stderr.write(`llmtop auto-scan error: ${err?.message ?? err}\n`);
       } finally {
         progress = null;
         scanPending = false;
@@ -126,18 +129,7 @@ export function createApi(config, { onScan = () => {}, routes: extra = {} } = {}
   const routes = {
     ...extra,
     "GET /api/data": () => ({ ...buildUsageRows({ ...config, projectAliases: reloadProjectAliases(config) }), machines: withScanErrors(machineStatus(config), machineErrors), autoScan }),
-    "GET /api/settings": () => ({ autoScan }),
-    "POST /api/settings": async (_url, _machines, req) => {
-      const body = await readJsonBody(req);
-      if (!body || typeof body !== "object" || Array.isArray(body) || !Object.hasOwn(body, "autoScan")) {
-        throw Object.assign(new Error("expected { autoScan }"), { status: 400 });
-      }
-      let next;
-      try {
-        next = normalizeAutoScan(body.autoScan, "request");
-      } catch (err) {
-        throw Object.assign(new Error(err.message), { status: 400 });
-      }
+    "POST /api/settings": (_url, _machines, next) => {
       saveAutoScan(config, next);
       autoScan = next;
       config.autoScan = next;
@@ -181,10 +173,10 @@ export function createApi(config, { onScan = () => {}, routes: extra = {} } = {}
       res.writeHead(404, JSON_TYPE).end(JSON.stringify({ error: "not found" }));
       return Promise.resolve(true);
     }
-    const enqueue = (machines) => {
+    const enqueue = (machines, arg) => {
       const done = queue.then(async () => {
         try {
-          const body = JSON.stringify(await route(url, machines, req));
+          const body = JSON.stringify(await route(url, machines, arg));
           res.writeHead(200, JSON_TYPE).end(body);
         } catch (err) {
           res.writeHead(err?.status ?? 500, JSON_TYPE).end(JSON.stringify({ error: err.message }));
@@ -193,6 +185,20 @@ export function createApi(config, { onScan = () => {}, routes: extra = {} } = {}
       queue = done;
       return done;
     };
+    if (req.method === "POST" && path === "/api/settings") {
+      return readJsonBody(req).then((body) => {
+        if (!body || typeof body !== "object" || Array.isArray(body) || !Object.hasOwn(body, "autoScan")) {
+          throw Object.assign(new Error("expected { autoScan }"), { status: 400 });
+        }
+        try {
+          return normalizeAutoScan(body.autoScan, "request");
+        } catch (err) {
+          throw Object.assign(new Error(err.message), { status: 400 });
+        }
+      }).then((next) => enqueue([], next), (err) => {
+        res.writeHead(err?.status ?? 500, JSON_TYPE).end(JSON.stringify({ error: err.message }));
+      }).then(() => true);
+    }
     const synced = req.method === "POST" && path === "/api/scan" && url.searchParams.get("machines") === "1";
     return (synced ? sync().then(enqueue) : enqueue([])).then(() => true);
   };

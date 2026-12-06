@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -148,9 +148,12 @@ export function saveAutoScan(config, next) {
     throw new Error(`cannot update ${file}: root must be a JSON object`);
   }
   raw.autoScan = normalized;
-  mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(`${file}.tmp`, `${JSON.stringify(raw, null, 2)}\n`);
-  renameSync(`${file}.tmp`, file);
+  const target = existsSync(file) ? realpathSync(file) : file;
+  const mode = existsSync(file) ? statSync(target).mode & 0o777 : undefined;
+  mkdirSync(dirname(target), { recursive: true });
+  const tmp = join(dirname(target), `.config.${process.pid}.${process.hrtime.bigint()}.tmp`);
+  writeFileSync(tmp, `${JSON.stringify(raw, null, 2)}\n`, mode !== undefined ? { mode } : undefined);
+  renameSync(tmp, target);
   return normalized;
 }
 

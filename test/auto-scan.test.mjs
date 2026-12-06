@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, lstatSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { PassThrough } from "node:stream";
 import { test } from "node:test";
 import { loadConfig, MAX_AUTO_SCAN_SEC, MIN_AUTO_SCAN_SEC, normalizeAutoScan, saveAutoScan } from "../src/config.mjs";
 import { promptAutoScanSetup } from "../src/process.mjs";
@@ -24,24 +25,31 @@ test("normalizeAutoScan validates defaults, bounds, and invalid inputs", () => {
   assert.throws(() => normalizeAutoScan({ intervalSec: 30.5 }), /integer/);
 });
 
-test("saveAutoScan writes config.json atomically and preserves unrelated keys", () => {
+test("saveAutoScan writes config.json atomically, preserves unrelated keys, symlinks, and file mode", () => {
   const dir = mkdtempSync(join(tmpdir(), "llmtop-autoscan-cfg-"));
   try {
-    const configPath = join(dir, "config.json");
-    writeFileSync(configPath, JSON.stringify({ port: 4444, allowedHosts: ["dash.local"] }, null, 2));
-    const config = loadConfig(configPath);
+    const targetPath = join(dir, "real-config.json");
+    const linkPath = join(dir, "config.json");
+    writeFileSync(targetPath, JSON.stringify({ port: 4444, allowedHosts: ["dash.local"] }, null, 2));
+    chmodSync(targetPath, 0o600);
+    symlinkSync(targetPath, linkPath);
+
+    const config = loadConfig(linkPath);
     assert.equal(config.autoScanConfigured, false);
     assert.deepEqual(config.autoScan, { enabled: false, intervalSec: 60 });
 
     const saved = saveAutoScan(config, { enabled: true, intervalSec: 120 });
     assert.deepEqual(saved, { enabled: true, intervalSec: 120 });
 
-    const raw = JSON.parse(readFileSync(configPath, "utf8"));
+    assert.equal(lstatSync(linkPath).isSymbolicLink(), true);
+    assert.equal(statSync(targetPath).mode & 0o777, 0o600);
+
+    const raw = JSON.parse(readFileSync(targetPath, "utf8"));
     assert.equal(raw.port, 4444);
     assert.deepEqual(raw.allowedHosts, ["dash.local"]);
     assert.deepEqual(raw.autoScan, { enabled: true, intervalSec: 120 });
 
-    const reloaded = loadConfig(configPath);
+    const reloaded = loadConfig(linkPath);
     assert.equal(reloaded.autoScanConfigured, true);
     assert.deepEqual(reloaded.autoScan, { enabled: true, intervalSec: 120 });
   } finally {
@@ -49,7 +57,7 @@ test("saveAutoScan writes config.json atomically and preserves unrelated keys", 
   }
 });
 
-test("promptAutoScanSetup handles non-TTY, already configured, and interactive answers", async () => {
+test("promptAutoScanSetup handles non-TTY, EOF, already configured, and interactive answers", async () => {
   const dir = mkdtempSync(join(tmpdir(), "llmtop-autoscan-prompt-"));
   try {
     const configPath = join(dir, "config.json");
@@ -58,8 +66,18 @@ test("promptAutoScanSetup handles non-TTY, already configured, and interactive a
     assert.deepEqual(await promptAutoScanSetup(nonTty, { input: { isTTY: false }, out }), { enabled: false, intervalSec: 60 });
     assert.equal(nonTty.autoScanConfigured, false);
 
+    // Closed stdin / Ctrl-D (EOF) resolves to default disabled instead of hanging.
+    const eofIn = new PassThrough();
+    eofIn.isTTY = true;
+    const eofOut = new PassThrough();
+    eofOut.isTTY = true;
+    const cEof = loadConfig(configPath);
+    eofIn.end();
+    assert.deepEqual(await promptAutoScanSetup(cEof, { input: eofIn, out: eofOut }), { enabled: false, intervalSec: 60 });
+    assert.equal(cEof.autoScanConfigured, true);
+
     // Interactive "n" saves disabled explicitly so prompt does not repeat.
-    const c1 = loadConfig(configPath);
+    const c1 = { ...loadConfig(configPath), autoScanConfigured: false };
     const r1 = await promptAutoScanSetup(c1, { out, ask: async () => "n" });
     assert.deepEqual(r1, { enabled: false, intervalSec: 60 });
     assert.equal(c1.autoScanConfigured, true);
@@ -88,7 +106,7 @@ test("promptAutoScanSetup handles non-TTY, already configured, and interactive a
   }
 });
 
-test("serve exposes GET/POST /api/settings, validates CSRF/bounds, and runs local-only auto-scan", async (t) => {
+test("serve exposes POST /api/settings, validates CSRF/bounds, suppresses no-op logs, and runs local-only auto-scan", async (t) => {
   const home = makeHome();
   const configPath = join(home.dir, "config.json");
   writeFileSync(configPath, JSON.stringify({
@@ -104,21 +122,16 @@ test("serve exposes GET/POST /api/settings, validates CSRF/bounds, and runs loca
   const config = loadConfig(configPath);
   await scan(config);
   let scanCount = 0;
-  let lastMachines = null;
   const server = await serve(config, {
     port: 0,
-    onScan: (_t, machines) => {
+    onScan: () => {
       scanCount += 1;
-      lastMachines = machines;
     },
   });
   const base = `http://127.0.0.1:${server.address().port}`;
   try {
     const initial = await fetch(`${base}/api/data`).then((r) => r.json());
     assert.deepEqual(initial.autoScan, { enabled: false, intervalSec: 60 });
-
-    const settingsGet = await fetch(`${base}/api/settings`).then((r) => r.json());
-    assert.deepEqual(settingsGet.autoScan, { enabled: false, intervalSec: 60 });
 
     // Foreign POST without x-llmtop header is rejected.
     const foreignRes = await fetch(`${base}/api/settings`, {
@@ -152,12 +165,23 @@ test("serve exposes GET/POST /api/settings, validates CSRF/bounds, and runs loca
     });
     assert.equal(tooBig.status, 413);
 
-    // Hook setInterval with short delay using test mock to trigger periodic local-only scan immediately.
+    // Hook setInterval/clearInterval to trigger periodic local-only scan deterministically.
     const origSetInterval = globalThis.setInterval;
+    const origClearInterval = globalThis.clearInterval;
     let scheduledFn = null;
+    let scheduledHandle = null;
+    let cleared = false;
     t.mock.method(globalThis, "setInterval", (fn, ms, ...rest) => {
-      if (ms === 30_000) scheduledFn = fn;
-      return origSetInterval(fn, ms, ...rest);
+      const h = origSetInterval(fn, ms, ...rest);
+      if (ms === 30_000) {
+        scheduledFn = fn;
+        scheduledHandle = h;
+      }
+      return h;
+    });
+    t.mock.method(globalThis, "clearInterval", (h) => {
+      if (h && h === scheduledHandle) cleared = true;
+      return origClearInterval(h);
     });
 
     const updated = await fetch(`${base}/api/settings`, {
@@ -170,11 +194,30 @@ test("serve exposes GET/POST /api/settings, validates CSRF/bounds, and runs loca
     assert.deepEqual(JSON.parse(readFileSync(configPath, "utf8")).autoScan, { enabled: true, intervalSec: 30 });
     assert.equal(typeof scheduledFn, "function");
 
-    // Trigger the scheduled callback; it must scan locally and never invoke SSH machine sync.
+    // No-op tick must NOT call onScan (keeps serve.log quiet).
     scheduledFn();
-    await new Promise((r) => setTimeout(r, 150));
+    await fetch(`${base}/api/data`).then((r) => r.json());
+    assert.equal(scanCount, 0);
+
+    // Append new session, trigger tick, wait for /api/data (serialized behind scan).
+    writeTranscript(home.transcripts, "synthetic", sid(701), [
+      user("2026-11-01T02:00:00Z", "second", { cwd: home.dir }),
+      assistant("2026-11-01T02:00:05Z", "701-a", { input_tokens: 10, output_tokens: 5 }, { rec: { cwd: home.dir } }),
+    ]);
+    scheduledFn();
+    const after = await fetch(`${base}/api/data`).then((r) => r.json());
     assert.equal(scanCount, 1);
-    assert.deepEqual(lastMachines, []);
+    assert.equal(after.sessions.length, 2);
+    assert.equal(after.machines[0].lastAttempt, null);
+
+    // Disabling clears the active interval timer.
+    const disabled = await fetch(`${base}/api/settings`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-llmtop": "1" },
+      body: JSON.stringify({ autoScan: { enabled: false, intervalSec: 30 } }),
+    });
+    assert.equal(disabled.status, 200);
+    assert.equal(cleared, true);
   } finally {
     t.mock.restoreAll();
     await new Promise((resolve) => server.close(resolve));

@@ -438,7 +438,10 @@ export async function promptAutoScanSetup(config, { input = process.stdin, out =
   let rl = null;
   const question = ask ?? ((promptText) => {
     rl ??= createInterface({ input, output: out });
-    return rl.question(promptText);
+    return Promise.race([
+      rl.question(promptText).catch(() => ""),
+      new Promise((resolve) => rl.once("close", () => resolve(""))),
+    ]);
   });
   try {
     const ans = (await question(
