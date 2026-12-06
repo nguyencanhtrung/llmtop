@@ -11,6 +11,7 @@
 
 [![npm](https://img.shields.io/npm/v/llmtop?color=blue)](https://www.npmjs.com/package/llmtop)
 [![Node.js](https://img.shields.io/badge/node-22.18%2B%20%7C%2024%2B-blue)](package.json)
+[![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux-blue)](#bắt-đầu)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 <picture>
