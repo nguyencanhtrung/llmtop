@@ -223,3 +223,71 @@ test("serve exposes POST /api/settings, validates CSRF/bounds, suppresses no-op 
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test("auto-scan deduplicates persistent errors across ticks without calling onScan", async (t) => {
+  const home = makeHome();
+  const configPath = join(home.dir, "config.json");
+  const badPrices = join(home.dir, "prices.md");
+  writeFileSync(badPrices, "| model | input |\n| --- | --- |\n| bad-row-missing-cols |\n");
+  writeFileSync(configPath, JSON.stringify({
+    data: home.data,
+    prices: badPrices,
+    providers: { claude: { transcripts: home.transcripts } },
+  }, null, 2));
+  writeTranscript(home.transcripts, "synthetic", sid(702), [
+    user("2026-11-01T01:00:00Z", "hello", { cwd: home.dir }),
+    assistant("2026-11-01T01:00:05Z", "702-a", { input_tokens: 10, output_tokens: 5 }, { rec: { cwd: home.dir } }),
+  ]);
+
+  const config = loadConfig(configPath);
+  await scan(config);
+  let scanCount = 0;
+  const server = await serve(config, {
+    port: 0,
+    onScan: () => {
+      scanCount += 1;
+    },
+  });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const origSetInterval = globalThis.setInterval;
+    let scheduledFn = null;
+    t.mock.method(globalThis, "setInterval", (fn, ms, ...rest) => {
+      const h = origSetInterval(fn, ms, ...rest);
+      if (ms === 30_000) scheduledFn = fn;
+      return h;
+    });
+    const stderrLines = [];
+    const origWrite = process.stderr.write.bind(process.stderr);
+    t.mock.method(process.stderr, "write", (chunk, ...rest) => {
+      const text = String(chunk);
+      if (text.includes("llmtop auto-scan")) {
+        stderrLines.push(text);
+        return true;
+      }
+      return origWrite(chunk, ...rest);
+    });
+
+    const res = await fetch(`${base}/api/settings`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-llmtop": "1" },
+      body: JSON.stringify({ autoScan: { enabled: true, intervalSec: 30 } }),
+    });
+    assert.equal(res.status, 200);
+    assert.equal(typeof scheduledFn, "function");
+
+    scheduledFn();
+    await fetch(`${base}/api/data`).then((r) => r.json());
+    const afterTick1 = stderrLines.length;
+    assert.ok(afterTick1 >= 1);
+
+    scheduledFn();
+    await fetch(`${base}/api/data`).then((r) => r.json());
+
+    assert.equal(scanCount, 0);
+    assert.equal(stderrLines.length, afterTick1);
+  } finally {
+    t.mock.restoreAll();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});

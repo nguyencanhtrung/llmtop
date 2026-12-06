@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -152,8 +152,14 @@ export function saveAutoScan(config, next) {
   const mode = existsSync(file) ? statSync(target).mode & 0o777 : undefined;
   mkdirSync(dirname(target), { recursive: true });
   const tmp = join(dirname(target), `.config.${process.pid}.${process.hrtime.bigint()}.tmp`);
-  writeFileSync(tmp, `${JSON.stringify(raw, null, 2)}\n`, mode !== undefined ? { mode } : undefined);
-  renameSync(tmp, target);
+  try {
+    writeFileSync(tmp, `${JSON.stringify(raw, null, 2)}\n`);
+    if (mode !== undefined) chmodSync(tmp, mode);
+    renameSync(tmp, target);
+  } catch (err) {
+    try { rmSync(tmp, { force: true }); } catch { /* ignore cleanup error */ }
+    throw err;
+  }
   return normalized;
 }
 

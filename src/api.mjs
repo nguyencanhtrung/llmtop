@@ -84,6 +84,7 @@ export function createApi(config, { onScan = () => {}, routes: extra = {} } = {}
   let autoScan = normalizeAutoScan(config.autoScan);
   let timer = null;
   let scanPending = false;
+  let lastAutoScanErrorSig = "";
   let queue = Promise.resolve();
   let progress = null;
   let syncProgress = null;
@@ -102,12 +103,22 @@ export function createApi(config, { onScan = () => {}, routes: extra = {} } = {}
       try {
         const t = await scan(config, { onProgress: (p) => { progress = p; } });
         machineErrors = t.machineErrors;
-        const hasChanges = (t.files + t.records + t.copied + t.generations) > 0
-          || (t.prices?.errors?.length ?? 0) > 0
-          || (t.machineErrors?.length ?? 0) > 0;
-        if (hasChanges) onScan(t, []);
+        const hasDataChanges = (t.files + t.records + t.copied + t.generations) > 0;
+        const priceErrors = t.prices?.errors ?? [];
+        const errSig = priceErrors.length ? JSON.stringify({ prices: priceErrors }) : "";
+        if (hasDataChanges) {
+          onScan(t, []);
+        } else if (errSig && errSig !== lastAutoScanErrorSig) {
+          for (const e of priceErrors) process.stderr.write(`llmtop auto-scan: ${e}\n`);
+        }
+        lastAutoScanErrorSig = errSig;
       } catch (err) {
-        process.stderr.write(`llmtop auto-scan error: ${err?.message ?? err}\n`);
+        const msg = err?.message ?? String(err);
+        const errSig = JSON.stringify({ error: msg });
+        if (errSig !== lastAutoScanErrorSig) {
+          lastAutoScanErrorSig = errSig;
+          process.stderr.write(`llmtop auto-scan error: ${msg}\n`);
+        }
       } finally {
         progress = null;
         scanPending = false;
