@@ -6,7 +6,7 @@ import { basename, dirname, join, resolve, sep } from "node:path";
 import { readRegular, remoteArchives } from "./archive.mjs";
 import { COPY_ORDER } from "./db.mjs";
 import { repoFromUrl } from "./paths.mjs";
-import { commonDirOf, remoteOf, validRepositoryId } from "./project-identity.mjs";
+import { commonDirOf, normalizeRepositoryId, remoteOf, validRepositoryId, worktreePathsOf } from "./project-identity.mjs";
 import { markRebuilds } from "./rebuilds.mjs";
 import { zoner } from "./zone.mjs";
 import { missOf, priceAt, readPrices, requestCost, usageCost } from "./prices.mjs";
@@ -183,24 +183,63 @@ function selectActivity(repos, cwdRepo, incomplete) {
   return null;
 }
 
-function resolveSessionProject(cwd, repoUrl, pathWeights, existingProject, existingId, knownRepos, sortedKnown, gitCache, existsCache) {
+function resolveSessionProject(cwd, repoUrl, pathWeights, existingProject, existingId, knownRepos, sortedKnown, gitCache, existsCache, ledger = null) {
   // A first scan needs the same possible historical support as a later scan.
   // This reference is only a fallback name, never proof of repository identity.
   const candidates = new Map();
-  const rootsByName = new Map();
+  const liveResolved = new Map();
+  const missingResolved = new Map();
   for (const path of [cwd, ...Object.keys(pathWeights ?? {})]) {
     const repo = gitRepoOf(path, gitCache, existsCache);
     if (!repo) continue;
     const repoKey = repo.key ?? repo.root;
+    liveResolved.set(path, repoKey);
     const prev = candidates.get(repoKey);
     if (!prev || repo.name.localeCompare(prev.name) < 0) candidates.set(repoKey, repo);
   }
   const remoteCache = gitCache ? (gitCache.remoteCache ??= new Map()) : new Map();
+  const idToKey = new Map();
   for (const [repoKey, repo] of candidates) {
-    if (repo.id === undefined) {
-      candidates.set(repoKey, { ...repo, id: repo.gitDir ? remoteOf(repo.gitDir, remoteCache).id : null });
+    const id = repo.id === undefined ? (repo.gitDir ? remoteOf(repo.gitDir, remoteCache).id : null) : repo.id;
+    if (repo.id === undefined) candidates.set(repoKey, { ...repo, id });
+    if (id && !idToKey.has(id)) idToKey.set(id, repoKey);
+  }
+  const urlRepo = repoFromUrl(repoUrl);
+  if (ledger) {
+    for (const path of [cwd, ...Object.keys(pathWeights ?? {})]) {
+      if (!path || liveResolved.has(path) || checkExists(path, existsCache)) continue;
+      let hit = ledgerLookup(path, ledger);
+      if (hit === undefined && gitCache) hit = worktreeLookup(path, gitCache, remoteCache, ledger);
+      if (!hit) continue;
+      if (idToKey.has(hit.id)) {
+        missingResolved.set(path, idToKey.get(hit.id));
+      } else {
+        const prev = candidates.get(hit.key);
+        if (!prev || hit.name.localeCompare(prev.name) < 0) candidates.set(hit.key, hit);
+        idToKey.set(hit.id, hit.key);
+        missingResolved.set(path, hit.key);
+      }
     }
   }
+  if (cwd && !liveResolved.has(cwd) && !missingResolved.has(cwd) && !checkExists(cwd, existsCache)) {
+    const urlId = normalizeRepositoryId(repoUrl);
+    if (urlId && urlRepo) {
+      let targetKey = idToKey.get(urlId);
+      if (!targetKey) {
+        targetKey = `url:${urlId}`;
+        candidates.set(targetKey, { root: cwd, key: targetKey, name: urlRepo, id: urlId });
+        idToKey.set(urlId, targetKey);
+      }
+      missingResolved.set(cwd, targetKey);
+      for (const dir of Object.keys(pathWeights ?? {})) {
+        if (!liveResolved.has(dir) && !missingResolved.has(dir) && !checkExists(dir, existsCache)
+          && (dir === cwd || dir.startsWith(cwd + sep))) {
+          missingResolved.set(dir, targetKey);
+        }
+      }
+    }
+  }
+  const rootsByName = new Map();
   for (const [repoKey, repo] of candidates) {
     const roots = rootsByName.get(repo.name) ?? new Set();
     roots.add(repoKey); rootsByName.set(repo.name, roots);
@@ -216,10 +255,10 @@ function resolveSessionProject(cwd, repoUrl, pathWeights, existingProject, exist
     return rootsByName.get(repo.name)?.size > 1 ? `${repo.name}\u0000${repoKey}` : repo.name;
   };
   const lookup = (path) => {
-    const raw = gitRepoOf(path, gitCache, existsCache);
-    if (!raw) return null;
-    const canon = candidates.get(raw.key ?? raw.root) ?? raw;
-    return { ...canon, name: keyOf(canon) };
+    const key = liveResolved.get(path) ?? missingResolved.get(path);
+    if (!key) return null;
+    const canon = candidates.get(key);
+    return canon ? { ...canon, name: keyOf(canon) } : null;
   };
   const originalSavedName = existingProject;
   // A saved ID distinguishes equal-name roots. Without one, no arbitrary root is selected by the name.
@@ -236,8 +275,7 @@ function resolveSessionProject(cwd, repoUrl, pathWeights, existingProject, exist
   };
   const launchRaw = projectOf(cwd, gitCache, existsCache);
   const launchRepo = lookup(cwd);
-  const launch = launchRaw && { ...launchRaw, name: launchRepo?.name ?? launchRaw.name };
-  const urlRepo = repoFromUrl(repoUrl);
+  const launch = launchRaw && { ...launchRaw, name: launchRepo?.name ?? launchRaw.name, onDisk: launchRaw.onDisk || Boolean(launchRepo) };
   const missingName = launch && !launch.onDisk
     ? matchSeg(basename(cwd), new Set(), knownRepos, sortedKnown) ?? launch.name : null;
   const savedReference = existingProject ?? (launch?.onDisk ? launch.name : null) ?? urlRepo ?? missingName;
@@ -354,6 +392,99 @@ function saveProjects(db, config, saved, ids = false) {
   }
 }
 
+const ledgerPath = (config) => join(config.data, "repo-ledger.json");
+const ledgerKey = (p) => {
+  if (!p) return "";
+  const norm = resolve(p);
+  return process.platform === "win32" ? norm.toLowerCase() : norm;
+};
+function readLedger(config) {
+  const out = Object.create(null);
+  try {
+    const parsed = JSON.parse(readRegular(ledgerPath(config)) ?? "{}");
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      for (const [k, v] of Object.entries(parsed)) {
+        const ck = ledgerKey(k);
+        if (!ck) continue;
+        if (v === null) out[ck] = null;
+        else if (v && typeof v === "object" && !Array.isArray(v) && validRepositoryId(v.id) && typeof v.name === "string" && v.name) {
+          recordLedger(out, ck, v.id, v.name);
+        }
+      }
+    }
+  } catch { /* ignore unreadable ledger */ }
+  return out;
+}
+function recordLedger(ledger, rootPath, id, name) {
+  const k = ledgerKey(rootPath);
+  if (!k || !id || !name) return;
+  if (Object.hasOwn(ledger, k)) {
+    if (ledger[k] !== null && ledger[k].id !== id) ledger[k] = null;
+  } else {
+    ledger[k] = { id, name };
+  }
+}
+const ledgerJson = (o) => JSON.stringify(Object.fromEntries(Object.entries(o).sort(([a], [b]) => a.localeCompare(b))));
+function saveLedger(config, ledger, prevJson) {
+  const next = ledgerJson(ledger);
+  if (next === prevJson) return;
+  const path = ledgerPath(config);
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(`${path}.tmp`, next);
+  renameSync(`${path}.tmp`, path);
+}
+function ledgerLookup(dir, ledger) {
+  if (!dir) return undefined;
+  for (let cur = resolve(dir); ; cur = dirname(cur)) {
+    if (IGNORE_GIT_ROOTS.has(cur)) break;
+    const k = ledgerKey(cur);
+    if (Object.hasOwn(ledger, k)) {
+      const entry = ledger[k];
+      return entry ? { root: cur, key: `ledger:${entry.id}`, name: entry.name, id: entry.id } : null;
+    }
+    if (dirname(cur) === cur) break;
+  }
+  return undefined;
+}
+function getWorktreeIndex(gitCache) {
+  if (gitCache.worktreeIndex) return gitCache.worktreeIndex;
+  const index = new Map();
+  const seenCommon = new Set();
+  for (const repo of gitCache.values()) {
+    if (!repo?.gitDir) continue;
+    const common = repo.key ?? commonDirOf(repo.gitDir);
+    if (seenCommon.has(common)) continue;
+    seenCommon.add(common);
+    for (const wtRoot of worktreePathsOf(common)) {
+      const k = ledgerKey(wtRoot);
+      const prev = index.get(k);
+      if (prev === undefined) index.set(k, repo);
+      else if (prev !== null && (prev.key ?? commonDirOf(prev.gitDir)) !== common) index.set(k, null);
+    }
+  }
+  gitCache.worktreeIndex = index;
+  return index;
+}
+function worktreeLookup(dir, gitCache, remoteCache, ledger) {
+  if (!dir) return null;
+  const index = getWorktreeIndex(gitCache);
+  for (let cur = resolve(dir); ; cur = dirname(cur)) {
+    if (IGNORE_GIT_ROOTS.has(cur)) break;
+    const wtRepo = index.get(ledgerKey(cur));
+    if (wtRepo) {
+      const remote = remoteOf(wtRepo.gitDir, remoteCache);
+      if (remote?.id) {
+        recordLedger(ledger, cur, remote.id, wtRepo.name);
+        recordLedger(ledger, wtRepo.root, remote.id, wtRepo.name);
+        return { root: cur, key: `ledger:${remote.id}`, name: wtRepo.name, id: remote.id };
+      }
+      return null;
+    }
+    if (dirname(cur) === cur) break;
+  }
+  return null;
+}
+
 const firstLine = (text) => text.split("\n").find((l) => l.trim())?.trim().slice(0, 80) ?? null;
 const sha256 = (text) => createHash("sha256").update(text).digest("hex");
 
@@ -460,14 +591,14 @@ export function derive(db, config, { dirtySessions = null, full = false, failedS
   // COPY_ORDER names.
   const metaRows = db.prepare(`SELECT f.session_id, f.source, f.kind,
       FIRST_VALUE(f.source) OVER (PARTITION BY f.provider, coalesce(f.agent_id, f.session_id) ORDER BY ${COPY_ORDER}) own_source,
-      m.api_ms, m.tool_ms, m.lines_added, m.lines_removed, m.repo_url, m.target_paths
+      m.api_ms, m.tool_ms, m.lines_added, m.lines_removed, m.repo_url, m.target_paths, m.parser_state
     FROM file_meta m JOIN files f ON f.id = m.file_id ORDER BY m.file_id`).all();
   const sessionMeta = new Map();
   for (const r of metaRows) {
     if (r.source !== r.own_source) continue;
     let cur = sessionMeta.get(r.session_id);
     if (!cur) {
-      cur = { api_ms: null, tool_ms: null, lines_added: null, lines_removed: null, repo_url: null, pathWeights: {} };
+      cur = { api_ms: null, tool_ms: null, lines_added: null, lines_removed: null, repo_url: null, pathWeights: {}, ambiguousPushIds: null };
       sessionMeta.set(r.session_id, cur);
     }
     if (r.api_ms !== null) cur.api_ms = (cur.api_ms ?? 0) + r.api_ms;
@@ -480,6 +611,18 @@ export function derive(db, config, { dirtySessions = null, full = false, failedS
         const u = repoFromUrl(r.repo_url);
         if (validRepoName(u)) knownRepos.add(u);
       }
+    }
+    if (r.parser_state) {
+      try {
+        const ps = JSON.parse(r.parser_state);
+        const pushes = Array.isArray(ps?.pushIds) ? ps.pushIds : [];
+        const prs = Array.isArray(ps?.prIds) ? ps.prIds : [];
+        const amb = pushes.length > 1 ? pushes : (pushes.length === 0 && prs.length > 1 ? prs : []);
+        if (amb.length) {
+          cur.ambiguousPushIds ??= new Set();
+          for (const id of amb) if (typeof id === "string") cur.ambiguousPushIds.add(id);
+        }
+      } catch { /* ignore malformed parser_state */ }
     }
     if (r.target_paths) {
       try {
@@ -501,6 +644,24 @@ export function derive(db, config, { dirtySessions = null, full = false, failedS
   const prevReposHash = getMeta.get("known_repos_hash")?.value;
   const deriveAll = forceFull || (needLocalDerive && knownReposHash !== prevReposHash);
   const targetFiles = deriveAll ? files : files.filter((f) => expandedDirty.has(f.session_id) || metaDirty.has(f.session_id));
+  const ledger = readLedger(config);
+  const ledgerBefore = ledgerJson(ledger);
+  const wtCache = new Map();
+  const recordRepoInLedger = (repo, remote) => {
+    if (!remote?.id) return;
+    recordLedger(ledger, repo.root, remote.id, repo.name);
+    if (!wtCache.has(remote.common)) wtCache.set(remote.common, worktreePathsOf(remote.common));
+    for (const wtRoot of wtCache.get(remote.common)) recordLedger(ledger, wtRoot, remote.id, repo.name);
+  };
+  if (deriveAll) {
+    const remoteCache = gitCache.remoteCache ??= new Map();
+    const seenKeys = new Set();
+    for (const repo of gitCache.values()) {
+      if (!repo?.gitDir || seenKeys.has(repo.key ?? repo.root)) continue;
+      seenKeys.add(repo.key ?? repo.root);
+      recordRepoInLedger(repo, remoteOf(repo.gitDir, remoteCache));
+    }
+  }
 
   // The session this file continues or forks: of the sessions owning the requests it repeats, the latest to start.
   // CROSS JOIN keeps the order from the file's few repeats; left to the planner it scanned every file and request per file.
@@ -533,9 +694,11 @@ export function derive(db, config, { dirtySessions = null, full = false, failedS
     for (const f of targetFiles) {
       const ms = sessionMeta.get(f.session_id);
       // A session of another machine keeps the project that machine resolved, else its folder's name: its paths are not this disk's.
-      const resolved = failedSources.has(f.source) ? { name: existing.get(f.session_id) ?? null, id: existingIds.get(f.session_id) ?? null }
+      const prevId = existingIds.get(f.session_id);
+      const invalidated = Boolean(prevId && !ms?.repo_url && ms?.ambiguousPushIds?.has(prevId));
+      const resolved = failedSources.has(f.source) ? { name: existing.get(f.session_id) ?? null, id: prevId ?? null }
         : f.source !== "local" ? mirrorResolved(f)
-        : resolveSessionProject(f.cwd, ms?.repo_url ?? null, ms?.pathWeights ?? null, existing.get(f.session_id), existingIds.get(f.session_id), knownRepos, sortedKnown, gitCache, existsCache);
+        : resolveSessionProject(f.cwd, ms?.repo_url ?? null, ms?.pathWeights ?? null, invalidated ? undefined : existing.get(f.session_id), invalidated ? undefined : prevId, knownRepos, sortedKnown, gitCache, existsCache, ledger);
       const project = resolved.name;
 
       const t = titles.all(f.id);
@@ -614,6 +777,17 @@ export function derive(db, config, { dirtySessions = null, full = false, failedS
     throw err;
   }
   if (needLocalDerive) markRebuilds(db, prices, forceFull ? null : expandedDirty);
+  if (needLocalDerive && gitCache.remoteCache) {
+    const seenKeys = new Set();
+    for (const repo of gitCache.values()) {
+      if (!repo?.gitDir || !gitCache.remoteCache.has(repo.gitDir)) continue;
+      const k = repo.key ?? repo.root;
+      if (seenKeys.has(k)) continue;
+      seenKeys.add(k);
+      recordRepoInLedger(repo, remoteOf(repo.gitDir, gitCache.remoteCache));
+    }
+  }
+  saveLedger(config, ledger, ledgerBefore);
   saveProjects(db, config, savedProjects);
   saveProjects(db, config, savedIds, true);
   Object.assign(savedIds, readProjects(config, config.archive, true));

@@ -5,7 +5,23 @@ import { homedir } from "node:os";
 import { join, relative, resolve, sep } from "node:path";
 import { readRegular } from "../archive.mjs";
 import { createPathTracker, extractCommandDirs } from "../paths.mjs";
+import { normalizeRepositoryId } from "../project-identity.mjs";
 import { zoner } from "../zone.mjs";
+
+export function extractPushRepoUrls(text) {
+  if (typeof text !== "string" || !text) return { push: [], pr: [] };
+  const push = new Set();
+  for (const m of text.matchAll(/^To\s+(\S+)\s*$/gm)) {
+    const id = normalizeRepositoryId(m[1]);
+    if (id) push.add(id);
+  }
+  const pr = new Set();
+  for (const m of text.matchAll(/https:\/\/[a-zA-Z0-9.-]+(?::\d+)?\/[a-zA-Z0-9._-]+\/[a-zA-Z0-9._-]+(?=\/(?:pull|merge_requests)\/\d+|\/-\/merge_requests\/\d+)/g)) {
+    const id = normalizeRepositoryId(m[0]);
+    if (id) pr.add(id);
+  }
+  return { push: [...push], pr: [...pr] };
+}
 
 const isDir = (p) => {
   try {
@@ -132,9 +148,9 @@ export function createIngester(db, timeZone, hasFile = () => false) {
     cost: db.prepare(`INSERT OR REPLACE INTO cost_states(file_id, line, session_id, start_ms, cost, incomplete, api_ms, tool_ms,
       lines_added, lines_removed, model_usage) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
     title: db.prepare("INSERT OR REPLACE INTO titles(file_id, line, session_id, kind, title) VALUES (?, ?, ?, ?, ?)"),
-    getTargetPaths: db.prepare("SELECT target_paths FROM file_meta WHERE file_id = ?"),
-    upsertTargetPaths: db.prepare(`INSERT INTO file_meta(file_id, target_paths) VALUES (?, ?)
-      ON CONFLICT(file_id) DO UPDATE SET target_paths = excluded.target_paths`),
+    getFileMeta: db.prepare("SELECT target_paths, repo_url, parser_state FROM file_meta WHERE file_id = ?"),
+    upsertFileMeta: db.prepare(`INSERT INTO file_meta(file_id, target_paths, repo_url, parser_state) VALUES (?, ?, ?, ?)
+      ON CONFLICT(file_id) DO UPDATE SET target_paths = excluded.target_paths, repo_url = excluded.repo_url, parser_state = excluded.parser_state`),
   };
   const stateByFile = new Map();
   const CLAUDE_WRITE_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
@@ -156,8 +172,27 @@ export function createIngester(db, timeZone, hasFile = () => false) {
     const seen = { cwd: rec.cwd, ts: rec.timestamp, own: rec.sessionId === session };
     let st = stateByFile.get(file.id);
     if (!st) {
-      const prev = file.lines > 0 ? q.getTargetPaths.get(file.id) : null;
-      st = { launchCwd: file.cwd ?? null, cwd: file.cwd ?? null, paths: createPathTracker(prev?.target_paths ?? null), pathsDirty: false };
+      const prev = file.lines > 0 ? q.getFileMeta.get(file.id) : null;
+      let parsedState = null;
+      if (prev?.parser_state) {
+        try {
+          const raw = JSON.parse(prev.parser_state);
+          if (raw && typeof raw === "object") parsedState = raw;
+        } catch { /* ignore malformed parser_state */ }
+      }
+      const strSet = (arr) => new Set(Array.isArray(arr) ? arr.filter((x) => typeof x === "string") : []);
+      st = {
+        launchCwd: file.cwd ?? null,
+        cwd: file.cwd ?? null,
+        paths: createPathTracker(prev?.target_paths ?? null),
+        pathsDirty: false,
+        repoUrl: prev?.repo_url ?? null,
+        repoUrlDirty: false,
+        stateDirty: false,
+        pushIds: strSet(parsedState?.pushIds),
+        prIds: strSet(parsedState?.prIds),
+        bashCalls: strSet(parsedState?.bashCalls),
+      };
       stateByFile.set(file.id, st);
     }
     if (!foreign && rec.cwd) {
@@ -220,8 +255,17 @@ export function createIngester(db, timeZone, hasFile = () => false) {
             if (b.input?.file_path && st.paths.add(b.input.file_path, { isFile: true, write: false, baseCwd: st.cwd })) st.pathsDirty = true;
             if (b.input?.path && st.paths.add(b.input.path, { isFile: false, write: false, baseCwd: st.cwd })) st.pathsDirty = true;
           } else if (b.name === "Bash" && typeof b.input?.command === "string") {
-            for (const dir of extractCommandDirs(b.input.command, st.cwd)) {
+            const dirs = extractCommandDirs(b.input.command, st.cwd);
+            for (const dir of dirs) {
               if (st.paths.add(dir, { write: false })) st.pathsDirty = true;
+            }
+            if (/\bgit\s+push\b|\bgh\s+pr\s+create\b/.test(b.input.command)
+              && st.launchCwd && st.cwd === st.launchCwd
+              && dirs.every((d) => d === st.launchCwd || d.startsWith(st.launchCwd + sep))) {
+              if (!st.bashCalls.has(b.id)) {
+                st.bashCalls.add(b.id);
+                st.stateDirty = true;
+              }
             }
           }
         }
@@ -237,6 +281,20 @@ export function createIngester(db, timeZone, hasFile = () => false) {
         if (b?.type === "tool_result" && b.tool_use_id) {
           q.result.run(b.is_error ? 1 : 0, b.tool_use_id);
           q.skillResult.run(b.is_error ? 1 : 0, b.tool_use_id);
+          if (st.bashCalls.delete(b.tool_use_id)) {
+            st.stateDirty = true;
+            if (!b.is_error) {
+              const { push, pr } = extractPushRepoUrls(textOf(b.content));
+              for (const id of push) st.pushIds.add(id);
+              for (const id of pr) st.prIds.add(id);
+              const nextUrl = st.pushIds.size === 1 ? `https://${[...st.pushIds][0].slice(4)}`
+                : st.pushIds.size === 0 && st.prIds.size === 1 ? `https://${[...st.prIds][0].slice(4)}` : null;
+              if (nextUrl !== st.repoUrl) {
+                st.repoUrl = nextUrl;
+                st.repoUrlDirty = true;
+              }
+            }
+          }
         }
       }
       const body = textOf(content);
@@ -263,10 +321,14 @@ export function createIngester(db, timeZone, hasFile = () => false) {
   }
   ingestLine.flush = (fileId) => {
     const st = stateByFile.get(fileId);
-    if (!st || !st.pathsDirty) return;
+    if (!st || (!st.pathsDirty && !st.repoUrlDirty && !st.stateDirty)) return;
     st.pathsDirty = false;
-    const json = st.paths.toJSON();
-    if (json) q.upsertTargetPaths.run(fileId, json);
+    st.repoUrlDirty = false;
+    st.stateDirty = false;
+    const parserState = (st.pushIds.size || st.prIds.size || st.bashCalls.size)
+      ? JSON.stringify({ pushIds: [...st.pushIds], prIds: [...st.prIds], bashCalls: [...st.bashCalls] })
+      : null;
+    q.upsertFileMeta.run(fileId, st.paths.toJSON(), st.repoUrl, parserState);
   };
   ingestLine.reset = (fileId) => { stateByFile.delete(fileId); };
   return ingestLine;

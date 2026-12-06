@@ -178,9 +178,34 @@ test("missing name hints cannot make an uncertainty winner lose on the next deri
   assert.equal(home.run("scan").code, 0);
   assert.equal(project(home, id), "oldapp");
   rmSync(old, { recursive: true });
+  // Simulate unknown provenance without a path-ledger entry.
+  rmSync(join(home.data, "repo-ledger.json"), { force: true });
   writeTranscript(home.transcripts, "slug", id, [...tools("next", next, 3), ...tools("read", next, 100, "Read"), ...tools("real", real, 2)], { append: true });
   assert.equal(home.run("scan").code, 0);
   stable(home, id, "oldapp");
+  writeTranscript(home.transcripts, "slug", id, tools("more", next, 3), { append: true });
+  assert.equal(home.run("scan").code, 0);
+  stable(home, id, "nextapp");
+});
+
+test("deleted repo with ledger entry has known provenance and allows live target to overtake it", () => {
+  const home = makeHome();
+  const cwd = join(home.dir, "hubapp"), old = join(home.dir, "history", "realapp");
+  const real = join(home.dir, "target", "realapp"), next = join(home.dir, "nextapp");
+  for (const dir of [cwd, old, real, next]) mkdirSync(join(dir, ".git"), { recursive: true });
+  writeFileSync(join(old, ".git", "config"), '[remote "origin"]\nurl = git@github.com:synthetic/oldapp.git\n');
+  const id = sid(188);
+  const tools = (prefix, dir, n, name = "Edit") => Array.from({ length: n }, (_, i) => assistant("2026-11-01T01:00:05Z", `${prefix}${i}`, {}, {
+    rec: { cwd }, content: [{ type: "tool_use", id: `tu${prefix}${i}`, name, input: { file_path: join(dir, "main.ts") } }],
+  }));
+  writeTranscript(home.transcripts, "slug", sid(189), [user("2026-11-01T00:00:00Z", "seed", { cwd: real })]);
+  writeTranscript(home.transcripts, "slug", id, [user("2026-11-01T01:00:00Z", "work", { cwd }), ...tools("old", old, 2)]);
+  assert.equal(home.run("scan").code, 0);
+  assert.equal(project(home, id), "oldapp");
+  rmSync(old, { recursive: true });
+  writeTranscript(home.transcripts, "slug", id, [...tools("next", next, 3), ...tools("read", next, 100, "Read"), ...tools("real", real, 2)], { append: true });
+  assert.equal(home.run("scan").code, 0);
+  stable(home, id, "nextapp");
   writeTranscript(home.transcripts, "slug", id, tools("more", next, 3), { append: true });
   assert.equal(home.run("scan").code, 0);
   stable(home, id, "nextapp");

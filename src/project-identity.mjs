@@ -1,5 +1,5 @@
 // Credential-free repository identity. No subprocesses, includes or network lookups.
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 const isCanonicalHost = (host) => host === "localhost"
@@ -119,4 +119,24 @@ export function remoteOf(gitDir, cache = new Map()) {
   } catch { /* unreadable/missing config stays unknown */ }
   cache.set(gitDir, result);
   return result;
+}
+
+export function worktreePathsOf(commonGitDir) {
+  const out = [];
+  let entries;
+  try {
+    entries = readdirSync(join(commonGitDir, "worktrees"), { withFileTypes: true });
+  } catch {
+    return out;
+  }
+  for (const e of entries) {
+    if (!e.isDirectory()) continue;
+    try {
+      const raw = readFileSync(join(commonGitDir, "worktrees", e.name, "gitdir"), "utf8").trim();
+      const abs = resolve(join(commonGitDir, "worktrees", e.name), raw);
+      const root = abs.replace(/[/\\]\.git$/, "");
+      if (root && root !== abs) out.push(root);
+    } catch { /* ignore unreadable/missing worktree gitdir */ }
+  }
+  return out;
 }
