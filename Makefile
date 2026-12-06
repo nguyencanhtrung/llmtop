@@ -1,4 +1,4 @@
-.PHONY: help start stop dev build demo screenshots scan usage prices test check
+.PHONY: help install start stop dev build demo screenshots scan usage prices test check
 
 # make usage DAYS=30 BY=model; ARGS passes any other usage option, e.g. ARGS="--project alpha --json".
 DAYS ?= 14
@@ -10,6 +10,9 @@ LOG := data/serve.log
 
 help: ## List the targets
 	@grep -E '^[a-z]+:.*## ' $(MAKEFILE_LIST) | sed -E 's/:.*## /\t/' | expand -t 14
+
+install: ## Check/install Node.js (and optional ssh/rsync) and install latest llmtop
+	@./scripts/install.sh $(ARGS)
 
 # Packages are installed again whenever the lockfile changes.
 node_modules: package-lock.json

@@ -38,6 +38,12 @@ npm install -g llmtop
 llmtop start
 ```
 
+Trên máy mới chưa có Node.js/npm, chạy trình cài đặt tương tác (kiểm tra phụ thuộc, hỏi trước khi cài Node.js cục bộ cho user, rồi cài `llmtop@latest`) hoặc `make install` từ thư mục mã nguồn:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/nguyencanhtrung/llmtop/main/scripts/install.sh | bash
+```
+
 Mở <http://localhost:4310>. Dùng `llmtop stop` để dừng hoặc `npx llmtop serve` để dùng thử ngay.
 
 ## Cách hoạt động
