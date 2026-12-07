@@ -9,7 +9,7 @@
 // A POST is answered only to the page itself (see foreign). Every answer carries x-llmtop-version, so a page left open
 // across an upgrade can tell. Hosts other than localhost are answered only when the config's allowedHosts lists them.
 import { buildUsageRows } from "./dashboard.mjs";
-import { normalizeAutoScan, reloadProjectAliases, saveAutoScan } from "./config.mjs";
+import { normalizeAutoScan, reloadMachines, reloadProjectAliases, saveAutoScan } from "./config.mjs";
 import { machineStatus, syncMachines, VERSION, withScanErrors } from "./machines.mjs";
 import { scan } from "./scan.mjs";
 
@@ -90,9 +90,10 @@ export function createApi(config, { onScan = () => {}, routes: extra = {} } = {}
   let syncProgress = null;
   let syncing = null;
   let machineErrors = [];
+  const currentConfig = () => ({ ...config, machines: reloadMachines(config) });
   // One sync at a time: a refresh that arrives during one waits for it instead of starting ssh and rsync again.
   const sync = () => {
-    syncing ??= syncMachines(config, { onProgress: ({ done, total }) => { syncProgress = { reason: "update", step: "sync", done, total, bytes: 0, totalBytes: 0 }; } })
+    syncing ??= syncMachines(currentConfig(), { onProgress: ({ done, total }) => { syncProgress = { reason: "update", step: "sync", done, total, bytes: 0, totalBytes: 0 }; } })
       .finally(() => { syncing = null; syncProgress = null; });
     return syncing;
   };
@@ -101,7 +102,7 @@ export function createApi(config, { onScan = () => {}, routes: extra = {} } = {}
     scanPending = true;
     const done = queue.then(async () => {
       try {
-        const t = await scan(config, { onProgress: (p) => { progress = p; } });
+        const t = await scan(currentConfig(), { onProgress: (p) => { progress = p; } });
         machineErrors = t.machineErrors;
         const hasDataChanges = (t.files + t.records + t.copied + t.generations) > 0;
         const priceErrors = t.prices?.errors ?? [];
@@ -139,7 +140,10 @@ export function createApi(config, { onScan = () => {}, routes: extra = {} } = {}
   reschedule();
   const routes = {
     ...extra,
-    "GET /api/data": () => ({ ...buildUsageRows({ ...config, projectAliases: reloadProjectAliases(config) }), machines: withScanErrors(machineStatus(config), machineErrors), autoScan }),
+    "GET /api/data": () => {
+      const live = { ...currentConfig(), projectAliases: reloadProjectAliases(config) };
+      return { ...buildUsageRows(live), machines: withScanErrors(machineStatus(live), machineErrors), autoScan };
+    },
     "POST /api/settings": (_url, _machines, next) => {
       saveAutoScan(config, next);
       autoScan = next;
@@ -149,7 +153,7 @@ export function createApi(config, { onScan = () => {}, routes: extra = {} } = {}
     },
     "POST /api/scan": async (url, machines) => {
       try {
-        const t = await scan(config, { onProgress: (p) => { progress = p; } });
+        const t = await scan(currentConfig(), { onProgress: (p) => { progress = p; } });
         machineErrors = t.machineErrors;
         onScan(t, withScanErrors(machines, machineErrors));
         return { files: t.files, sessions: t.sessions, records: t.records, errors: t.prices.errors };

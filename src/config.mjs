@@ -100,7 +100,7 @@ export function normalizeProjectAliases(raw, where = "config") {
   return Object.fromEntries(Object.entries(map).sort(([a], [b]) => a.localeCompare(b)));
 }
 
-export function reloadProjectAliases(config) {
+function readConfigField(config, field, normalize) {
   if (config?.configPath) {
     if (!existsSync(config.configPath)) return {};
     let raw;
@@ -109,10 +109,14 @@ export function reloadProjectAliases(config) {
     } catch (err) {
       throw new Error(`cannot read config ${config.configPath}: ${err.message}`);
     }
-    return normalizeProjectAliases(raw?.projectAliases, config.configPath);
+    return normalize(raw?.[field], config.configPath);
   }
-  return normalizeProjectAliases(config?.projectAliases, "config");
+  return normalize(config?.[field], "config");
 }
+
+export const reloadProjectAliases = (config) => readConfigField(config, "projectAliases", normalizeProjectAliases);
+
+export const reloadMachines = (config) => readConfigField(config, "machines", normalizeMachines);
 
 export const DEFAULT_AUTO_SCAN = Object.freeze({ enabled: false, intervalSec: 60 });
 export const MIN_AUTO_SCAN_SEC = 15;

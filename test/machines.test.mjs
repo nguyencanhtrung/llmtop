@@ -668,6 +668,29 @@ test("POST /api/scan stays on this machine unless asked for the machines, and /a
   });
 });
 
+test("a machine added to config.json while serve is running is listed in /api/data and synced on POST /api/scan?machines=1", needsRsync, async () => {
+  const { w, local, server: remote } = twoMachines();
+  const rawBefore = JSON.parse(readFileSync(local.config, "utf8"));
+  const boxEntry = rawBefore.machines.box;
+  writeFileSync(local.config, JSON.stringify({ ...rawBefore, machines: {} }));
+
+  await withServer(w, loadConfig(local.config), async ({ post, machines }) => {
+    assert.equal((await post("/api/scan")).status, 200);
+    assert.deepEqual(await machines(), []);
+
+    writeFileSync(local.config, JSON.stringify({ ...rawBefore, machines: { box: boxEntry } }));
+    assert.deepEqual(await machines(), [{ name: "box", host: "box", ok: false, error: null, lastAttempt: null, lastSuccess: null }]);
+
+    assert.equal((await post("/api/scan?machines=1")).status, 200);
+    assert.ok(existsSync(join(remote.data, "archive")), "the newly added server scanned");
+    const [box, ...rest] = await machines();
+    assert.deepEqual(rest, []);
+    assert.equal(box.name, "box");
+    assert.equal(box.ok, true);
+    assert.match(box.lastSuccess, ISO);
+  });
+});
+
 test("a POST another web site could send is refused: no scan runs and no ssh starts", needsRsync, async () => {
   const w = world(["alpha"]);
   await withServer(w, w.config(), async ({ port, send, scans }) => {
