@@ -11,6 +11,7 @@ llmtop usage --days 14 --by provider --json
 llmtop usage --since 2026-01-01 --until 2026-01-31 --provider claude --by day --json
 llmtop usage --days 7 --machine local --by session --json
 llmtop usage --days 30 --by skill --json
+llmtop sessions --cwd /path/to/repo --limit 5 --tail --json
 llmtop prices --json
 llmtop machine list --json
 ```
@@ -20,7 +21,8 @@ llmtop machine list --json
 - Filters can be combined. Use `--provider claude|codex|agy`, `--machine local` or a registered name, `--project ID_OR_NAME`, `--model FAMILY`, and `--effort LEVEL`. `--project` accepts a stable project ID (from `--by project --json` `key`), a mapped raw ID in `projectAliases`, or a unique project name. Discover filter values with the corresponding unfiltered grouping.
 - Usage JSON returns `from`, `to`, `total` and `groups[].rows`. For `--by project`, each row uses the stable project ID in `key` and its display name in `label`. The token fields are `i` (uncached input), `cr` (cache read), `cw` (cache write), `o` (output), `th` (reported thinking within output), and `tokens` (total). `q` is the request count and `c` is cost in USD. Read `unpriced` and `total.costGaps` when reporting costs.
 - `show SESSION:LINE` and `show SESSION/AGENT:LINE` return one raw archived record. Use an unambiguous session ID prefix and a 1-based archived line number. Raw records can contain prompts, tool output, and paths.
-- `usage`, `prices` and `show` can rebuild an older index from local data and report the rebuild on stderr. If no index exists, initialize it with `LLMTOP_NO_SYNC=1 llmtop scan`.
+- `sessions [--cwd PATH] [--limit N] [--tail] [--no-scan] [--json]` lists recent sessions ordered by `last_ts DESC` (default limit `10`). Unless `--no-scan` is passed, it runs a local-only scan first so freshly written transcripts are indexed without SSH sync. When `--cwd` is given, it canonicalizes the path and matches against the session's canonical `cwd`. When `--tail` is passed, each session includes `tail.last_user` (up to 500 chars) and `tail.last_assistant` (text-only, up to 800 chars, excluding tool calls and thinking).
+- `usage`, `sessions`, `prices` and `show` can rebuild an older index from local data and report the rebuild on stderr. If no index exists, initialize it with `LLMTOP_NO_SYNC=1 llmtop scan`.
 
 When the dashboard is running, `GET /api/data` returns the dashboard dataset and machine sync status. `GET /api/scan/progress` reports scan progress. Use `llmtop usage --json` for filtered aggregate queries.
 

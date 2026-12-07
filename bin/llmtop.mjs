@@ -8,6 +8,7 @@ import { pricesCommand } from "../src/prices-command.mjs";
 import { startCommand, stopCommand, writeServerState } from "../src/process.mjs";
 import { scan, scanReport } from "../src/scan.mjs";
 import { serve } from "../src/serve.mjs";
+import { sessionsCommand } from "../src/sessions-command.mjs";
 import { show } from "../src/show.mjs";
 import { uninstallCommand } from "../src/uninstall.mjs";
 import { updateCommand } from "../src/update.mjs";
@@ -24,6 +25,8 @@ const USAGE = `usage: llmtop <command> [options]
   machine list [--json]                 the registered machines with their last sync
   machine remove <name>                 forget a machine and delete its copied archive
   show <session>:<line>                 print one archived record
+  sessions [--cwd path] [--limit n] [--tail] [--no-scan] [--json]
+                                        recent sessions, optionally filtered by working directory
   usage [--days n | --since d --until d] [--by day|model|provider|machine|effort|project|session|hour|tool|skill|subagent]
         [--provider name] [--machine name] [--project name] [--model family] [--effort level]
                                         usage and cost; --machine takes a registered machine, or local for this one
@@ -95,6 +98,7 @@ const COMMANDS = {
   show: rebuildingIfStale(async ({ config, positional, out }) => {
     out.write(`${await show(config, positional[0])}\n`);
   }),
+  sessions: rebuildingIfStale(sessionsCommand),
   usage: rebuildingIfStale(usageCommand),
   async serve({ config, options, out }) {
     const port = parsePort(options, config);
@@ -145,7 +149,7 @@ const COMMANDS = {
 };
 
 // Options are --name value or --flag; FLAGS lists the ones without a value.
-const FLAGS = new Set(["json", "check", "force", "purge", "dry-run", "yes", "daemon"]);
+const FLAGS = new Set(["json", "check", "force", "purge", "dry-run", "yes", "daemon", "tail", "no-scan"]);
 const LENIENT_CONFIG_COMMANDS = new Set(["stop", "update", "uninstall"]);
 function parseArgs(argv) {
   const positional = [];
