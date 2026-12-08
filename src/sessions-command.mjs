@@ -4,6 +4,7 @@ import { archiveFileOf, archiveLines } from "./archive.mjs";
 import { COPY_ORDER, readDb } from "./db.mjs";
 import { int, localTime, table } from "./format.mjs";
 import { withLock } from "./lock.mjs";
+import { unwrapAgyUserInput } from "./providers/agy.mjs";
 import { scan } from "./scan.mjs";
 
 const DEFAULT_LIMIT = 10;
@@ -174,7 +175,9 @@ export async function sessionsCommand({ config, options, out }) {
       const provider = row.provider ?? row.file_provider ?? null;
       const source = row.source ?? row.file_source ?? "local";
       const compactions = compactionCount.get(row.id)?.n ?? 0;
-      const lastUser = lastUserStmt ? capText(lastUserStmt.get(row.id)?.text ?? null, USER_TAIL_MAX) : null;
+      const rawLastUser = lastUserStmt ? lastUserStmt.get(row.id)?.text ?? null : null;
+      const cleanLastUser = rawLastUser === null ? null : (provider === "agy" ? unwrapAgyUserInput(rawLastUser) : rawLastUser);
+      const lastUser = capText(cleanLastUser, USER_TAIL_MAX);
       const mainFile = row.file_path
         ? { source: row.file_source ?? source, provider: row.file_provider ?? provider, path: row.file_path }
         : null;

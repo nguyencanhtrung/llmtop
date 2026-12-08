@@ -12,6 +12,17 @@ import { zoner } from "../zone.mjs";
 export const defaultPath = () => "~/.gemini/antigravity-cli";
 export const label = "Antigravity";
 
+/** Strip Antigravity XML prompt wrappers (<USER_REQUEST>, <ADDITIONAL_METADATA>, <USER_SETTINGS_CHANGE>). */
+export function unwrapAgyUserInput(text) {
+  if (typeof text !== "string") return "";
+  const req = text.match(/<USER_REQUEST>\r?\n?([\s\S]*?)\r?\n?<\/USER_REQUEST>/);
+  if (req) return req[1].trim();
+  return text
+    .replace(/<ADDITIONAL_METADATA>[\s\S]*?<\/ADDITIONAL_METADATA>/g, "")
+    .replace(/<USER_SETTINGS_CHANGE>[\s\S]*?<\/USER_SETTINGS_CHANGE>/g, "")
+    .trim();
+}
+
 const isDir = (p) => {
   try {
     return statSync(p).isDirectory();
@@ -348,7 +359,7 @@ export function createIngester(db, timeZone) {
       q.record.run(id, file.id, line, rec.type, ts);
       added = q.compaction.run(id, file.id, line, session, agent, ts).changes;
     } else if (rec.type === "USER_INPUT") {
-      const body = typeof rec.content === "string" ? rec.content.trim() : "";
+      const body = typeof rec.content === "string" ? unwrapAgyUserInput(rec.content) : "";
       if ((!rec.source || rec.source === "USER_EXPLICIT") && body) {
         q.record.run(uuid, file.id, line, rec.type, ts);
         q.owner.run(uuid, file.id, line, session, ts, "typed", body);

@@ -287,3 +287,74 @@ test("sessions --tail --no-scan returns last_assistant: null on corrupt .zst arc
 
   rmSync(home.dir, { recursive: true, force: true });
 });
+
+test("sessions --tail strips Antigravity USER_REQUEST and ADDITIONAL_METADATA wrappers", () => {
+  const dir = mkdtempSync(join(tmpdir(), "llmtop-sessions-agy-wrap-"));
+  const agyRoot = join(dir, "agy");
+  const repo = join(dir, "work", "agy-wrap");
+  mkdirSync(join(repo, ".git"), { recursive: true });
+
+  const id = sid(32);
+  const logDir = join(agyRoot, "brain", id, ".system_generated", "logs");
+  mkdirSync(logDir, { recursive: true });
+  const sumDb = new DatabaseSync(join(agyRoot, "conversation_summaries.db"));
+  sumDb.exec("CREATE TABLE conversation_summaries(conversation_id TEXT PRIMARY KEY, title TEXT, workspace_uris TEXT, parent_conversation_id TEXT, agent_name TEXT);");
+  sumDb.prepare("INSERT INTO conversation_summaries VALUES (?, ?, ?, ?, ?)").run(
+    id, "Agy wrapped user", JSON.stringify([pathToFileURL(repo).href]), "", "",
+  );
+  sumDb.close();
+
+  writeFileSync(
+    join(logDir, "transcript.jsonl"),
+    jsonl([
+      {
+        step_index: 0,
+        source: "USER_EXPLICIT",
+        type: "USER_INPUT",
+        status: "DONE",
+        created_at: "2026-12-08T01:00:00Z",
+        content: "<USER_REQUEST>\nfix the race condition\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nThe current local time is: 2026-12-08T08:00:00+07:00.\n</ADDITIONAL_METADATA>",
+      },
+      {
+        step_index: 1,
+        type: "PLANNER_RESPONSE",
+        status: "DONE",
+        created_at: "2026-12-08T01:00:05Z",
+        model: "gemini-3.1-pro",
+        content: "Fixed and verified.",
+        tool_calls: [{ name: "read_file", args: { Path: join(repo, "index.js") } }],
+        usage: { input_tokens: 100, output_tokens: 20, cache_read_tokens: 0 },
+      },
+    ]),
+  );
+
+  const cfg = join(dir, "llmtop.config.json");
+  writeFileSync(cfg, JSON.stringify({
+    providers: { agy: { transcripts: agyRoot } },
+    data: "data",
+    prices: "prices.md",
+    timeZone: "Etc/GMT-7",
+  }));
+
+  const r1 = runLlmtop(cfg, ["sessions", "--cwd", repo, "--limit", "1", "--tail", "--json"]);
+  assert.equal(r1.code, 0, r1.stderr);
+  const s1 = JSON.parse(r1.stdout).sessions[0];
+  assert.ok(s1);
+  assert.equal(s1.tail.last_user, "fix the race condition");
+  assert.equal(s1.tail.last_assistant, "Fixed and verified.");
+
+  // Simulate an older DB row that still holds raw XML wrappers and verify read-time unwrapping.
+  const db = new DatabaseSync(join(dir, "data", "usage.db"));
+  db.prepare("UPDATE owner_messages SET text = ? WHERE session_id = ?").run(
+    "<USER_REQUEST>\nlegacy row text\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\ntime\n</ADDITIONAL_METADATA>",
+    id,
+  );
+  db.close();
+
+  const r2 = runLlmtop(cfg, ["sessions", "--cwd", repo, "--no-scan", "--limit", "1", "--tail", "--json"]);
+  assert.equal(r2.code, 0, r2.stderr);
+  const s2 = JSON.parse(r2.stdout).sessions[0];
+  assert.equal(s2.tail.last_user, "legacy row text");
+
+  rmSync(dir, { recursive: true, force: true });
+});
