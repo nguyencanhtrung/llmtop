@@ -40,7 +40,7 @@ export function buildOverviewVM(M: Model, F: Fact[], list: string[], filter: Fil
     sessions: daily((x) => new Set(x.map((y) => y.s)).size),
     hit: daily((x) => totals(M, x).hit),
     saved: daily((x) => x.reduce((n, y) => n + y.sv, 0)),
-    speed: daily((x) => totals(M, x).tps),
+    speed: daily((x) => totals(M, x).tps ?? 0),
   };
   return { now, prev, totalTokens: tokenVolume(now), rereadNow: reread(now), rereadPrev: prev ? reread(prev) || undefined : undefined, series, slots, hourly, split, groupIds: groups, rows, sums, rowTotals, peak, average, activeCols, projects, top };
 }
