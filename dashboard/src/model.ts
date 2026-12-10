@@ -154,7 +154,7 @@ export function totals(M: Model, F: Fact[]) {
   for (const f of F) { a.o += f.o; a.c += f.c; a.i += f.i; a.cr += f.cr; a.cw += f.cw; a.q += f.q; a.th += f.th; a.sv += f.sv; a.sess.add(f.s); f.k?.forEach((x, j) => { a.k[j] += x; }); }
   const ss = [...a.sess].map((s) => M.sessions[s]);
   a.n = a.sess.size; a.hit = a.cr / (a.cr + a.cw + a.i || 1); a.ctx = context(a);
-  // Speed counts only sessions that record API time.
+  // Speed counts only sessions that record API time (host cost-state, or provisional api-request spans while running).
   const timed = ss.filter((s) => s.api > 0);
   const api = timed.reduce((n, s) => n + s.api, 0);
   a.tps = api > 0 ? timed.reduce((n, s) => n + s.out, 0) / api : null;

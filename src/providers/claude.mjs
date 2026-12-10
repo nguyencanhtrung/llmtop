@@ -155,6 +155,7 @@ export function createIngester(db, timeZone, hasFile = () => false) {
   const stateByFile = new Map();
   const CLAUDE_WRITE_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
   const CLAUDE_READ_TOOLS = new Set(["Read", "Grep", "Glob"]);
+  const MAX_API_SPAN_MS = 600_000;
 
   // file: { id, kind, session_id, agent_id }. Returns how many records were added, and the line's cwd and timestamp.
   function ingestLine(file, line, text) {
@@ -273,14 +274,17 @@ export function createIngester(db, timeZone, hasFile = () => false) {
           u.output_tokens_details?.thinking_tokens ?? 0, u.cache_read_input_tokens ?? 0, u.cache_creation_input_tokens ?? 0,
           u.cache_creation?.ephemeral_1h_input_tokens ?? null);
       }
+      // Provisional API time for running sessions before Claude writes cost-state;
+      // derive.mjs always prefers cost_states.api_ms once present.
       if (msg.id && msg.model !== "<synthetic>" && rec.timestamp && typeof rec.requestRef === "string") {
         const tsMs = Date.parse(rec.timestamp);
         if (Number.isFinite(tsMs)) {
           if (st.lastApiSpan && st.lastApiSpan.msgId === msg.id) {
-            const extra = tsMs - st.lastApiSpan.endMs;
-            if (extra > 0 && tsMs - st.lastApiSpan.startMs < 600_000) {
+            const cappedEnd = Math.min(tsMs, st.lastApiSpan.startMs + MAX_API_SPAN_MS);
+            const extra = cappedEnd - st.lastApiSpan.endMs;
+            if (extra > 0) {
               st.apiMs += Math.round(extra);
-              st.lastApiSpan.endMs = tsMs;
+              st.lastApiSpan.endMs = cappedEnd;
               st.apiMsDirty = true;
               st.stateDirty = true;
             }
@@ -288,12 +292,13 @@ export function createIngester(db, timeZone, hasFile = () => false) {
             const startMs = st.apiStarts.get(rec.requestRef);
             st.apiStarts.delete(rec.requestRef);
             const dt = tsMs - startMs;
-            if (dt >= 0 && dt < 600_000) {
-              if (dt > 0) {
-                st.apiMs += Math.round(dt);
+            if (dt >= 0) {
+              const clamped = Math.min(dt, MAX_API_SPAN_MS);
+              if (clamped > 0) {
+                st.apiMs += Math.round(clamped);
                 st.apiMsDirty = true;
               }
-              st.lastApiSpan = { msgId: msg.id, startMs, endMs: tsMs };
+              st.lastApiSpan = { msgId: msg.id, startMs, endMs: startMs + clamped };
             }
             st.stateDirty = true;
           }

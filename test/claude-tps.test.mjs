@@ -93,17 +93,31 @@ test("claude incremental scan across api-request and multi-block assistant match
     assistant("2026-12-10T02:00:05.000Z", "ma", { output_tokens: 300 }, { rec: { cwd: repo, requestRef: "req-a" } }),
   ], { append: true });
   assert.equal(home.run("scan").code, 0);
-  assert.deepEqual(readApiMs(home, s), { sessionApiMs: 5000, fileMetaApiMs: 5000, generation: 0 });
+  const incResult = readApiMs(home, s);
+  assert.deepEqual(incResult, { sessionApiMs: 5000, fileMetaApiMs: 5000, generation: 0 });
+
+  // Compare against a fresh full scan of the identical final transcript
+  const fullHome = makeHome();
+  const fullRepo = join(fullHome.dir, "work", "inc");
+  mkdirSync(join(fullRepo, ".git"), { recursive: true });
+  writeTranscript(fullHome.transcripts, "inc", s, [
+    user("2026-12-10T02:00:00.000Z", "task", { cwd: fullRepo }),
+    apiReq("2026-12-10T02:00:00.000Z", "req-a", s),
+    assistant("2026-12-10T02:00:02.000Z", "ma", { output_tokens: 100 }, { rec: { cwd: fullRepo, requestRef: "req-a" } }),
+    assistant("2026-12-10T02:00:05.000Z", "ma", { output_tokens: 300 }, { rec: { cwd: fullRepo, requestRef: "req-a" } }),
+  ]);
+  assert.equal(fullHome.run("scan").code, 0);
+  assert.deepEqual(incResult, readApiMs(fullHome, s));
 });
 
-test("claude api_ms guardrails ignore negative, >=600s, synthetic, and foreign api-request spans", () => {
+test("claude api_ms guardrails clamp >=600s spans and ignore negative, synthetic, and foreign api-request", () => {
   const home = makeHome();
   const repo = join(home.dir, "work", "guard");
   mkdirSync(join(repo, ".git"), { recursive: true });
   const orig = sid(212);
   const s = sid(213);
 
-  // Originating session exists so foreign records in `s` are ignored.
+  // Originating session exists so foreign api-request records in `s` are ignored.
   writeTranscript(home.transcripts, "guard", orig, [
     user("2026-12-10T03:00:00.000Z", "orig", { cwd: repo }),
     apiReq("2026-12-10T03:00:00.000Z", "req-orig", orig),
@@ -112,23 +126,24 @@ test("claude api_ms guardrails ignore negative, >=600s, synthetic, and foreign a
 
   writeTranscript(home.transcripts, "guard", s, [
     user("2026-12-10T03:01:00.000Z", "guard", { cwd: repo }),
-    // Foreign api-request from `orig`
+    // Foreign api-request (sessionId: orig) referenced by a LOCAL assistant record -> 0ms
     apiReq("2026-12-10T03:01:00.000Z", "req-foreign", orig),
-    assistant("2026-12-10T03:01:02.000Z", "m-foreign", { output_tokens: 10 }, { rec: { cwd: repo, sessionId: orig, requestRef: "req-foreign" } }),
-    // Negative delta
+    assistant("2026-12-10T03:01:02.000Z", "m-foreign", { output_tokens: 10 }, { rec: { cwd: repo, requestRef: "req-foreign" } }),
+    // Negative delta -> 0ms
     apiReq("2026-12-10T03:02:05.000Z", "req-neg", s),
     assistant("2026-12-10T03:02:01.000Z", "m-neg", { output_tokens: 10 }, { rec: { cwd: repo, requestRef: "req-neg" } }),
-    // >= 600_000 ms delta
+    // >= 600_000 ms span clamps to 600_000 ms; a subsequent block beyond 600s adds 0 extra
     apiReq("2026-12-10T03:03:00.000Z", "req-huge", s),
     assistant("2026-12-10T03:13:00.000Z", "m-huge", { output_tokens: 10 }, { rec: { cwd: repo, requestRef: "req-huge" } }),
-    // <synthetic> model
+    assistant("2026-12-10T03:15:00.000Z", "m-huge", { output_tokens: 20 }, { rec: { cwd: repo, requestRef: "req-huge" } }),
+    // <synthetic> model -> 0ms
     apiReq("2026-12-10T03:20:00.000Z", "req-syn", s),
     assistant("2026-12-10T03:20:03.000Z", "m-syn", { output_tokens: 10 }, { model: "<synthetic>", rec: { cwd: repo, requestRef: "req-syn" } }),
-    // One valid 1.5s span so we confirm only valid spans are counted
+    // One valid 1.5s span -> total = 600_000 + 1500 = 601_500 ms
     apiReq("2026-12-10T03:25:00.000Z", "req-ok", s),
     assistant("2026-12-10T03:25:01.500Z", "m-ok", { output_tokens: 150 }, { rec: { cwd: repo, requestRef: "req-ok" } }),
   ]);
 
   assert.equal(home.run("scan").code, 0);
-  assert.deepEqual(readApiMs(home, s), { sessionApiMs: 1500, fileMetaApiMs: 1500, generation: 0 });
+  assert.deepEqual(readApiMs(home, s), { sessionApiMs: 601_500, fileMetaApiMs: 601_500, generation: 0 });
 });

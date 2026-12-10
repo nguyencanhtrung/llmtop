@@ -360,7 +360,7 @@ export function totals(rows, F) {
     sess.add(f.s);
   }
   const ss = [...sess].map((s) => rows.sessions[s]);
-  // Speed counts only sessions whose host record gives API time; a running session has none yet.
+  // Speed counts only sessions that record API time (host cost-state, or provisional api-request spans while running).
   const timed = ss.filter((s) => s.api > 0), api = timed.reduce((n, s) => n + s.api, 0);
   return { ...a, tokens: a.i + a.cr + a.cw + a.o, rebuild: rebuildTotals(F), sessions: sess.size, hit: a.cr / (a.cr + a.cw + a.i || 1), tps: api ? timed.reduce((n, s) => n + s.out, 0) / api : null, costGaps: ss.filter((s) => s.costState !== "ok"),
     unpriced: [...new Set(ss.flatMap((s) => s.unpriced))].sort() };
