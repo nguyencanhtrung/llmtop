@@ -150,13 +150,14 @@ export function byDayKinds(F: Fact[], list: (string | number)[]) {
 
 export type Totals = ReturnType<typeof totals>;
 export function totals(M: Model, F: Fact[]) {
-  const a = { o: 0, c: 0, i: 0, cr: 0, cw: 0, q: 0, th: 0, sv: 0, n: 0, hit: 0, ctx: 0, tps: 0, k: [0, 0, 0, 0], sess: new Set<number>() };
+  const a = { o: 0, c: 0, i: 0, cr: 0, cw: 0, q: 0, th: 0, sv: 0, n: 0, hit: 0, ctx: 0, tps: null as number | null, k: [0, 0, 0, 0], sess: new Set<number>() };
   for (const f of F) { a.o += f.o; a.c += f.c; a.i += f.i; a.cr += f.cr; a.cw += f.cw; a.q += f.q; a.th += f.th; a.sv += f.sv; a.sess.add(f.s); f.k?.forEach((x, j) => { a.k[j] += x; }); }
   const ss = [...a.sess].map((s) => M.sessions[s]);
   a.n = a.sess.size; a.hit = a.cr / (a.cr + a.cw + a.i || 1); a.ctx = context(a);
-  // Speed counts only sessions whose host record gives API time; a running session has none yet.
+  // Speed counts only sessions that record API time.
   const timed = ss.filter((s) => s.api > 0);
-  a.tps = timed.reduce((n, s) => n + s.out, 0) / (timed.reduce((n, s) => n + s.api, 0) || 1);
+  const api = timed.reduce((n, s) => n + s.api, 0);
+  a.tps = api > 0 ? timed.reduce((n, s) => n + s.out, 0) / api : null;
   return a;
 }
 

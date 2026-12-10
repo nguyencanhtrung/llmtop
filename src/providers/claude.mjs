@@ -148,9 +148,9 @@ export function createIngester(db, timeZone, hasFile = () => false) {
     cost: db.prepare(`INSERT OR REPLACE INTO cost_states(file_id, line, session_id, start_ms, cost, incomplete, api_ms, tool_ms,
       lines_added, lines_removed, model_usage) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
     title: db.prepare("INSERT OR REPLACE INTO titles(file_id, line, session_id, kind, title) VALUES (?, ?, ?, ?, ?)"),
-    getFileMeta: db.prepare("SELECT target_paths, repo_url, parser_state FROM file_meta WHERE file_id = ?"),
-    upsertFileMeta: db.prepare(`INSERT INTO file_meta(file_id, target_paths, repo_url, parser_state) VALUES (?, ?, ?, ?)
-      ON CONFLICT(file_id) DO UPDATE SET target_paths = excluded.target_paths, repo_url = excluded.repo_url, parser_state = excluded.parser_state`),
+    getFileMeta: db.prepare("SELECT api_ms, target_paths, repo_url, parser_state FROM file_meta WHERE file_id = ?"),
+    upsertFileMeta: db.prepare(`INSERT INTO file_meta(file_id, api_ms, target_paths, repo_url, parser_state) VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(file_id) DO UPDATE SET api_ms = excluded.api_ms, target_paths = excluded.target_paths, repo_url = excluded.repo_url, parser_state = excluded.parser_state`),
   };
   const stateByFile = new Map();
   const CLAUDE_WRITE_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
@@ -181,9 +181,26 @@ export function createIngester(db, timeZone, hasFile = () => false) {
         } catch { /* ignore malformed parser_state */ }
       }
       const strSet = (arr) => new Set(Array.isArray(arr) ? arr.filter((x) => typeof x === "string") : []);
+      const apiStarts = new Map();
+      if (Array.isArray(parsedState?.apiStarts)) {
+        for (const pair of parsedState.apiStarts) {
+          if (Array.isArray(pair) && typeof pair[0] === "string" && pair[0] && Number.isFinite(pair[1])) {
+            apiStarts.set(pair[0], pair[1]);
+          }
+        }
+      }
+      const rawSpan = parsedState?.lastApiSpan;
+      const lastApiSpan = rawSpan && typeof rawSpan === "object" && typeof rawSpan.msgId === "string" && rawSpan.msgId
+        && Number.isFinite(rawSpan.startMs) && Number.isFinite(rawSpan.endMs)
+        ? { msgId: rawSpan.msgId, startMs: rawSpan.startMs, endMs: rawSpan.endMs }
+        : null;
       st = {
         launchCwd: file.cwd ?? null,
         cwd: file.cwd ?? null,
+        apiMs: prev?.api_ms ?? 0,
+        apiMsDirty: false,
+        apiStarts,
+        lastApiSpan,
         paths: createPathTracker(prev?.target_paths ?? null),
         pathsDirty: false,
         repoUrl: prev?.repo_url ?? null,
@@ -220,6 +237,17 @@ export function createIngester(db, timeZone, hasFile = () => false) {
       q.title.run(file.id, line, session, "ai", rec.aiTitle);
       return { added: 1, ...seen };
     }
+    if (rec.type === "api-request") {
+      if (!(foreign && hasFile(rec.sessionId)) && typeof rec.id === "string" && rec.id && rec.timestamp) {
+        const tsMs = Date.parse(rec.timestamp);
+        if (Number.isFinite(tsMs)) {
+          st.apiStarts.set(rec.id, tsMs);
+          if (st.apiStarts.size > 32) st.apiStarts.delete(st.apiStarts.keys().next().value);
+          st.stateDirty = true;
+        }
+      }
+      return { added: 0, ...seen };
+    }
     if (!rec.uuid) return { added: 0, ...seen };
 
     // A copied record belongs to the file of the session that wrote it, whichever file is read first;
@@ -244,6 +272,32 @@ export function createIngester(db, timeZone, hasFile = () => false) {
           rec.effort ?? null, file.kind === "sub" ? 1 : 0, u.input_tokens ?? 0, u.output_tokens ?? 0,
           u.output_tokens_details?.thinking_tokens ?? 0, u.cache_read_input_tokens ?? 0, u.cache_creation_input_tokens ?? 0,
           u.cache_creation?.ephemeral_1h_input_tokens ?? null);
+      }
+      if (msg.id && msg.model !== "<synthetic>" && rec.timestamp && typeof rec.requestRef === "string") {
+        const tsMs = Date.parse(rec.timestamp);
+        if (Number.isFinite(tsMs)) {
+          if (st.lastApiSpan && st.lastApiSpan.msgId === msg.id) {
+            const extra = tsMs - st.lastApiSpan.endMs;
+            if (extra > 0 && tsMs - st.lastApiSpan.startMs < 600_000) {
+              st.apiMs += Math.round(extra);
+              st.lastApiSpan.endMs = tsMs;
+              st.apiMsDirty = true;
+              st.stateDirty = true;
+            }
+          } else if (st.apiStarts.has(rec.requestRef)) {
+            const startMs = st.apiStarts.get(rec.requestRef);
+            st.apiStarts.delete(rec.requestRef);
+            const dt = tsMs - startMs;
+            if (dt >= 0 && dt < 600_000) {
+              if (dt > 0) {
+                st.apiMs += Math.round(dt);
+                st.apiMsDirty = true;
+              }
+              st.lastApiSpan = { msgId: msg.id, startMs, endMs: tsMs };
+            }
+            st.stateDirty = true;
+          }
+        }
       }
       for (const b of Array.isArray(msg.content) ? msg.content : []) {
         if (b?.type === "tool_use" && b.id) {
@@ -321,14 +375,19 @@ export function createIngester(db, timeZone, hasFile = () => false) {
   }
   ingestLine.flush = (fileId) => {
     const st = stateByFile.get(fileId);
-    if (!st || (!st.pathsDirty && !st.repoUrlDirty && !st.stateDirty)) return;
+    if (!st || (!st.apiMsDirty && !st.pathsDirty && !st.repoUrlDirty && !st.stateDirty)) return;
+    st.apiMsDirty = false;
     st.pathsDirty = false;
     st.repoUrlDirty = false;
     st.stateDirty = false;
-    const parserState = (st.pushIds.size || st.prIds.size || st.bashCalls.size)
-      ? JSON.stringify({ pushIds: [...st.pushIds], prIds: [...st.prIds], bashCalls: [...st.bashCalls] })
-      : null;
-    q.upsertFileMeta.run(fileId, st.paths.toJSON(), st.repoUrl, parserState);
+    const stateOut = {};
+    if (st.pushIds.size) stateOut.pushIds = [...st.pushIds];
+    if (st.prIds.size) stateOut.prIds = [...st.prIds];
+    if (st.bashCalls.size) stateOut.bashCalls = [...st.bashCalls];
+    if (st.apiStarts.size) stateOut.apiStarts = [...st.apiStarts];
+    if (st.lastApiSpan) stateOut.lastApiSpan = st.lastApiSpan;
+    const parserState = Object.keys(stateOut).length ? JSON.stringify(stateOut) : null;
+    q.upsertFileMeta.run(fileId, st.apiMs > 0 ? st.apiMs : null, st.paths.toJSON(), st.repoUrl, parserState);
   };
   ingestLine.reset = (fileId) => { stateByFile.delete(fileId); };
   return ingestLine;

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { behavior, buildModel, byDayKinds, context, costParts, providerOptions, rebuilds, skillUses, vsHigh, type Fact, type Model, type Payload } from "./model.ts";
+import { behavior, buildModel, byDayKinds, context, costParts, providerOptions, rebuilds, skillUses, totals, vsHigh, type Fact, type Model, type Payload } from "./model.ts";
 import { parseUrl } from "./state.ts";
 
 const fact = (rb: number[] | null): Fact => ({ s: 0, d: "2026-11-01", h: 0, m: 0, sub: 0, e: 0, q: 1, i: 0, o: 0, cr: 0, cw: 0, th: 0, c: 0, rb, k: null, sv: 0, tc: 0, te: 0, ot: 0 });
@@ -107,4 +107,19 @@ test("mColor assigns 16 distinct colors skipping unknown as c0", () => {
   const nonUnknown = models.map((_, i) => i).filter((i) => i !== 10).map((i) => m.mColor(i));
   assert.deepEqual(nonUnknown.slice(0, 16), Array.from({ length: 16 }, (_, i) => `c${i + 1}`));
   assert.equal(nonUnknown[16], "c1");
+});
+
+test("totals returns tps: null when no session has api > 0, and computes tps when timed sessions exist", () => {
+  const f = (s: number, o: number): Fact => ({ ...fact(null), s, o });
+  const untimed = {
+    sessions: [{ api: 0, out: 100 }, { api: 0, out: 200 }],
+    facts: [f(0, 100), f(1, 200)],
+  } as unknown as Model;
+  assert.equal(totals(untimed, untimed.facts).tps, null);
+
+  const mixed = {
+    sessions: [{ api: 0, out: 100 }, { api: 10, out: 500 }],
+    facts: [f(0, 100), f(1, 500)],
+  } as unknown as Model;
+  assert.equal(totals(mixed, mixed.facts).tps, 50);
 });

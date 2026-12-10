@@ -36,7 +36,7 @@ export function Overview({ F, list }: { F: Fact[]; list: string[] }) {
         secondary={<>
           {tile(t("cache"), f.pct(now.hit), delta(now.hit, prev?.hit, "up", true), series.hit)}
           {tile(t("saved"), <span className="overview-money" tabIndex={0} data-tip={tip(t("savedTip"), [])}>{f.usd(now.sv)}</span>, <>{L.reread(f.pct(rereadNow))} <Delta a={rereadNow} b={rereadPrev} side="down" points bare /></>, series.saved)}
-          {tile(t("speed"), <>{f.int(now.tps)} <small>{t("tps")}</small></>, delta(now.tps, prev?.tps, "up"), series.speed)}
+          {tile(t("speed"), now.tps === null ? "—" : <>{f.int(now.tps)} <small>{t("tps")}</small></>, now.tps === null ? <span>—</span> : delta(now.tps, prev?.tps ?? undefined, "up"), series.speed)}
         </>}
         trend={(
           <section className="card">
