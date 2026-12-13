@@ -29,7 +29,6 @@ button.record-project-tile { cursor: pointer; }
 .record-project-trend .spark { display: block; width: 100%; max-width: calc(2 * var(--space-8)); margin-inline-start: auto; color: var(--work); }
 .record-session-table th:first-child { width: 24%; }
 @media (min-width: 640px) {
-  .record-session-table th:nth-child(2) { width: 14%; }
   .record-session-table th.record-title { overflow: hidden; }
   .record-session-table .record-title .session-link { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; outline-offset: -2px; }
   .record-session-table .record-project-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

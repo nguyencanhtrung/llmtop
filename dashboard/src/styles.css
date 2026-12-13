@@ -371,3 +371,4 @@ td.cell-bar .split.kinds { min-width: 0; height: 20px; margin: 0; }
 
 .top-sessions .session-link { display: block; max-width: 46ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; outline-offset: -2px; }
 .top-sessions .clip { display: block; max-width: 18ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.top-sessions .phclip { display: inline-block; max-width: 14ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }

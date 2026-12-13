@@ -63,7 +63,7 @@ export function Overview({ F, list }: { F: Fact[]; list: string[] }) {
             <tbody>{top.length ? top.map((r) => (
               <tr key={r.s}>
                 <th className="name o1"><span className="clip" title={M.projects[r.x.p]}>{M.projects[r.x.p]}</span></th>
-                <td><SessionLink session={r.x} /><span className="sub ph">{M.projects[r.x.p]} · {f.dur(r.x.dur)}</span></td>
+                <td><SessionLink session={r.x} /><span className="sub ph"><span className="phclip" title={M.projects[r.x.p]}>{M.projects[r.x.p]}</span> · {f.dur(r.x.dur)}</span></td>
                 <td className="o1">{f.startText(r.x)}</td>
                 <td className="num o1">{f.dur(r.x.dur)}</td>
                 <td className="o2">{M.models[r.x.parent] ?? ""}<SessionMix r={r} /></td>
