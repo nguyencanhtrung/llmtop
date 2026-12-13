@@ -4,6 +4,13 @@
 // page: "llmtop:version" is dispatched on window then. An answer without the header (an embedding app's server) never does.
 let firstVersion: string | null = null;
 
+// A non-2xx answer: message "<status> <error>" as before; code is the body's machine-readable code, when it has one.
+export class ApiError extends Error {
+  status: number;
+  code?: string;
+  constructor(message: string, status: number, code?: string) { super(message); this.status = status; this.code = code; }
+}
+
 export async function getJson<R>(url: string, init?: RequestInit): Promise<R> {
   const headers = new Headers(init?.headers);
   headers.set("x-llmtop", "1");
@@ -15,7 +22,7 @@ export async function getJson<R>(url: string, init?: RequestInit): Promise<R> {
   }
   if (!r.ok) {
     const body = await r.json().catch(() => null);
-    throw new Error(`${r.status}${typeof body?.error === "string" ? " " + body.error : ""}`);
+    throw new ApiError(`${r.status}${typeof body?.error === "string" ? " " + body.error : ""}`, r.status, typeof body?.code === "string" ? body.code : undefined);
   }
   return r.json();
 }

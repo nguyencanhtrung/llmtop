@@ -44,6 +44,7 @@ import { Sessions as DonutSessions } from "./views/donut/Sessions.tsx";
 import { Subagents as ClassicSubagents } from "./views/classic/Subagents.tsx";
 import { Subagents as ConsoleSubagents } from "./views/console/Subagents.tsx";
 import { Subagents as DonutSubagents } from "./views/donut/Subagents.tsx";
+import { Quota } from "./views/quota/Quota.tsx";
 
 const classicViews = { Activity: ClassicActivity, Context: ClassicContext, Models: ClassicModels, Overview: ClassicOverview, Projects: ClassicProjects, Sessions: ClassicSessions, Subagents: ClassicSubagents };
 const consoleViews = { Activity: ConsoleActivity, Context: ConsoleContext, Models: ConsoleModels, Overview: ConsoleOverview, Projects: ConsoleProjects, Sessions: ConsoleSessions, Subagents: ConsoleSubagents };
@@ -56,6 +57,7 @@ const ICON: Record<string, string> = {
   sessions: '<path d="M4 6h16M4 12h16M4 18h10"/>',
   models: '<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/>',
   subagents: '<circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="12" r="2.5"/><circle cx="6" cy="18" r="2.5"/><path d="M8.5 6H12v12H8.5M12 12h3.5"/>',
+  quota: '<circle cx="12" cy="12" r="8"/><path d="M12 7v5l3 2"/>',
   activity: '<path d="M3 12h4l3-8 4 16 3-8h4"/>',
   context: '<path d="M4 17a8 8 0 1 1 16 0"/><path d="M12 17l4-6"/>',
   refresh: '<path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/>',
@@ -319,9 +321,10 @@ export function App({ extra }: { extra?: Extra }) {
   const nav = (k: View) => <button key={k} onClick={() => set({ view: k })} aria-current={view === k ? "page" : undefined}><Icon name={k} />{t(k as Key)}</button>;
   const renderer = style;
   const { Activity, Context, Models, Overview, Projects, Sessions, Subagents } = renderer === "console" ? consoleViews : renderer === "donut" ? donutViews : classicViews;
-  const body = ({ overview: () => <Overview F={F} list={list} />, projects: () => <Projects F={projectFacts} />, sessions: () => <Sessions F={F} />, models: () => <Models F={F} />, subagents: () => <Subagents F={F} />, activity: () => <Activity F={F} list={list} />, context: () => <Context F={F} list={list} /> } as Record<string, () => ReactNode>)[view]?.();
+  const body = ({ overview: () => <Overview F={F} list={list} />, projects: () => <Projects F={projectFacts} />, sessions: () => <Sessions F={F} />, models: () => <Models F={F} />, subagents: () => <Subagents F={F} />, quota: () => <Quota />, activity: () => <Activity F={F} list={list} />, context: () => <Context F={F} list={list} /> } as Record<string, () => ReactNode>)[view]?.();
 
-  const classicFilters = renderer === "classic" && ev?.filters !== false ? (
+  const bare = view === "quota" || ev?.filters === false; // views that ignore the date and filter bar
+  const classicFilters = renderer === "classic" && !bare ? (
     <div className="filters">
             <div className="seg" role="group">{([["1", "today"], ["7", "d7"], ["14", "d14"], ["30", "d30"], ["all", "all"]] as const).map(([k, l]) => <button key={k} aria-pressed={url.range === k} onClick={() => set({ range: k, from: "", to: "" })}>{t(l)}</button>)}</div>
             <DateRange from={filter.from} to={filter.to} min={M.first} max={M.today} onChange={(from, to) => set({ range: "", from, to })}
@@ -355,7 +358,7 @@ export function App({ extra }: { extra?: Extra }) {
         <main>
           <div className="wrap">
           <h1 className="view-heading">{ev ? labelOf(ev.label, lang) : t(view as Key)}</h1>
-          {ev?.filters === false ? null : renderer === "classic"
+          {bare ? null : renderer === "classic"
             ? <div className="classic-mobile-filters"><ConsoleFilters onPalette={showPalette} /></div>
             : <ConsoleFilters variant={renderer} onPalette={showPalette} />}
           {updated ? <div role="status" className="special-scan-error">
@@ -367,8 +370,8 @@ export function App({ extra }: { extra?: Extra }) {
           {selectedProject?.error ? <div role="alert" className="special-scan-error project-filter-error">
             <p>{t(selectedProject.error)} <strong>{url.project}</strong></p>
             <button type="button" className="shell-button" onClick={() => set({ project: "" })}>{t("clearProjectFilter")}</button>
-          </div> : ev ? ev.render() : !payload?.transcripts ? <NoProviders refresh={refresh} busy={scan.busy} /> :
-            renderer !== "classic" && !(view === "sessions" && url.q.trim()) && !(view === "projects" ? projectFacts : F).length ? <EmptyRange dropKey={dropKey} /> : body}
+          </div> : ev ? ev.render() : view === "quota" ? body : !payload?.transcripts ? <NoProviders refresh={refresh} busy={scan.busy} /> :
+            view !== "quota" && renderer !== "classic" && !(view === "sessions" && url.q.trim()) && !(view === "projects" ? projectFacts : F).length ? <EmptyRange dropKey={dropKey} /> : body}
           {renderer === "console" ? <ShortcutHint openHelp={showHelp} /> : null}
           </div>
           {url.session && !selectedProject?.error ? <SessionDetail sessionKey={url.session} onClose={closeSession} /> : null}

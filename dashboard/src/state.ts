@@ -2,7 +2,7 @@
 // query. Project filters use stable IDs; other filters use names so links survive reordered lists.
 // Defaults are left out of the URL.
 
-export const VIEWS = ["overview", "activity", "context", "models", "projects", "sessions", "subagents"] as const;
+export const VIEWS = ["overview", "activity", "context", "models", "projects", "sessions", "subagents", "quota"] as const;
 // A built-in view, or the id of one a host package adds.
 export type View = string;
 export const RANGES = ["1", "7", "14", "30", "all"] as const;
