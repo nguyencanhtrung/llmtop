@@ -33,8 +33,8 @@ export const toneOf = (percent: number): Tone => (percent > 85 ? "danger" : perc
 
 export const clampPercent = (p: number) => (Number.isFinite(p) ? Math.min(100, Math.max(0, p)) : 0);
 
-// Share of the window still available, whole percent 0..100; an expired window has nothing to report.
-export const leftPercent = (used: number, expired = false): number | null => (expired ? null : Math.round(100 - clampPercent(used)));
+// Share of the window still available, whole percent 0..100, the complement of the rounded used figure so the two always add up to 100; an expired window has nothing to report.
+export const leftPercent = (used: number, expired = false): number | null => (expired ? null : 100 - Math.round(clampPercent(used)));
 
 // How far through its window the clock is, 0 to 1; null unless both the reset and the length are known.
 export function elapsedFraction(w: QuotaWindow, now: number): number | null {

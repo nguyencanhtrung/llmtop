@@ -95,6 +95,7 @@ test("left percent: rounded, clamped, none for an expired window", () => {
   assert.equal(leftPercent(72), 28);
   assert.equal(leftPercent(72.4), 28);
   assert.equal(leftPercent(72.6), 27);
+  assert.equal(leftPercent(12.5), 87); // used shows 13, so left is 87, not 88
   assert.equal(leftPercent(130), 0);
   assert.equal(leftPercent(-5), 100);
   assert.equal(leftPercent(NaN), 100);
