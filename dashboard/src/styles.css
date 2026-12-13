@@ -369,9 +369,5 @@ td.cell-bar .split.kinds { min-width: 0; height: 20px; margin: 0; }
 .kpi { container-type: inline-size; }
 @container (max-width: 260px) { .kpis:has(.v small) .spark { display: none; } }
 
-@media (min-width: 640px) {
-  .top-sessions { table-layout: fixed; width: 100%; }
-  .top-sessions :is(th, td) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .top-sessions th:first-child { width: 16%; }
-  .top-sessions .session-link { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-}
+.top-sessions .session-link { display: block; max-width: 46ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; outline-offset: -2px; }
+.top-sessions .clip { display: block; max-width: 18ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

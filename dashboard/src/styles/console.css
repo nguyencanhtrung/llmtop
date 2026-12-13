@@ -149,8 +149,6 @@
 }
 
 @media (min-width: 640px) {
-  .console-top-sessions { table-layout: fixed; }
-  .console-top-sessions :is(th, td) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .console-top-sessions th:first-child { width: 16%; }
-  .console-top-sessions .session-link { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .console-top-sessions .session-link { display: block; max-width: 46ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; outline-offset: -2px; }
+  .console-top-sessions .rowlink { display: block; max-width: 18ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
