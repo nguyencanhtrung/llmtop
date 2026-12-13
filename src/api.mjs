@@ -91,6 +91,7 @@ export function createApi(config, { onScan = () => {}, routes: extra = {} } = {}
   let progress = null;
   let syncProgress = null;
   let syncing = null;
+  let agyRefresh = null;
   let machineErrors = [];
   const currentConfig = () => ({ ...config, machines: reloadMachines(config) });
   // One sync at a time: a refresh that arrives during one waits for it instead of starting ssh and rsync again.
@@ -147,7 +148,7 @@ export function createApi(config, { onScan = () => {}, routes: extra = {} } = {}
       return { ...buildUsageRows(live), machines: withScanErrors(machineStatus(live), machineErrors), autoScan };
     },
     "GET /api/quota": () => readQuota(config),
-    "POST /api/quota/agy": () => refreshAgy(config),
+    "POST /api/quota/agy": () => refreshAgy(config), // not reached through the queue, see agyRefresh below
     "POST /api/settings": (_url, _machines, next) => {
       saveAutoScan(config, next);
       autoScan = next;
@@ -182,6 +183,13 @@ export function createApi(config, { onScan = () => {}, routes: extra = {} } = {}
     if (req.method === "POST" && foreign(req, allowed)) {
       res.writeHead(403, JSON_TYPE).end(JSON.stringify({ error: "POST is answered only to the llmtop page" }));
       return Promise.resolve(true);
+    }
+    if (req.method === "POST" && path === "/api/quota/agy") {
+      // Outside the queue, like the machine sync: a slow agy must not hold up reads. One run at a time.
+      agyRefresh ??= refreshAgy(config).finally(() => { agyRefresh = null; });
+      return agyRefresh.then((p) => res.writeHead(200, JSON_TYPE).end(JSON.stringify(p)), (err) => {
+        res.writeHead(err?.status ?? 500, JSON_TYPE).end(JSON.stringify({ error: err.message, ...(err.quotaCode ? { code: err.quotaCode } : {}) }));
+      }).then(() => true);
     }
     if (req.method === "GET" && path === "/api/scan/progress") {
       res.writeHead(200, JSON_TYPE).end(JSON.stringify(progress ?? syncProgress));

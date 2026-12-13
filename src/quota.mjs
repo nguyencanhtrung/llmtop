@@ -30,21 +30,24 @@ function loadSnapshot(config, id) {
 }
 
 // Several Claude sessions write one snapshot, and a slow one may arrive after a newer one. Within one window the used
-// percent only grows until the reset, and a window with a later reset is a newer one: so per window the newer
-// observation wins, whatever the order of arrival. A window the reading does not carry stays as it was, and a reading
-// from an earlier window changes nothing, not even when the snapshot is dated.
+// percent only grows until the reset, and a window with a later reset is a newer one: so, for readings that arrive within
+// LATE seconds of the stored one, the newer observation wins per window whatever the order of arrival. A reading after a
+// longer gap is simply the latest (another account, or the provider lowered the limit). A window the reading does not
+// carry stays as it was.
+const LATE = 120;
 // A window cannot reset later than its own length from now: a stored reset beyond that is bad data (a test value, a clock
-// error) and must not outrank real readings forever.
+// error) and must not outrank real readings.
 const plausible = (w, now) => w.resetsAt === null || !(w.windowMinutes > 0) || w.resetsAt <= now + w.windowMinutes * 60 + 300;
 
 export function mergeClaude(old, next, now = Date.now() / 1000) {
   const before = old?.groups?.[0]?.windows;
   if (!before) return next;
   const sent = next.groups[0].windows;
+  const close = next.updatedAt - (old.updatedAt ?? 0) <= LATE;
   let accepted = false;
   const windows = sent.map((w) => {
-    const prev = before.find((o) => o.windowMinutes === w.windowMinutes);
-    if (!prev || prev.resetsAt === null || !plausible(prev, now)) {
+    const prev = before.find((o) => o.key === w.key);
+    if (!close || !prev || prev.resetsAt === null || !plausible(prev, now)) {
       accepted = true;
       return w;
     }
@@ -60,7 +63,7 @@ export function mergeClaude(old, next, now = Date.now() / 1000) {
     accepted = true;
     return w;
   });
-  const kept = before.filter((o) => !sent.some((w) => w.windowMinutes === o.windowMinutes));
+  const kept = before.filter((o) => !sent.some((w) => w.key === o.key));
   const all = [...windows, ...kept].sort((a, b) => (a.windowMinutes ?? Infinity) - (b.windowMinutes ?? Infinity));
   return accepted ? { ...next, groups: [{ name: null, windows: all }] } : { ...old, groups: [{ name: null, windows: all }] };
 }
@@ -76,8 +79,9 @@ export function statuslineText(p, now = Date.now() / 1000) {
 // input and prints its output unchanged, whatever happens to the snapshot: a statusline must keep working.
 export async function statuslineCommand({ config, options, input, out }) {
   let snap = null;
+  let next = null;
   try {
-    const next = quotaFromStatusline(JSON.parse(String(input)));
+    next = quotaFromStatusline(JSON.parse(String(input)));
     // One writer at a time across processes: read, merge and write are one step.
     if (next) snap = await withLock(join(config.data, "quota", "claude.lock"), () => {
       const merged = mergeClaude(loadSnapshot(config, "claude"), next);
@@ -91,7 +95,8 @@ export async function statuslineCommand({ config, options, input, out }) {
     out.write(r.stdout ?? "");
     return 0;
   }
-  out.write(`${snap ? statuslineText(snap) : ""}\n`);
+  const shown = snap ?? next; // the reading itself when it could not be saved
+  out.write(`${shown ? statuslineText(shown) : ""}\n`);
   return 0;
 }
 

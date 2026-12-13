@@ -759,7 +759,7 @@ export function quotaFromEvent(ev) {
   const rl = ev?.payload?.type === "token_count" ? ev.payload.rate_limits : null;
   if (!rl || typeof rl !== "object") return null;
   const windows = ["primary", "secondary"].flatMap((k) => (num(rl[k]?.used_percent) === null ? [] : [{ windowMinutes: num(rl[k].window_minutes), usedPercent: rl[k].used_percent, resetsAt: num(rl[k].resets_at) }]));
-  const credits = rl.credits && typeof rl.credits === "object" ? (rl.credits.unlimited ? "unlimited" : rl.credits.has_credits ? String(rl.credits.balance ?? "") : "none") : null;
+  const credits = rl.credits && typeof rl.credits === "object" ? (rl.credits.unlimited ? "unlimited" : rl.credits.has_credits ? (rl.credits.balance == null ? null : String(rl.credits.balance)) : "none") : null;
   const plan = typeof rl.plan_type === "string" ? rl.plan_type : null;
   const at = Date.parse(ev.timestamp);
   return { windows, credits, plan, at: Number.isFinite(at) ? at / 1000 : null };

@@ -419,7 +419,7 @@ export function quotaFromStatusline(input, now = Date.now() / 1000) {
   const windows = [];
   for (const [key, w] of Object.entries(input?.rate_limits ?? {})) {
     if (key === "spend_limit" || num(w?.used_percentage) === null) continue;
-    windows.push({ windowMinutes: WINDOW_MINUTES[key] ?? null, usedPercent: w.used_percentage, resetsAt: num(w.resets_at) });
+    windows.push({ key, windowMinutes: WINDOW_MINUTES[key] ?? null, usedPercent: w.used_percentage, resetsAt: num(w.resets_at) });
   }
   if (!windows.length) return null;
   const cost = num(input?.cost?.total_cost_usd);

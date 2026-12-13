@@ -15,7 +15,10 @@ import { makeHome } from "./fixtures/home.mjs";
 const BIN = join(import.meta.dirname, "..", "bin", "llmtop.mjs");
 const tmp = () => mkdtempSync(join(tmpdir(), "llmtop-quota-"));
 const win = (m, u, r) => ({ windowMinutes: m, usedPercent: u, resetsAt: r });
-const claude = (...windows) => ({ id: "claude", groups: [{ name: null, windows }], extras: {} });
+// a Claude window carries the statusline key it came from
+const KEYS = { 300: "five_hour", 10080: "seven_day" };
+const kwin = (m, u, r, key = KEYS[m]) => ({ key, ...win(m, u, r) });
+const claude = (...windows) => ({ id: "claude", updatedAt: 0, groups: [{ name: null, windows }], extras: {} });
 
 test("claude: both windows, one window, none, unknown window", () => {
   const both = quotaFromStatusline({ rate_limits: { five_hour: { used_percentage: 31, resets_at: 1000 }, seven_day: { used_percentage: 13, resets_at: 2000 } }, cost: { total_cost_usd: 1.5 } }, 50);
@@ -28,38 +31,45 @@ test("claude: both windows, one window, none, unknown window", () => {
   assert.equal(quotaFromStatusline({ rate_limits: {} }), null);
   assert.equal(quotaFromStatusline({}), null);
   const odd = quotaFromStatusline({ rate_limits: { thirty_day: { used_percentage: 1, resets_at: 9 }, spend_limit: { used_percentage: 99 } } });
-  assert.deepEqual(odd.groups[0].windows, [win(null, 1, 9)]);
+  assert.deepEqual(odd.groups[0].windows, [kwin(null, 1, 9, "thirty_day")]);
 });
 
 test("claude: a late older reading does not replace a newer one, a new window replaces the old", () => {
-  const old = claude(win(300, 60, 1000), win(10080, 20, 9000));
-  const late = mergeClaude(old, claude(win(300, 50, 1000), win(10080, 19, 8000)));
-  assert.deepEqual(late.groups[0].windows, [win(300, 60, 1000), win(10080, 20, 9000)]); // same window: higher wins; earlier window: ignored
-  const fresh = mergeClaude(old, claude(win(300, 3, 19000), win(10080, 30, 9000)));
-  assert.deepEqual(fresh.groups[0].windows, [win(300, 3, 19000), win(10080, 30, 9000)]);
-  assert.deepEqual(mergeClaude(null, claude(win(300, 1, null))).groups[0].windows, [win(300, 1, null)]);
+  const old = claude(kwin(300, 60, 1000), kwin(10080, 20, 9000));
+  const late = mergeClaude(old, claude(kwin(300, 50, 1000), kwin(10080, 19, 8000)));
+  assert.deepEqual(late.groups[0].windows, [kwin(300, 60, 1000), kwin(10080, 20, 9000)]); // same window: higher wins; earlier window: ignored
+  const fresh = mergeClaude(old, claude(kwin(300, 3, 19000), kwin(10080, 30, 9000)));
+  assert.deepEqual(fresh.groups[0].windows, [kwin(300, 3, 19000), kwin(10080, 30, 9000)]);
+  assert.deepEqual(mergeClaude(null, claude(kwin(300, 1, null))).groups[0].windows, [kwin(300, 1, null)]);
   // a stored reset further away than the window is long is bad data: the real reading replaces it
-  const bogus = mergeClaude({ ...claude(win(300, 12, 9999999999)), updatedAt: 1 }, { ...claude(win(300, 3, 1000)), updatedAt: 800 }, 500);
-  assert.deepEqual(bogus.groups[0].windows, [win(300, 3, 1000)]);
-  assert.equal(bogus.updatedAt, 800);
+  const bogus = mergeClaude({ ...claude(kwin(300, 12, 9999999999)), updatedAt: 1 }, { ...claude(kwin(300, 3, 1000)), updatedAt: 60 }, 500);
+  assert.deepEqual(bogus.groups[0].windows, [kwin(300, 3, 1000)]);
+  assert.equal(bogus.updatedAt, 60);
   // a late five-hour-only reading from an earlier window keeps the weekly window and the old date
-  const dated = { ...claude(win(300, 60, 1000), win(10080, 20, 9000)), updatedAt: 1 };
-  const replay = mergeClaude(dated, { ...claude(win(300, 30, 500)), updatedAt: 800 });
-  assert.deepEqual(replay.groups[0].windows, [win(300, 60, 1000), win(10080, 20, 9000)]);
+  const dated = { ...claude(kwin(300, 60, 1000), kwin(10080, 20, 9000)), updatedAt: 1 };
+  const replay = mergeClaude(dated, { ...claude(kwin(300, 30, 500)), updatedAt: 60 });
+  assert.deepEqual(replay.groups[0].windows, [kwin(300, 60, 1000), kwin(10080, 20, 9000)]);
   assert.equal(replay.updatedAt, 1);
   // a lower reading of the same window is a delayed one: nothing changes, not even the date
-  const lower = mergeClaude(dated, { ...claude(win(300, 30, 1000)), updatedAt: 800 });
-  assert.deepEqual(lower.groups[0].windows, [win(300, 60, 1000), win(10080, 20, 9000)]);
+  const lower = mergeClaude(dated, { ...claude(kwin(300, 30, 1000)), updatedAt: 60 });
+  assert.deepEqual(lower.groups[0].windows, [kwin(300, 60, 1000), kwin(10080, 20, 9000)]);
   assert.equal(lower.updatedAt, 1);
+  // after a longer gap the latest reading simply wins: another account, or a lowered limit
+  const later = mergeClaude(dated, { ...claude(kwin(300, 2, 400), kwin(10080, 1, 8000)), updatedAt: 1000 });
+  assert.deepEqual(later.groups[0].windows, [kwin(300, 2, 400), kwin(10080, 1, 8000)]);
+  assert.equal(later.updatedAt, 1000);
   // a reading without a reset date belongs to the known window: lower is ignored, higher keeps the known reset
   const NOW = 500;
-  assert.equal(mergeClaude(dated, { ...claude(win(300, 30, null)), updatedAt: 800 }, NOW).groups[0].windows[0].usedPercent, 60);
-  assert.deepEqual(mergeClaude(dated, { ...claude(win(300, 65, null)), updatedAt: 800 }, NOW).groups[0].windows[0], win(300, 65, 1000));
-  assert.deepEqual(mergeClaude(dated, { ...claude(win(300, 30, null)), updatedAt: 800 }, 2000).groups[0].windows[0], win(300, 30, null)); // that window is over
+  assert.equal(mergeClaude(dated, { ...claude(kwin(300, 30, null)), updatedAt: 60 }, NOW).groups[0].windows[0].usedPercent, 60);
+  assert.deepEqual(mergeClaude(dated, { ...claude(kwin(300, 65, null)), updatedAt: 60 }, NOW).groups[0].windows[0], kwin(300, 65, 1000));
+  assert.deepEqual(mergeClaude(dated, { ...claude(kwin(300, 30, null)), updatedAt: 60 }, 2000).groups[0].windows[0], kwin(300, 30, null)); // that window is over
   // a five-hour-only reading of the current window keeps the weekly one and counts as new
-  const partial = mergeClaude(dated, { ...claude(win(300, 70, 1000)), updatedAt: 800 });
-  assert.deepEqual(partial.groups[0].windows, [win(300, 70, 1000), win(10080, 20, 9000)]);
-  assert.equal(partial.updatedAt, 800);
+  const partial = mergeClaude(dated, { ...claude(kwin(300, 70, 1000)), updatedAt: 60 });
+  assert.deepEqual(partial.groups[0].windows, [kwin(300, 70, 1000), kwin(10080, 20, 9000)]);
+  assert.equal(partial.updatedAt, 60);
+  // two windows with names this code does not know stay apart
+  const twin = claude(kwin(null, 40, 9, "seven_day_a"), kwin(null, 10, 9, "seven_day_b"));
+  assert.deepEqual(mergeClaude(twin, claude(kwin(null, 40, 9, "seven_day_a"), kwin(null, 10, 9, "seven_day_b"))).groups[0].windows.map((w) => w.usedPercent), [40, 10]);
 });
 
 const event = (at, rl) => JSON.stringify({ timestamp: at, payload: { type: "token_count", rate_limits: rl } });
@@ -77,6 +87,11 @@ test("codex: windows, plan passes through, missing secondary, no limits", () => 
   assert.equal(quotaFromEvent(JSON.parse(event("2026-01-02T03:04:05Z", { primary: primary(4), secondary: null }))).windows.length, 1);
   assert.deepEqual(quotaFromEvent(JSON.parse(event("2026-01-02T03:04:05Z", { primary: null, secondary: null }))).windows, []);
   assert.equal(quotaFromEvent({ payload: { type: "other" } }), null);
+});
+
+test("codex: credits with no balance give no credits line", () => {
+  const q = quotaFromEvent(JSON.parse(event("2026-01-02T03:04:05Z", { primary: primary(1), credits: { has_credits: true, unlimited: false, balance: null } })));
+  assert.equal(q.credits, null);
 });
 
 test("codex: the newest event by timestamp wins, not the newest file", () => {
@@ -203,6 +218,12 @@ test("statusline: a held lock costs well under a second and still chains", async
   });
 });
 
+test("statusline: without --then the line still shows the reading when it cannot be saved", () => {
+  const blocked = join(tmp(), "file");
+  writeFileSync(blocked, "x");
+  assert.equal(run(blocked, input).stdout, "5h 40%\n");
+});
+
 test("statusline: bad input keeps the last snapshot; an unwritable data folder still chains", () => {
   const data = tmp();
   run(data, input);
@@ -215,6 +236,34 @@ test("statusline: bad input keeps the last snapshot; an unwritable data folder s
   const chained = run(blocked, input, "--then", "printf '[mine]'");
   assert.equal(chained.status, 0);
   assert.equal(chained.stdout, "[mine]");
+});
+
+test("API: the agy POST runs the CLI outside the queue and answers with data or a coded error", async () => {
+  const home = makeHome();
+  const dist = tmp();
+  writeFileSync(join(dist, "index.html"), "<!doctype html><title>app</title>");
+  const bin = tmp();
+  const good = JSON.stringify({ command: { data: { groups: [{ name: "G", buckets: [{ id: "w", window: "weekly", remaining_fraction: 0.5, reset_time: "" }] }] } } });
+  const fake = (body) => { writeFileSync(join(bin, "agy"), `#!/bin/sh\n${body}\n`); chmodSync(join(bin, "agy"), 0o755); };
+  const path = process.env.PATH;
+  process.env.PATH = `${bin}:${path}`;
+  const server = await serve(loadConfig(home.config), { port: 0, dist });
+  const url = `http://127.0.0.1:${server.address().port}`;
+  const post = () => fetch(`${url}/api/quota/agy`, { method: "POST", headers: { "x-llmtop": "1" } });
+  try {
+    fake(`echo '${good}'`);
+    const ok = await post();
+    assert.equal(ok.status, 200);
+    assert.equal((await ok.json()).groups[0].windows[0].usedPercent, 50);
+    assert.equal((await fetch(`${url}/api/quota`).then((r) => r.json())).providers[2].groups[0].name, "G");
+    fake("exit 3");
+    const bad = await post();
+    assert.equal(bad.status, 502);
+    assert.equal((await bad.json()).code, "agy-failed");
+  } finally {
+    process.env.PATH = path;
+    server.close();
+  }
 });
 
 test("API: GET /api/quota works without a database; the agy POST needs the page header", async () => {

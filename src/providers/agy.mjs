@@ -516,7 +516,7 @@ export function quotaFromUsage(json, now = Date.now() / 1000) {
 
 export function readUsage({ command = "agy", run = execFile } = {}) {
   return new Promise((resolve, reject) => {
-    run(command, ["--print", "/usage", "--output-format", "json"], { timeout: 30000, maxBuffer: 1 << 20 }, (err, stdout) => {
+    const child = run(command, ["--print", "/usage", "--output-format", "json"], { timeout: 30000, maxBuffer: 1 << 20 }, (err, stdout) => {
       if (err) return reject(new Error(err.code === "ENOENT" ? "agy not found" : err.message));
       try {
         resolve(JSON.parse(stdout));
@@ -524,6 +524,7 @@ export function readUsage({ command = "agy", run = execFile } = {}) {
         reject(new Error("agy /usage gave no JSON"));
       }
     });
+    child?.stdin?.end?.(); // nothing to say to agy, and it must not wait for input
   });
 }
 
