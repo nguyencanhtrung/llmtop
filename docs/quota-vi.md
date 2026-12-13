@@ -10,7 +10,7 @@ Tab **Quota** cho thấy hạn mức của từng gói đã dùng bao nhiêu: ph
 | Codex | Sự kiện `rate_limits` mới nhất (theo timestamp của chính nó) trong 20 rollout gần nhất, kèm plan và credits | Khi có phiên Codex đang chạy |
 | agy | `agy --print "/usage" --output-format json`, chạy khi bạn bấm **Làm mới** | Chỉ khi bấm |
 
-Không có gì liên lạc với nhà cung cấp ở chế độ nền; khi tab đang mở, trang đọc lại các file cục bộ mỗi 10 giây. Số liệu là những gì nhà cung cấp gửi kèm phản hồi của chính họ, nên đứng yên khi không có phiên nào chạy; trang hiện thời điểm cập nhật và đánh dấu "stale" khi quá 10 phút.
+Không có gì liên lạc với nhà cung cấp ở chế độ nền; khi tab đang mở, trang đọc lại các file cục bộ mỗi 10 giây. Số liệu là những gì nhà cung cấp gửi kèm phản hồi của chính họ, nên đứng yên khi không có phiên nào chạy; trang hiện thời điểm cập nhật và đánh dấu "cũ" khi quá 10 phút.
 
 ## Cài cho Claude
 
@@ -34,7 +34,7 @@ Script của plugin thường nằm trong thư mục có số phiên bản (`…
 
 llmtop không bao giờ tự sửa `settings.json`.
 
-`llmtop statusline` lưu bản mới nhất ở `<data>/quota/claude.json`. Nhiều phiên dùng chung file này: với mỗi cửa sổ, số có giờ reset muộn hơn thắng, và trong cùng một cửa sổ số % đã dùng cao hơn thắng, nên phiên chậm không ghi đè số mới hơn. Điều này áp dụng cho các lần đọc cách nhau dưới hai phút; sau khoảng nghỉ dài hơn, lần đọc mới nhất thắng, nên đổi tài khoản hoặc hạn mức bị hạ sẽ hiện ngay. Không có `--then` thì in một dòng ngắn như `5h 31% · 7d 13%`. Hạn mức chỉ có với gói Claude.ai Pro, Max, Ultra, sau phản hồi đầu tiên của phiên.
+`llmtop statusline` lưu bản mới nhất ở `<data>/quota/claude.json`. Nhiều phiên dùng chung file này: với mỗi cửa sổ, số có giờ reset muộn hơn thắng, và trong cùng một cửa sổ số % đã dùng cao hơn thắng, nên phiên chậm không ghi đè số mới hơn. Cái giá: sau khi đổi tài khoản, hoặc khi nhà cung cấp hạ hạn mức, số cũ vẫn giữ đến khi cửa sổ reset, vì không phân biệt được lần đọc cũ với mức giảm thật; xóa `<data>/quota/claude.json` để xóa ngay. Không có `--then` thì in một dòng ngắn như `5h 31% · 7d 13%`. Hạn mức chỉ có với gói Claude.ai Pro, Max, Ultra, sau phản hồi đầu tiên của phiên.
 
 ## agy
 

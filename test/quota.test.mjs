@@ -54,10 +54,10 @@ test("claude: a late older reading does not replace a newer one, a new window re
   const lower = mergeClaude(dated, { ...claude(kwin(300, 30, 1000)), updatedAt: 60 });
   assert.deepEqual(lower.groups[0].windows, [kwin(300, 60, 1000), kwin(10080, 20, 9000)]);
   assert.equal(lower.updatedAt, 1);
-  // after a longer gap the latest reading simply wins: another account, or a lowered limit
-  const later = mergeClaude(dated, { ...claude(kwin(300, 2, 400), kwin(10080, 1, 8000)), updatedAt: 1000 });
-  assert.deepEqual(later.groups[0].windows, [kwin(300, 2, 400), kwin(10080, 1, 8000)]);
-  assert.equal(later.updatedAt, 1000);
+  // a reading long after the stored one is still compared: a stale session cannot lower a figure
+  const stale = mergeClaude(dated, { ...claude(kwin(300, 40, 1000), kwin(10080, 18, 9000)), updatedAt: 5000 });
+  assert.deepEqual(stale.groups[0].windows, [kwin(300, 60, 1000), kwin(10080, 20, 9000)]);
+  assert.equal(stale.updatedAt, 1);
   // a reading without a reset date belongs to the known window: lower is ignored, higher keeps the known reset
   const NOW = 500;
   assert.equal(mergeClaude(dated, { ...claude(kwin(300, 30, null)), updatedAt: 60 }, NOW).groups[0].windows[0].usedPercent, 60);

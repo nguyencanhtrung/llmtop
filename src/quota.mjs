@@ -29,12 +29,11 @@ function loadSnapshot(config, id) {
   }
 }
 
-// Several Claude sessions write one snapshot, and a slow one may arrive after a newer one. Within one window the used
-// percent only grows until the reset, and a window with a later reset is a newer one: so, for readings that arrive within
-// LATE seconds of the stored one, the newer observation wins per window whatever the order of arrival. A reading after a
-// longer gap is simply the latest (another account, or the provider lowered the limit). A window the reading does not
-// carry stays as it was.
-const LATE = 120;
+// Several Claude sessions write one snapshot, and a statusline that has been idle re-sends the figures it last saw. Within
+// one window the used percent only grows until the reset, and a window with a later reset is a newer one: so per window
+// the newer observation wins, whatever the order of arrival. A window the reading does not carry stays as it was. The
+// price: after switching accounts, or if the provider lowers a limit, the old figures stay until their window resets
+// (delete <data>/quota/claude.json to clear them at once), because a stale reading cannot be told from a real decrease.
 // A window cannot reset later than its own length from now: a stored reset beyond that is bad data (a test value, a clock
 // error) and must not outrank real readings.
 const plausible = (w, now) => w.resetsAt === null || !(w.windowMinutes > 0) || w.resetsAt <= now + w.windowMinutes * 60 + 300;
@@ -43,11 +42,10 @@ export function mergeClaude(old, next, now = Date.now() / 1000) {
   const before = old?.groups?.[0]?.windows;
   if (!before) return next;
   const sent = next.groups[0].windows;
-  const close = next.updatedAt - (old.updatedAt ?? 0) <= LATE;
   let accepted = false;
   const windows = sent.map((w) => {
     const prev = before.find((o) => o.key === w.key);
-    if (!close || !prev || prev.resetsAt === null || !plausible(prev, now)) {
+    if (!prev || prev.resetsAt === null || !plausible(prev, now)) {
       accepted = true;
       return w;
     }
