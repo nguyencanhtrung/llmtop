@@ -58,7 +58,7 @@ export function Overview({ F, list }: { F: Fact[]; list: string[] }) {
       <div className="grid two">
         <section className="card">
           <header><h2>{t("topSessions")}</h2><OverviewSessionsLink /></header>
-          <div className="scroll"><table className="top-sessions">
+          <div className="scroll"><table>
             <thead><tr><th className="o1">{t("project")}</th><th>{t("title")}</th><th className="o1">{t("start")}</th><th className="num o1">{t("dur")}</th><th className="o2">{t("model")}</th><th className="num">{t("out")}</th><th className="num">{t("cost")}</th></tr></thead>
             <tbody>{top.length ? top.map((r) => (
               <tr key={r.s}>

@@ -147,10 +147,3 @@
   .console-table:has(td[data-label]) tr > :is(td,th) { display: flex; justify-content: space-between; flex-wrap: wrap; align-items: baseline; gap: var(--space-2); padding: 0; border: 0; text-align: start; min-width: 0; }
   .console-table td[data-label]::before { content: attr(data-label); color: var(--muted); }
 }
-
-@media (min-width: 640px) {
-  .console-top-sessions { table-layout: fixed; }
-  .console-top-sessions :is(th, td) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .console-top-sessions th:first-child { width: 16%; }
-  .console-top-sessions .session-link { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-}
