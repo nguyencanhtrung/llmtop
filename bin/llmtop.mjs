@@ -6,6 +6,8 @@ import { localTime } from "../src/format.mjs";
 import { machineCommand, machineReport, machineStatus, syncMachines, syncNames, withScanErrors } from "../src/machines.mjs";
 import { pricesCommand } from "../src/prices-command.mjs";
 import { startCommand, stopCommand, writeServerState } from "../src/process.mjs";
+import { readFileSync as readStdin } from "node:fs";
+import { statuslineCommand } from "../src/quota.mjs";
 import { scan, scanReport } from "../src/scan.mjs";
 import { serve } from "../src/serve.mjs";
 import { sessionsCommand } from "../src/sessions-command.mjs";
@@ -30,6 +32,7 @@ const USAGE = `usage: llmtop <command> [options]
   usage [--days n | --since d --until d] [--by day|model|provider|machine|effort|project|session|hour|tool|skill|subagent]
         [--provider name] [--machine name] [--project name] [--model family] [--effort level]
                                         usage and cost; --machine takes a registered machine, or local for this one
+  statusline [--then <command>]         Claude Code statusLine command: save the plan limits from stdin, then print them or run <command> on the same input
   prices                                the price table checked against the host's cost records
   serve [--port n] [--daemon]           the built dashboard on http://localhost:<port>
   start [--port n]                      start the dashboard in the background
@@ -141,6 +144,7 @@ const COMMANDS = {
     const port = parsePort(options, config);
     return startCommand({ config, options: { ...options, port }, out });
   },
+  statusline: ({ config, options, out }) => statuslineCommand({ config, options, out, input: readStdin(0, "utf8") }),
   prices: rebuildingIfStale(pricesCommand),
   machine: machineCommand,
   stop: stopCommand,
@@ -150,7 +154,7 @@ const COMMANDS = {
 
 // Options are --name value or --flag; FLAGS lists the ones without a value.
 const FLAGS = new Set(["json", "check", "force", "purge", "dry-run", "yes", "daemon", "tail", "no-scan"]);
-const LENIENT_CONFIG_COMMANDS = new Set(["stop", "update", "uninstall"]);
+const LENIENT_CONFIG_COMMANDS = new Set(["stop", "update", "uninstall", "statusline"]);
 function parseArgs(argv) {
   const positional = [];
   const options = {};

@@ -1,6 +1,8 @@
 // Everything that knows the Antigravity CLI format under ~/.gemini/antigravity-cli:
 // brain/<id>/.system_generated/logs/transcript.jsonl and conversation_summaries.db.
 // input_tokens in PLANNER_RESPONSE excludes cache_read_tokens; effort is encoded as a model suffix.
+import { execFile } from "node:child_process";
+import { num, quotaProvider } from "./quota-shape.mjs";
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -492,6 +494,37 @@ export function postScan(db, archiveDir, source = "local") {
     throw err;
   }
   return dirty;
+}
+
+// `agy --print /usage --output-format json`: what is left of each model group's windows (the same figures as /usage in
+// agy). A bucket reports the fraction left; reset_time is empty while its window is untouched. The command is agy's own,
+// run only when the dashboard's Refresh button asks, and costs no tokens.
+export function quotaFromUsage(json, now = Date.now() / 1000) {
+  const raw = json?.command?.data?.groups;
+  const groups = (Array.isArray(raw) ? raw : []).map((g) => ({
+    name: typeof g?.name === "string" ? g.name : null,
+    windows: (Array.isArray(g?.buckets) ? g.buckets : []).flatMap((b) => {
+      const left = num(b?.remaining_fraction);
+      if (left === null) return [];
+      const label = `${b.window ?? ""} ${b.id ?? ""}`.toLowerCase();
+      const reset = Date.parse(b.reset_time);
+      return [{ windowMinutes: /week/.test(label) ? 10080 : /5h|five/.test(label) ? 300 : null, usedPercent: Math.min(100, Math.max(0, Math.round((1 - left) * 1000) / 10)), resetsAt: Number.isFinite(reset) ? Math.floor(reset / 1000) : null }];
+    }),
+  })).filter((g) => g.windows.length);
+  return groups.length ? quotaProvider("agy", { updatedAt: Math.floor(now), status: "ok", groups }) : null;
+}
+
+export function readUsage({ command = "agy", run = execFile } = {}) {
+  return new Promise((resolve, reject) => {
+    run(command, ["--print", "/usage", "--output-format", "json"], { timeout: 30000, maxBuffer: 1 << 20 }, (err, stdout) => {
+      if (err) return reject(new Error(err.code === "ENOENT" ? "agy not found" : err.message));
+      try {
+        resolve(JSON.parse(stdout));
+      } catch {
+        reject(new Error("agy /usage gave no JSON"));
+      }
+    });
+  });
 }
 
 export const agy = { name: "agy", label, defaultPath, describe, listHost, syncMeta, createIngester, postScan, familyOf, displayModel };

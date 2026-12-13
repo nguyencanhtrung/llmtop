@@ -3,6 +3,7 @@
 //                   what the last scan found wrong in its mirror
 //   POST /api/scan  scans, then answers what it added; with ?machines=1 (an explicit refresh) it first syncs the
 //                   registered machines over ssh. Without it nothing leaves this machine.
+//   GET  /api/quota  plan limits per provider, read from local files; POST /api/quota/agy runs `agy --print /usage` (the one click-only exception to "nothing leaves"; see quota.mjs)
 //   GET  /api/scan/progress  the running scan's or sync's progress (see scan in scan.mjs), or null; answered at once, outside the queue
 // Other requests run one at a time, so a read never sees a scan half done and two scans never overlap. The sync of the
 // machines runs before its scan enters that queue: reads are answered while a slow machine is still copying.
@@ -11,6 +12,7 @@
 import { buildUsageRows } from "./dashboard.mjs";
 import { normalizeAutoScan, reloadMachines, reloadProjectAliases, saveAutoScan } from "./config.mjs";
 import { machineStatus, syncMachines, VERSION, withScanErrors } from "./machines.mjs";
+import { readQuota, refreshAgy } from "./quota.mjs";
 import { scan } from "./scan.mjs";
 
 const JSON_TYPE = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-llmtop-version": VERSION };
@@ -144,6 +146,8 @@ export function createApi(config, { onScan = () => {}, routes: extra = {} } = {}
       const live = { ...currentConfig(), projectAliases: reloadProjectAliases(config) };
       return { ...buildUsageRows(live), machines: withScanErrors(machineStatus(live), machineErrors), autoScan };
     },
+    "GET /api/quota": () => readQuota(config),
+    "POST /api/quota/agy": () => refreshAgy(config),
     "POST /api/settings": (_url, _machines, next) => {
       saveAutoScan(config, next);
       autoScan = next;
@@ -194,7 +198,7 @@ export function createApi(config, { onScan = () => {}, routes: extra = {} } = {}
           const body = JSON.stringify(await route(url, machines, arg));
           res.writeHead(200, JSON_TYPE).end(body);
         } catch (err) {
-          res.writeHead(err?.status ?? 500, JSON_TYPE).end(JSON.stringify({ error: err.message }));
+          res.writeHead(err?.status ?? 500, JSON_TYPE).end(JSON.stringify({ error: err.message, ...(err.quotaCode ? { code: err.quotaCode } : {}) }));
         }
       });
       queue = done;

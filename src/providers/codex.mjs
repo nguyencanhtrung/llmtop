@@ -1,6 +1,7 @@
 // Everything that knows the Codex CLI/IDE rollout format under ~/.codex/sessions and session_index.jsonl.
 // Token counts in Codex include cached_input_tokens inside input_tokens, so uncached input is input - cached - write.
-import { existsSync, readdirSync, statSync } from "node:fs";
+import { num, quotaProvider } from "./quota-shape.mjs";
+import { closeSync, existsSync, fstatSync, openSync, readdirSync, readSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { copyOther, readRegular } from "../archive.mjs";
 import { createPathTracker, extractCommandDirs, isAbsPath } from "../paths.mjs";
@@ -746,6 +747,82 @@ export function postScan(db, archiveDir, source = "local") {
     throw err;
   }
   return dirty;
+}
+
+// Codex's newest plan limits: the rate_limits of token_count events in the newest rollouts. The newest event by its own
+// timestamp wins, across the last QUOTA_FILES rollouts (names start with their date, so the newest sort last); credits and
+// plan come from the newest event that carries them, so an event with credits only cannot hide the windows.
+const QUOTA_FILES = 20;
+const QUOTA_TAILS = [256 * 1024, 1024 * 1024, 4 * 1024 * 1024, 16 * 1024 * 1024]; // a larger tail is read only while no windows were found
+
+export function quotaFromEvent(ev) {
+  const rl = ev?.payload?.type === "token_count" ? ev.payload.rate_limits : null;
+  if (!rl || typeof rl !== "object") return null;
+  const windows = ["primary", "secondary"].flatMap((k) => (num(rl[k]?.used_percent) === null ? [] : [{ windowMinutes: num(rl[k].window_minutes), usedPercent: rl[k].used_percent, resetsAt: num(rl[k].resets_at) }]));
+  const credits = rl.credits && typeof rl.credits === "object" ? (rl.credits.unlimited ? "unlimited" : rl.credits.has_credits ? String(rl.credits.balance ?? "") : "none") : null;
+  const plan = typeof rl.plan_type === "string" ? rl.plan_type : null;
+  const at = Date.parse(ev.timestamp);
+  return { windows, credits, plan, at: Number.isFinite(at) ? at / 1000 : null };
+}
+
+function newestRollouts(dir, limit) {
+  const found = [];
+  const walk = (d) => {
+    if (found.length >= limit) return;
+    let entries;
+    try {
+      entries = readdirSync(d, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? 1 : -1));
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      if (found.length >= limit) return;
+      const p = join(d, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (e.name.endsWith(".jsonl")) found.push(p);
+    }
+  };
+  walk(dir);
+  return found;
+}
+
+function lastQuotaEvents(path) {
+  let fd;
+  try {
+    fd = openSync(path, "r");
+    const size = fstatSync(fd).size;
+    const mtime = fstatSync(fd).mtimeMs / 1000;
+    let events = [];
+    for (const want of QUOTA_TAILS) {
+      const len = Math.min(size, want);
+      const buf = Buffer.alloc(len);
+      readSync(fd, buf, 0, len, size - len);
+      events = [];
+      for (const line of buf.toString("utf8").split("\n")) {
+        if (!line.includes('"rate_limits"')) continue;
+        try {
+          const q = quotaFromEvent(JSON.parse(line));
+          if (q) events.push({ ...q, at: q.at ?? mtime });
+        } catch { /* a line cut by the tail, or not JSON */ }
+      }
+      if (events.some((e) => e.windows.length) || len === size) return events; // credits alone do not end the search: the windows may lie further back
+    }
+    return events; // the largest tail still showed no windows: keep what it did show, credits included
+  } catch {
+    return []; // a rollout that disappeared or cannot be read must not hide the others
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
+export function latestQuota(dir) {
+  const events = newestRollouts(dir, QUOTA_FILES).flatMap(lastQuotaEvents).sort((a, b) => a.at - b.at);
+  const newest = (pick) => events.findLast((e) => pick(e));
+  const withWindows = newest((e) => e.windows.length);
+  if (!withWindows) return null;
+  const credits = newest((e) => e.credits !== null)?.credits;
+  const plan = newest((e) => e.plan !== null)?.plan ?? null;
+  return quotaProvider("codex", { plan, updatedAt: Math.floor(withWindows.at), status: "ok", groups: [{ name: null, windows: withWindows.windows }], extras: credits === undefined ? {} : { credits } });
 }
 
 export const codex = { name: "codex", label, defaultPath, describe, listHost, syncMeta, createIngester, postScan, familyOf, displayModel };

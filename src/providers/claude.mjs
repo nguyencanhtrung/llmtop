@@ -1,5 +1,6 @@
 // Everything that knows the Claude Code transcript format: where transcripts sit in the projects folder,
 // the shapes of their records, and the subagent meta files. Tool output is never stored.
+import { num, quotaProvider } from "./quota-shape.mjs";
 import { readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, relative, resolve, sep } from "node:path";
@@ -409,6 +410,20 @@ export function subagentMeta(archiveDir, d) {
     // No readable meta file: the subagent has no recorded type.
     return { type: null, toolUseId: null };
   }
+}
+
+// Claude Code's statusLine input -> quota. Every rate_limits entry with used_percentage is a window; spend_limit is a
+// gateway budget, not a plan window.
+const WINDOW_MINUTES = { five_hour: 300, seven_day: 10080 };
+export function quotaFromStatusline(input, now = Date.now() / 1000) {
+  const windows = [];
+  for (const [key, w] of Object.entries(input?.rate_limits ?? {})) {
+    if (key === "spend_limit" || num(w?.used_percentage) === null) continue;
+    windows.push({ windowMinutes: WINDOW_MINUTES[key] ?? null, usedPercent: w.used_percentage, resetsAt: num(w.resets_at) });
+  }
+  if (!windows.length) return null;
+  const cost = num(input?.cost?.total_cost_usd);
+  return quotaProvider("claude", { updatedAt: Math.floor(now), status: "ok", groups: [{ name: null, windows }], extras: cost === null ? {} : { costUsd: cost } });
 }
 
 export const claude = { name: "claude", label, defaultPath, describe, listHost, createIngester, subagentMeta, familyOf, displayModel };
