@@ -94,7 +94,7 @@ export function Palette({ onClose, refresh, settings, theme, language }: Actions
 }
 
 const KEYS = [
-  ["? / F1", "kHelp"], ["/", "kSearch"], ["⌘/Ctrl K", "kCommands"], ["1–7", "kViews"],
+  ["? / F1", "kHelp"], ["/", "kSearch"], ["⌘/Ctrl K", "kCommands"], ["1–8", "kViews"],
   ["R", "kRescan"], ["S", "settings"], ["T", "theme"], ["L", "toggleLanguage"],
 ] as const satisfies readonly (readonly [string, Key])[];
 

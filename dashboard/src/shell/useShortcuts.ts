@@ -33,7 +33,7 @@ export function useShortcuts(options: Shortcuts) {
         if (key === "k" && (event.metaKey || event.ctrlKey) && !event.altKey) {
           action = options.palette;
         } else if (plain) {
-          const view = /^[1-7]$/.test(key) && VIEWS[Number(key) - 1];
+          const view = /^[1-8]$/.test(key) && VIEWS[Number(key) - 1];
           if (view) action = () => options.view(view);
           else if (key === "/") action = () => {
             const control = [...document.querySelectorAll<HTMLElement>("[data-dashboard-search]")]

@@ -3,6 +3,7 @@
 //                   what the last scan found wrong in its mirror
 //   POST /api/scan  scans, then answers what it added; with ?machines=1 (an explicit refresh) it first syncs the
 //                   registered machines over ssh. Without it nothing leaves this machine.
+//   GET  /api/quota  plan limits per provider, read from local files; POST /api/quota/agy runs `agy --print /usage` (the one click-only exception to "nothing leaves"; see quota.mjs)
 //   GET  /api/scan/progress  the running scan's or sync's progress (see scan in scan.mjs), or null; answered at once, outside the queue
 // Other requests run one at a time, so a read never sees a scan half done and two scans never overlap. The sync of the
 // machines runs before its scan enters that queue: reads are answered while a slow machine is still copying.
@@ -11,6 +12,7 @@
 import { buildUsageRows } from "./dashboard.mjs";
 import { normalizeAutoScan, reloadMachines, reloadProjectAliases, saveAutoScan } from "./config.mjs";
 import { machineStatus, syncMachines, VERSION, withScanErrors } from "./machines.mjs";
+import { readQuota, refreshAgy } from "./quota.mjs";
 import { scan } from "./scan.mjs";
 
 const JSON_TYPE = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-llmtop-version": VERSION };
@@ -89,6 +91,7 @@ export function createApi(config, { onScan = () => {}, routes: extra = {} } = {}
   let progress = null;
   let syncProgress = null;
   let syncing = null;
+  let agyRefresh = null;
   let machineErrors = [];
   const currentConfig = () => ({ ...config, machines: reloadMachines(config) });
   // One sync at a time: a refresh that arrives during one waits for it instead of starting ssh and rsync again.
@@ -144,6 +147,8 @@ export function createApi(config, { onScan = () => {}, routes: extra = {} } = {}
       const live = { ...currentConfig(), projectAliases: reloadProjectAliases(config) };
       return { ...buildUsageRows(live), machines: withScanErrors(machineStatus(live), machineErrors), autoScan };
     },
+    "GET /api/quota": () => readQuota(config),
+    "POST /api/quota/agy": () => refreshAgy(config), // not reached through the queue, see agyRefresh below
     "POST /api/settings": (_url, _machines, next) => {
       saveAutoScan(config, next);
       autoScan = next;
@@ -179,6 +184,13 @@ export function createApi(config, { onScan = () => {}, routes: extra = {} } = {}
       res.writeHead(403, JSON_TYPE).end(JSON.stringify({ error: "POST is answered only to the llmtop page" }));
       return Promise.resolve(true);
     }
+    if (req.method === "POST" && path === "/api/quota/agy") {
+      // Outside the queue, like the machine sync: a slow agy must not hold up reads. One run at a time.
+      agyRefresh ??= refreshAgy(config).finally(() => { agyRefresh = null; });
+      return agyRefresh.then((p) => res.writeHead(200, JSON_TYPE).end(JSON.stringify(p)), (err) => {
+        res.writeHead(err?.status ?? 500, JSON_TYPE).end(JSON.stringify({ error: err.message, ...(err.quotaCode ? { code: err.quotaCode } : {}) }));
+      }).then(() => true);
+    }
     if (req.method === "GET" && path === "/api/scan/progress") {
       res.writeHead(200, JSON_TYPE).end(JSON.stringify(progress ?? syncProgress));
       return Promise.resolve(true);
@@ -194,7 +206,7 @@ export function createApi(config, { onScan = () => {}, routes: extra = {} } = {}
           const body = JSON.stringify(await route(url, machines, arg));
           res.writeHead(200, JSON_TYPE).end(body);
         } catch (err) {
-          res.writeHead(err?.status ?? 500, JSON_TYPE).end(JSON.stringify({ error: err.message }));
+          res.writeHead(err?.status ?? 500, JSON_TYPE).end(JSON.stringify({ error: err.message, ...(err.quotaCode ? { code: err.quotaCode } : {}) }));
         }
       });
       queue = done;
