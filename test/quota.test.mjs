@@ -38,6 +38,10 @@ test("claude: a late older reading does not replace a newer one, a new window re
   const fresh = mergeClaude(old, claude(win(300, 3, 19000), win(10080, 30, 9000)));
   assert.deepEqual(fresh.groups[0].windows, [win(300, 3, 19000), win(10080, 30, 9000)]);
   assert.deepEqual(mergeClaude(null, claude(win(300, 1, null))).groups[0].windows, [win(300, 1, null)]);
+  // a stored reset further away than the window is long is bad data: the real reading replaces it
+  const bogus = mergeClaude({ ...claude(win(300, 12, 9999999999)), updatedAt: 1 }, { ...claude(win(300, 3, 1000)), updatedAt: 800 }, 500);
+  assert.deepEqual(bogus.groups[0].windows, [win(300, 3, 1000)]);
+  assert.equal(bogus.updatedAt, 800);
   // a late five-hour-only reading from an earlier window keeps the weekly window and the old date
   const dated = { ...claude(win(300, 60, 1000), win(10080, 20, 9000)), updatedAt: 1 };
   const replay = mergeClaude(dated, { ...claude(win(300, 30, 500)), updatedAt: 800 });

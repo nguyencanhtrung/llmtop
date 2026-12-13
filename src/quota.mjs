@@ -33,6 +33,10 @@ function loadSnapshot(config, id) {
 // percent only grows until the reset, and a window with a later reset is a newer one: so per window the newer
 // observation wins, whatever the order of arrival. A window the reading does not carry stays as it was, and a reading
 // from an earlier window changes nothing, not even when the snapshot is dated.
+// A window cannot reset later than its own length from now: a stored reset beyond that is bad data (a test value, a clock
+// error) and must not outrank real readings forever.
+const plausible = (w, now) => w.resetsAt === null || !(w.windowMinutes > 0) || w.resetsAt <= now + w.windowMinutes * 60 + 300;
+
 export function mergeClaude(old, next, now = Date.now() / 1000) {
   const before = old?.groups?.[0]?.windows;
   if (!before) return next;
@@ -40,7 +44,7 @@ export function mergeClaude(old, next, now = Date.now() / 1000) {
   let accepted = false;
   const windows = sent.map((w) => {
     const prev = before.find((o) => o.windowMinutes === w.windowMinutes);
-    if (!prev || prev.resetsAt === null) {
+    if (!prev || prev.resetsAt === null || !plausible(prev, now)) {
       accepted = true;
       return w;
     }
