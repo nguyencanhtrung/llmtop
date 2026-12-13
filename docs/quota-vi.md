@@ -40,6 +40,11 @@ llmtop không bao giờ tự sửa `settings.json`.
 
 **Refresh** chạy CLI `agy` chính thức một lần. Đây là chỗ duy nhất trang khởi chạy một lệnh chạm tới nhà cung cấp, và chỉ khi bạn bấm. Khi chạy thử, nó báo không dùng token. Chạy lỗi thì hiện lỗi và giữ số liệu cũ. Hãy xem điều khoản Antigravity hiện hành của Google trước khi dùng: điều khoản hạn chế dùng lại credential Antigravity trong phần mềm bên thứ ba, và llmtop không bao giờ đọc credential của agy.
 
+## Giới hạn
+
+- Codex: sự kiện mới nhất được tìm trong 20 rollout gần nhất, đọc lùi từ cuối mỗi file cho đến khi gặp các cửa sổ giới hạn, tối đa 16 MiB. Dữ liệu cũ hơn trong file lớn hơn sẽ không thấy.
+- Claude: cửa sổ mà một lần đọc không mang theo giữ giá trị cuối cho đến khi reset; cửa sổ đã qua giờ reset hiện là đã reset.
+
 ## Không có
 
 - Thanh tuần theo model của Claude (ví dụ Fable): statusline không mang.

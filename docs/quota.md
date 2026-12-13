@@ -40,6 +40,11 @@ llmtop never edits `settings.json` itself.
 
 **Refresh** runs the official `agy` CLI once. This is the only place the page starts a command that reaches a provider, and only when you click. In a test run it reported no token use. A failed run shows its error and keeps the last figures. Check Google's current Antigravity terms before relying on it: they restrict reusing Antigravity credentials in third-party software, and llmtop never reads agy's credentials.
 
+## Limits
+
+- Codex: the newest event is looked for in the latest 20 rollouts, reading back from each file's end until its limit windows turn up, at most 16 MiB. Older data in a larger file is not seen.
+- Claude: windows that a reading omits keep their last values until they reset; a window past its reset shows as reset.
+
 ## Not available
 
 - Claude's per-model weekly bar (for example Fable): the statusline does not carry it.
