@@ -149,6 +149,6 @@
 }
 
 @media not all and (max-width: 639px) {
-  .console-top-sessions .session-link { display: block; max-width: 46ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; outline-offset: -2px; }
-  .console-top-sessions .rowlink { display: block; max-width: 18ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .console-top-sessions .session-link { display: block; max-width: 32ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; outline-offset: -2px; }
+  .console-top-sessions .rowlink { display: block; max-width: 12ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
