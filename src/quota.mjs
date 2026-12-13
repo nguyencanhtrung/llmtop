@@ -39,8 +39,9 @@ function loadSnapshot(config, id) {
 const plausible = (w, now) => w.resetsAt === null || !(w.windowMinutes > 0) || w.resetsAt <= now + w.windowMinutes * 60 + 300;
 
 export function mergeClaude(old, next, now = Date.now() / 1000) {
-  const before = old?.groups?.[0]?.windows;
-  if (!before) return next;
+  const stored = old?.groups?.[0]?.windows;
+  if (!Array.isArray(stored)) return next; // a file of another shape is replaced, not trusted
+  const before = stored.filter((o) => o && typeof o === "object");
   const sent = next.groups[0].windows;
   let accepted = false;
   const windows = sent.map((w) => {

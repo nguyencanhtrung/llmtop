@@ -52,9 +52,9 @@ Chỉ `machine add` cài hoặc cập nhật llmtop ở đó, lần quét thì k
 
 <a id="quota-sources"></a>
 
-## Nguồn quota
+## Nguồn hạn mức
 
-Quota chỉ hiện những gì từng nhà cung cấp để lộ cục bộ ([hướng dẫn](quota-vi.md)). Thanh tuần theo model của Claude (ví dụ Fable) và reset hạn mức khả dụng của Codex không có nguồn cục bộ. Số của Claude và Codex đứng yên khi không có phiên nào chạy. agy chỉ cập nhật khi bấm Làm mới.
+Tab Hạn mức chỉ hiện những gì từng nhà cung cấp để lộ cục bộ ([hướng dẫn](quota-vi.md)). Thanh tuần theo model của Claude (ví dụ Fable) và reset hạn mức khả dụng của Codex không có nguồn cục bộ. Số của Claude và Codex đứng yên khi không có phiên nào chạy. agy chỉ cập nhật khi bấm Làm mới.
 
 <a id="windows"></a>
 

@@ -67,6 +67,10 @@ test("claude: a late older reading does not replace a newer one, a new window re
   const partial = mergeClaude(dated, { ...claude(kwin(300, 70, 1000)), updatedAt: 60 });
   assert.deepEqual(partial.groups[0].windows, [kwin(300, 70, 1000), kwin(10080, 20, 9000)]);
   assert.equal(partial.updatedAt, 60);
+  // a stored file of another shape is replaced by the next reading instead of blocking every save
+  for (const bad of [{ groups: [{ windows: {} }] }, { groups: [{ windows: [null, 3] }] }, { groups: "x" }]) {
+    assert.deepEqual(mergeClaude(bad, claude(kwin(300, 5, 100))).groups[0].windows, [kwin(300, 5, 100)]);
+  }
   // two windows with names this code does not know stay apart
   const twin = claude(kwin(null, 40, 9, "seven_day_a"), kwin(null, 10, 9, "seven_day_b"));
   assert.deepEqual(mergeClaude(twin, claude(kwin(null, 40, 9, "seven_day_a"), kwin(null, 10, 9, "seven_day_b"))).groups[0].windows.map((w) => w.usedPercent), [40, 10]);

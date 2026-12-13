@@ -1,8 +1,8 @@
-# Quota
+# Hạn mức (Quota)
 
 [README](../README_VI.md) · [Giới hạn đã biết](known-limitations-vi.md)
 
-Tab **Quota** cho thấy hạn mức của từng gói đã dùng bao nhiêu: phần trăm, giờ reset, đếm ngược và vị trí hiện tại trong cửa sổ. Các cửa sổ lấy từ nhà cung cấp, nên gói có cửa sổ khác (hoặc chỉ một cửa sổ) sẽ hiện đúng như vậy.
+Tab **Hạn mức** cho thấy hạn mức của từng gói đã dùng bao nhiêu: phần trăm, giờ reset, đếm ngược và vị trí hiện tại trong cửa sổ. Các cửa sổ lấy từ nhà cung cấp, nên gói có cửa sổ khác (hoặc chỉ một cửa sổ) sẽ hiện đúng như vậy.
 
 | Nhà cung cấp | Nguồn | Cập nhật |
 | --- | --- | --- |

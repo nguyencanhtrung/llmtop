@@ -66,7 +66,7 @@ llmtop sao chép bản ghi mới vào kho cục bộ chỉ ghi thêm và lập c
 - **Nhiều server.** Đồng bộ qua SSH/rsync, lọc theo máy và xem trạng thái đồng bộ. [Thiết lập](docs/multiple-servers-vi.md).
 - **Xu hướng dự án.** So sánh token đầu ra và chi phí theo ngày, dự án hoặc model.
 - **Định danh repository.** Tách riêng các repository trùng tên thư mục theo định danh Git remote trên một máy và nhiều máy, khôi phục định danh cho các phiên `git worktree` đã xóa qua path ledger cục bộ, con trỏ worktree và metadata push/PR, đồng thời gộp mirror hoặc repo đổi tên bằng `projectAliases`. [Chi tiết](docs/multiple-servers-vi.md#c%C3%A1ch-t%C3%ADnh).
-- **Hạn mức gói.** Tab Quota cho thấy các cửa sổ giới hạn của Claude, Codex và agy: % đã dùng, giờ reset và độ mới của số liệu. Claude và Codex đọc file cục bộ; agy chỉ chạy `/usage` của chính nó khi bạn bấm Làm mới. [Cài đặt](docs/quota-vi.md).
+- **Hạn mức gói.** Tab Hạn mức cho thấy các cửa sổ giới hạn của Claude, Codex và agy: % đã dùng, giờ reset và độ mới của số liệu. Claude và Codex đọc file cục bộ; agy chỉ chạy `/usage` của chính nó khi bạn bấm Làm mới. [Cài đặt](docs/quota-vi.md).
 - **Tự động quét cục bộ (tùy chọn).** Mặc định tắt; có thể bật và chỉnh chu kỳ quét nền chỉ trên máy cục bộ khi chạy `llmtop start` lần đầu hoặc trong phần Cài đặt của Dashboard để bắt các worktree ngắn hạn mà không đồng bộ SSH tới máy khác.
 - **Chi tiết phiên.** Xem tổng số liệu, effort và công việc giao cho subagent.
 - **Phân tích context.** So sánh các lần dựng lại cache, xem thời gian chờ nén trung vị khi log có đủ mốc thời gian, và thử ngưỡng nén.
@@ -136,7 +136,7 @@ Xem [tham khảo lệnh](docs/command.md) để biết cách agent đọc JSON, 
 - [Giới hạn thời gian](docs/known-limitations-vi.md#time-limit): Mỗi lệnh SSH hoặc rsync giới hạn 30 phút.
 - [Node trên server](docs/known-limitations-vi.md#node-on-the-server): Server phải có Node và tìm được đường dẫn chạy.
 - [Cập nhật trên server](docs/known-limitations-vi.md#update-on-the-server): Lần quét không cập nhật llmtop trên server.
-- [Nguồn quota](docs/known-limitations-vi.md#quota-sources): Thanh tuần theo model của Claude và reset khả dụng của Codex không có nguồn cục bộ.
+- [Nguồn hạn mức](docs/known-limitations-vi.md#quota-sources): Thanh tuần theo model của Claude và reset khả dụng của Codex không có nguồn cục bộ.
 - [Windows](docs/known-limitations-vi.md#windows): Chưa hỗ trợ Windows.
 
 ## Cấu hình
