@@ -34,7 +34,7 @@ A plugin's script usually lives in a folder named after its version (`…/plugin
 
 llmtop never edits `settings.json` itself.
 
-`llmtop statusline` stores the latest snapshot in `<data>/quota/claude.json`. Several sessions share it: per window, the reading with the later reset wins, and within one window the higher used percent wins, so a slow session cannot replace a newer figure. Without `--then` it prints a short line such as `5h 31% · 7d 13%`. Limits appear for Claude.ai Pro, Max and Ultra plans after the first response of a session.
+`llmtop statusline` stores the latest snapshot in `<data>/quota/claude.json`. Several sessions share it: per window, the reading with the later reset wins, and within one window the higher used percent wins, so a slow session cannot replace a newer figure. This holds for readings within two minutes of each other; after a longer gap the latest reading wins, so switching account or a lowered limit shows at once. Without `--then` it prints a short line such as `5h 31% · 7d 13%`. Limits appear for Claude.ai Pro, Max and Ultra plans after the first response of a session.
 
 ## agy
 

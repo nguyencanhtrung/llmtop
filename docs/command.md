@@ -51,6 +51,7 @@ Compare the same provider, cutoff, timezone and machine coverage. Codex account 
 | `llmtop machine list [--json]` | Read registered machines and their last sync status |
 | `llmtop machine remove NAME` | Remove a machine and delete its copied archive |
 | `llmtop update --check [--json]` | Check npm for the latest release |
+| `llmtop statusline [--then <command>]` | Claude Code statusLine command: stores the plan limits it receives on stdin for the Quota tab, then prints them or runs `<command>` on the same input ([guide](quota.md)) |
 | `llmtop update [--force]` | Upgrade the global install and scan with the new version |
 | `llmtop uninstall [--dry-run] [--purge] [--yes]` | Remove the global install. Use `--dry-run` to preview, or `--purge` to also remove llmtop's config and data |
 
