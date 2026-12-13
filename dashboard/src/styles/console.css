@@ -148,7 +148,7 @@
   .console-table td[data-label]::before { content: attr(data-label); color: var(--muted); }
 }
 
-@media (min-width: 640px) {
+@media not all and (max-width: 639px) {
   .console-top-sessions .session-link { display: block; max-width: 46ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; outline-offset: -2px; }
   .console-top-sessions .rowlink { display: block; max-width: 18ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
