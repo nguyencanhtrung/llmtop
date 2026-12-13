@@ -50,6 +50,12 @@ Node.js is not installed for you. A Node loaded only by an interactive shell (fn
 
 Only `machine add` installs or updates llmtop there, never a scan. If npm there uses another prefix than the registered llmtop, the update can install a second copy; run `llmtop update` there yourself or use `--command`.
 
+<a id="quota-sources"></a>
+
+## Quota sources
+
+Quota shows only what each provider exposes locally ([guide](quota.md)). Claude's per-model weekly bar (for example Fable) and Codex's available usage-limit resets have no local source. Claude and Codex numbers stand still while no session runs. agy updates only when you press Refresh.
+
 <a id="windows"></a>
 
 ## Windows

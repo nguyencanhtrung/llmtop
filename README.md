@@ -58,7 +58,7 @@ It copies new records into a local append-only archive and indexes them in SQLit
 - **Tokens.** Overview shows output tokens / total tokens. The comparison with the previous period uses output tokens.
 - **Filters.** The default range is 14 days. Filter by provider, project, model, or effort. On mobile, use **Filters**. Links retain the current view and filters.
 - **Sessions.** Open matching sessions from charts, project rows, and model rows. Select a title for details.
-- **Shortcuts.** Use **⌘K** or **Ctrl+K** for commands, **1–7** for tabs, **/** for search, and **?** or **F1** for help.
+- **Shortcuts.** Use **⌘K** or **Ctrl+K** for commands, **1–8** for tabs, **/** for search, and **?** or **F1** for help.
 
 ## Features
 
@@ -67,6 +67,7 @@ It copies new records into a local append-only archive and indexes them in SQLit
 - **Project trends.** Compare daily output and cost by project or model.
 - **Repository identity.** Keep repositories with the same folder name separate by Git remote identity across checkouts and machines, recover identity for deleted `git worktree` sessions via local path ledger, worktree pointers, and push/PR metadata, and group mirrors or renames with `projectAliases`. [Details](docs/multiple-servers.md#counting).
 - **Opt-in local auto-scan.** Disabled by default; optionally enable a local-only background scan interval during `llmtop start` setup or in Dashboard Settings to capture short-lived worktrees without touching SSH machine sync.
+- **Plan quota.** The Quota tab shows the rate-limit windows of Claude, Codex and agy: used %, reset time and freshness. Claude and Codex read local files; agy runs its own `/usage` only when you press Refresh. [Setup](docs/quota.md).
 - **Session details.** Inspect session totals, effort, and delegated work.
 - **Context analysis.** Compare cache rebuilds, see median compaction wait when logs include timing, and test compaction thresholds.
 
@@ -135,6 +136,7 @@ See the [command reference](docs/command.md) for agent queries, token accounting
 - [Time limit](docs/known-limitations.md#time-limit): Each SSH or rsync call has a 30-minute limit.
 - [Node on the server](docs/known-limitations.md#node-on-the-server): Node must be installed and discoverable on the server.
 - [Update on the server](docs/known-limitations.md#update-on-the-server): Scans do not update remote llmtop installations.
+- [Quota sources](docs/known-limitations.md#quota-sources): Claude's per-model weekly bar and Codex's available resets have no local source.
 - [Windows](docs/known-limitations.md#windows): Windows is not supported.
 
 ## Configuration

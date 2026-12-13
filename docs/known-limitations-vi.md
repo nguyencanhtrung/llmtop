@@ -50,6 +50,12 @@ Node.js không được cài giúp. Node chỉ được nạp bởi shell tươn
 
 Chỉ `machine add` cài hoặc cập nhật llmtop ở đó, lần quét thì không. Nếu npm ở đó dùng prefix khác với llmtop đã đăng ký, lệnh có thể cài thêm bản thứ hai; hãy tự chạy `llmtop update` ở đó hoặc dùng `--command`.
 
+<a id="quota-sources"></a>
+
+## Nguồn quota
+
+Quota chỉ hiện những gì từng nhà cung cấp để lộ cục bộ ([hướng dẫn](quota-vi.md)). Thanh tuần theo model của Claude (ví dụ Fable) và reset hạn mức khả dụng của Codex không có nguồn cục bộ. Số của Claude và Codex đứng yên khi không có phiên nào chạy. agy chỉ cập nhật khi bấm Refresh.
+
 <a id="windows"></a>
 
 ## Windows
