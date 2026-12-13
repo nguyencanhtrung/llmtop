@@ -138,9 +138,9 @@ test("agy refresh: success stores it; every failure rejects with 502 and keeps t
   const good = JSON.stringify({ command: { data: { groups: [{ name: "G", buckets: [{ id: "w", window: "weekly", remaining_fraction: 0.5, reset_time: "" }] }] } } });
   const p = await refreshAgy(config, { command: script(`echo '${good}'`) });
   assert.equal(p.groups[0].windows[0].usedPercent, 50);
-  const kept = readQuota(config).providers[2];
-  assert.equal(kept.groups[0].name, "G");
+  assert.equal(readQuota(config).providers[2].groups[0].name, "G");
   assert.equal((await refreshAgy(config, { command: script(`echo '${good}'`) })).id, "agy");
+  const kept = readQuota(config).providers[2]; // the baseline is read after the last success, so a changed clock second cannot differ
   await assert.rejects(refreshAgy(config, { command: script("exit 3") }), (e) => e.quotaCode === "agy-failed");
   for (const body of ["echo 'not json'", "exit 3", `echo '{"command":{"data":{"groups":"x"}}}'`, `echo '{"command":{"data":{"groups":[{"buckets":null}]}}}'`]) {
     await assert.rejects(refreshAgy(config, { command: script(body) }), (e) => e.status === 502);
@@ -162,6 +162,12 @@ test("statusline: saves the snapshot, prints a line, --then keeps the other comm
   assert.equal(JSON.parse(readFileSync(join(data, "quota", "claude.json"), "utf8")).groups[0].windows[0].usedPercent, 40);
   assert.equal(run(data, input, "--then", "cat | wc -c | tr -d ' '").stdout, `${input.length}\n`);
   assert.deepEqual(readQuota({ data, providers: {} }).providers.map((p) => [p.id, p.status]), [["claude", "ok"], ["codex", "empty"], ["agy", "empty"]]);
+});
+
+test("statusline: --then output and input pass through as raw bytes", () => {
+  const data = tmp();
+  const r = spawnSync(process.execPath, [BIN, "statusline", "--then", "printf '\\377\\000ok'; cat >/dev/null"], { input: Buffer.from(input), env: env(data) });
+  assert.deepEqual([...r.stdout], [0xff, 0x00, 0x6f, 0x6b]);
 });
 
 test("statusline: parallel sessions end on the highest reading of one window", async () => {

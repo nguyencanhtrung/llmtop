@@ -144,7 +144,7 @@ const COMMANDS = {
     const port = parsePort(options, config);
     return startCommand({ config, options: { ...options, port }, out });
   },
-  statusline: ({ config, options, out }) => statuslineCommand({ config, options, out, input: readStdin(0, "utf8") }),
+  statusline: ({ config, options, out }) => statuslineCommand({ config, options, out, input: readStdin(0) }),
   prices: rebuildingIfStale(pricesCommand),
   machine: machineCommand,
   stop: stopCommand,

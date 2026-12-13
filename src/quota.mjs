@@ -73,7 +73,7 @@ export function statuslineText(p, now = Date.now() / 1000) {
 export async function statuslineCommand({ config, options, input, out }) {
   let snap = null;
   try {
-    const next = quotaFromStatusline(JSON.parse(input));
+    const next = quotaFromStatusline(JSON.parse(String(input)));
     // One writer at a time across processes: read, merge and write are one step.
     if (next) snap = await withLock(join(config.data, "quota", "claude.lock"), () => {
       const merged = mergeClaude(loadSnapshot(config, "claude"), next);
@@ -82,7 +82,8 @@ export async function statuslineCommand({ config, options, input, out }) {
     }, { timeout: 200 }); // a statusline must not wait: a busy lock drops this reading, the next one follows
   } catch { /* bad input, a busy lock or an unwritable data folder: print what we can */ }
   if (options.then) {
-    const r = spawnSync("sh", ["-c", options.then], { input, encoding: "utf8", timeout: 5000 });
+    // Bytes in, bytes out: the other command's output reaches the terminal exactly as it wrote it.
+    const r = spawnSync("sh", ["-c", options.then], { input, timeout: 5000 });
     out.write(r.stdout ?? "");
     return 0;
   }
