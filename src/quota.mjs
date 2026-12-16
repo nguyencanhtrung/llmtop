@@ -37,32 +37,45 @@ function loadSnapshot(config, id) {
 // A window cannot reset later than its own length from now: a stored reset beyond that is bad data (a test value, a clock
 // error) and must not outrank real readings.
 const plausible = (w, now) => w.resetsAt === null || !(w.windowMinutes > 0) || w.resetsAt <= now + w.windowMinutes * 60 + 300;
+const LEGACY_KEYS = new Map([[300, "five_hour"], [10080, "seven_day"]]);
+
+function mergeWindow(prev, w, now) {
+  if (!prev || prev.resetsAt === null || !plausible(prev, now)) return { win: w, accepted: true };
+  if (w.resetsAt === null) {
+    // No reset date: it belongs to the known window while that lasts, and the percent only grows in a window.
+    if (prev.resetsAt <= now) return { win: w, accepted: true };
+    if (w.usedPercent < prev.usedPercent) return { win: prev, accepted: false };
+    return { win: { ...w, resetsAt: prev.resetsAt }, accepted: true };
+  }
+  if (prev.resetsAt > w.resetsAt) return { win: prev, accepted: false }; // an earlier window
+  if (prev.resetsAt === w.resetsAt && w.usedPercent < prev.usedPercent) return { win: prev, accepted: false }; // a delayed, lower reading of this window
+  return { win: w, accepted: true };
+}
 
 export function mergeClaude(old, next, now = Date.now() / 1000) {
   const stored = old?.groups?.[0]?.windows;
   if (!Array.isArray(stored)) return next; // a file of another shape is replaced, not trusted
-  const before = stored.filter((o) => o && typeof o === "object");
+  // Snapshots written before windows carried `key` are matched by length; unknown keyless lengths are dropped.
+  // A snapshot persisted before the fix may hold both a keyless and keyed entry for one window: collapse per key first.
+  const byKey = new Map();
+  for (const o of stored) {
+    if (!o || typeof o !== "object") continue;
+    const key = o.key || LEGACY_KEYS.get(o.windowMinutes);
+    if (!key) continue;
+    const norm = o.key ? o : { ...o, key };
+    const prev = byKey.get(key);
+    if (prev && !plausible(norm, now)) continue;
+    byKey.set(key, mergeWindow(prev, norm, now).win);
+  }
   const sent = next.groups[0].windows;
   let accepted = false;
   const windows = sent.map((w) => {
-    const prev = before.find((o) => o.key === w.key);
-    if (!prev || prev.resetsAt === null || !plausible(prev, now)) {
-      accepted = true;
-      return w;
-    }
-    if (w.resetsAt === null) {
-      // No reset date: it belongs to the known window while that lasts, and the percent only grows in a window.
-      if (prev.resetsAt <= now) { accepted = true; return w; }
-      if (w.usedPercent < prev.usedPercent) return prev;
-      accepted = true;
-      return { ...w, resetsAt: prev.resetsAt };
-    }
-    if (prev.resetsAt > w.resetsAt) return prev; // an earlier window
-    if (prev.resetsAt === w.resetsAt && w.usedPercent < prev.usedPercent) return prev; // a delayed, lower reading of this window
-    accepted = true;
-    return w;
+    const r = mergeWindow(byKey.get(w.key), w, now);
+    if (r.accepted) accepted = true;
+    return r.win;
   });
-  const kept = before.filter((o) => !sent.some((w) => w.key === o.key));
+  const sentKeys = new Set(sent.map((w) => w.key));
+  const kept = [...byKey.entries()].filter(([k]) => !sentKeys.has(k)).map(([, v]) => v);
   const all = [...windows, ...kept].sort((a, b) => (a.windowMinutes ?? Infinity) - (b.windowMinutes ?? Infinity));
   return accepted ? { ...next, groups: [{ name: null, windows: all }] } : { ...old, groups: [{ name: null, windows: all }] };
 }
