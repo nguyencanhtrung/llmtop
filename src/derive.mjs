@@ -519,6 +519,31 @@ function expandDirtySessions(db, dirtySessions) {
   return expanded;
 }
 
+// Recomputes ingest-time day/hour buckets on requests when the configured time zone changes (or was unknown).
+function rebucketRequests(db, timeZone) {
+  const zone = zoner(timeZone);
+  const select = db.prepare("SELECT rowid, ts, day, hour FROM requests WHERE ts IS NOT NULL");
+  const update = db.prepare("UPDATE requests SET day = ?, hour = ? WHERE rowid = ?");
+  const putMeta = db.prepare("INSERT INTO meta(key, value) VALUES ('bucket_tz', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value");
+  let changed = 0;
+  db.exec("BEGIN");
+  try {
+    for (const r of select.all()) {
+      const { day, hour } = zone(r.ts);
+      if (day !== r.day || hour !== r.hour) {
+        update.run(day, hour, r.rowid);
+        changed++;
+      }
+    }
+    putMeta.run(timeZone);
+    db.exec("COMMIT");
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
+  return changed;
+}
+
 export function derive(db, config, { dirtySessions = null, full = false, failedSources = new Set() } = {}) {
   const pricesText = existsSync(config.prices) ? readFileSync(config.prices, "utf8") : "";
   const savedProjects = readProjects(config);
@@ -534,13 +559,15 @@ export function derive(db, config, { dirtySessions = null, full = false, failedS
     ...[...remoteIds].sort(([a], [b]) => a.localeCompare(b)).map(([source, ids]) => [`${source}-ids`, ids]),
     ...[...remoteProjects].sort(([a], [b]) => a.localeCompare(b)),
   ]);
+  const tz = config.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   const deriveKey = sha256(`${config.timeZone}\n${pricesText}`);
   const getMeta = db.prepare("SELECT value FROM meta WHERE key = ?");
   const putMeta = db.prepare("INSERT INTO meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value");
+  const rebucketed = getMeta.get("bucket_tz")?.value !== tz ? rebucketRequests(db, tz) : 0;
   const prevKey = getMeta.get("derive_key")?.value;
   const localHash = localProjectsHash();
   const mirrorHash = mirrorProjectsHash();
-  const forceFull = full || dirtySessions === null || prevKey !== deriveKey || getMeta.get("projects_hash")?.value !== localHash;
+  const forceFull = full || dirtySessions === null || prevKey !== deriveKey || getMeta.get("projects_hash")?.value !== localHash || rebucketed > 0;
   const mirrorChanged = getMeta.get("mirror_projects_hash")?.value !== mirrorHash;
   if (!forceFull && dirtySessions.size === 0 && !mirrorChanged) return;
 

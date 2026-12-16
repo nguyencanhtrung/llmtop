@@ -102,7 +102,7 @@ export function normalizeProjectAliases(raw, where = "config") {
 
 function readConfigField(config, field, normalize) {
   if (config?.configPath) {
-    if (!existsSync(config.configPath)) return {};
+    if (!existsSync(config.configPath)) return normalize(undefined, config.configPath);
     let raw;
     try {
       raw = JSON.parse(readFileSync(config.configPath, "utf8"));
@@ -117,6 +117,8 @@ function readConfigField(config, field, normalize) {
 export const reloadProjectAliases = (config) => readConfigField(config, "projectAliases", normalizeProjectAliases);
 
 export const reloadMachines = (config) => readConfigField(config, "machines", normalizeMachines);
+
+export const reloadTimeZone = (config) => readConfigField(config, "timeZone", (v) => v ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
 
 export const DEFAULT_AUTO_SCAN = Object.freeze({ enabled: false, intervalSec: 60 });
 export const MIN_AUTO_SCAN_SEC = 15;
