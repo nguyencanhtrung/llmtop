@@ -14,7 +14,21 @@ Không có gì liên lạc với nhà cung cấp ở chế độ nền; khi tab 
 
 ## Cài cho Claude
 
-Claude Code chỉ cho một lệnh `statusLine`. Trong `~/.claude/settings.json`:
+Claude Code chỉ cho một lệnh `statusLine`, và llmtop đề nghị cài giúp bạn.
+
+### Cài tự động
+
+Lần `llmtop start` đầu tiên trong terminal, và cuối `llmtop update`, hỏi một lần có trỏ `statusLine` của Claude Code vào `llmtop statusline` không. Câu hỏi hiện đúng thay đổi, ví dụ `(none) -> llmtop statusline` hoặc `<lệnh của bạn> -> llmtop statusline`, và file sẽ sửa (`settings.json` trong `CLAUDE_CONFIG_DIR`, mặc định `~/.claude`). Không có thư mục cấu hình Claude thì llmtop không đọc, không hỏi, không ghi gì.
+
+- **Lệnh của bạn vẫn chạy.** llmtop lưu nguyên đối tượng `statusLine` gốc trong config của chính nó (`claudeStatusLine`), và `llmtop statusline` tự chạy nó với cùng đầu vào, in đầu ra đúng từng byte. `settings.json` chỉ còn `llmtop statusline`; không sửa gì trong lệnh của bạn, kể cả thư mục phiên bản plugin.
+- **Từ chối.** Trả lời `n` thì llmtop nhớ và không hỏi lại; trả lời trống thì lần sau hỏi tiếp. `statusLine` không phải kiểu `command` được để nguyên kèm thông báo, và chạy lần hai không đổi gì.
+- **Không có terminal.** Không đổi gì nếu không có cờ riêng của bước này: `llmtop update --statusline yes` hoặc `llmtop start --statusline yes` (`no` là từ chối hẳn); cả hai chạy bước này kể cả khi llmtop đã mới nhất hoặc server đang chạy. `--yes` của các lệnh đó không bao giờ áp dụng bước này, và gợi ý in ra khi không có terminal không chứa nội dung lệnh.
+- **Ghi an toàn.** llmtop tạo trước một bản sao lưu riêng (`settings.json.llmtop-backup-<giờ>`, quyền 0600, tạo độc quyền cạnh file), dùng một khóa để các lần chạy đồng thời không giẫm lên nhau, dừng nếu file hoặc bất kỳ symlink nào trên đường dẫn đổi trong lúc đang hỏi, phân giải symlink về file thật (và lưu lại, để uninstall từ chối khi link bị trỏ sang chỗ khác), từ chối link treo, giữ nguyên quyền file và thay thế nguyên tử.
+- **Gỡ.** `llmtop uninstall` trả đúng đối tượng gốc, nhưng chỉ khi `settings.json` còn đúng thứ llmtop đã ghi; nếu không thì để nguyên file và nói lý do (kèm vị trí bản sao lưu). `settings.json` do llmtop tạo ra thì được xóa lại. Nếu khôi phục lỗi, `--purge` giữ lại config chứa bản gốc và lệnh thoát với mã 1. Việc khôi phục chạy trước khi `--purge` xóa config chứa bản gốc.
+
+### Làm tay
+
+Không dùng đề nghị trên thì sửa `~/.claude/settings.json`:
 
 ```json
 { "statusLine": { "type": "command", "command": "llmtop statusline" } }
@@ -32,9 +46,8 @@ Script của plugin thường nằm trong thư mục có số phiên bản (`…
 { "statusLine": { "type": "command", "command": "llmtop statusline --then 'bash \"$(ls -d /path/to/plugins/cache/<tên>/<tên>/*/hooks/<script>.sh | sort -V | tail -1)\"'" } }
 ```
 
-llmtop không bao giờ tự sửa `settings.json`.
 
-`llmtop statusline` lưu bản mới nhất ở `<data>/quota/claude.json`. Nhiều phiên dùng chung file này: với mỗi cửa sổ, số có giờ reset muộn hơn thắng, và trong cùng một cửa sổ số % đã dùng cao hơn thắng, nên phiên chậm không ghi đè số mới hơn. Cái giá: sau khi đổi tài khoản, hoặc khi nhà cung cấp hạ hạn mức, số cũ vẫn giữ đến khi cửa sổ reset, vì không phân biệt được lần đọc cũ với mức giảm thật; xóa `<data>/quota/claude.json` để xóa ngay. Không có `--then` thì in một dòng ngắn như `5h 31% · 7d 13%`. Hạn mức chỉ có với gói Claude.ai Pro, Max, Ultra, sau phản hồi đầu tiên của phiên.
+`llmtop statusline` lưu bản mới nhất ở `<data>/quota/claude.json`. Nhiều phiên dùng chung file này: với mỗi cửa sổ, số có giờ reset muộn hơn thắng, và trong cùng một cửa sổ số % đã dùng cao hơn thắng, nên phiên chậm không ghi đè số mới hơn. Cái giá: sau khi đổi tài khoản, hoặc khi nhà cung cấp hạ hạn mức, số cũ vẫn giữ đến khi cửa sổ reset, vì không phân biệt được lần đọc cũ với mức giảm thật; xóa `<data>/quota/claude.json` để xóa ngay. Không có `--then` và không có bản gốc đã lưu thì in một dòng ngắn như `5h 31% · 7d 13%`; có một trong hai thì in đầu ra của lệnh đó (`--then` thắng khi có cả hai). Lệnh nối chạy không giới hạn kích thước đầu ra, lỗi hoặc quá 5 giây được báo ở stderr, và lệnh nối mà lại gọi `llmtop statusline` thì không chạy lần hai. Hạn mức chỉ có với gói Claude.ai Pro, Max, Ultra, sau phản hồi đầu tiên của phiên.
 
 ## agy
 

@@ -735,7 +735,7 @@ test("mirror metadata-only updates refresh only changed sessions across rename, 
       assistant("2026-11-01T01:00:05Z", `m-${i}`, { input_tokens: 10, output_tokens: 5 }),
     ]);
   }
-  await scan({ ...loadConfig(join(remote, "none.json")), providers: { claude: { transcripts: rx } }, data: join(remote, "data"), timeZone: "UTC" });
+  await scan({ ...loadConfig(join(remote, "none.json"), { ...process.env, LLMTOP_DATA: "" }), providers: { claude: { transcripts: rx } }, data: join(remote, "data"), timeZone: "UTC" });
   const { client } = clientHome();
   const localRepo = join(remote, "local-ctrl", "repo");
   mkdirSync(join(localRepo, ".git"), { recursive: true });

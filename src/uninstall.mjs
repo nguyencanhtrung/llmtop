@@ -4,6 +4,7 @@ import { dirname, resolve, sep } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { defaultConfigDir } from "./config.mjs";
 import { detectInstallMode, hasGlobalPackage, packageManagerCommand, formatCommand, runPackageManager } from "./install.mjs";
+import { restoreStatusLine } from "./statusline-setup.mjs";
 import { findRunningServers, stopRunningServers } from "./process.mjs";
 
 function isSameOrInside(target, parent) {
@@ -94,6 +95,9 @@ export async function uninstallCommand({ config, options = {}, out, err = proces
   } else {
     out.write(`  - local config and data: keep ${dataTargets.join(", ")} (use --purge to remove)\n`);
   }
+  if (config.claudeStatusLine?.state === "installed") {
+    out.write(`  - Claude Code statusLine: restore the original in ${config.claudeStatusLine.settings} if it still holds what llmtop set\n`);
+  }
   out.write("  - provider transcripts (~/.claude, ~/.codex, ~/.gemini/antigravity-cli) will not be touched.\n");
 
   if (dryRun) {
@@ -116,6 +120,15 @@ export async function uninstallCommand({ config, options = {}, out, err = proces
         purge = true;
       }
     }
+  }
+
+  // Before the package and the config go: the stored original lives in the config.
+  const restored = await (deps.restoreStatusLine ?? restoreStatusLine)({ config, out, err });
+  const restoreFailed = restored.status === "error" || restored.status === "aborted";
+  if (restoreFailed) {
+    // The package, config and data stay: the config holds the original statusLine, and `llmtop uninstall` works again once it is fixed.
+    err.write("kept the llmtop package, config and data: Claude Code's statusLine was not restored and the config holds your original; fix the problem above and run `llmtop uninstall` again\n");
+    return 1;
   }
 
   if (servers.length > 0 || staleState) {

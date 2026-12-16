@@ -35,7 +35,7 @@ test("default config and data resolve under XDG / ~/.config/llmtop", () => {
 
 test("a missing config file means defaults", () => {
   const dir = mkdtempSync(join(tmpdir(), "llmtop-test-"));
-  const c = loadConfig(join(dir, "none.json"));
+  const c = loadConfig(join(dir, "none.json"), { ...process.env, LLMTOP_DATA: "" }); // the runner isolates LLMTOP_DATA; this test is about its default
   assert.equal(c.providers.claude.transcripts, join(homedir(), ".claude", "projects"));
   assert.equal(c.providers.codex.transcripts, join(homedir(), ".codex", "sessions"));
   assert.equal(c.providers.agy.transcripts, join(homedir(), ".gemini", "antigravity-cli"));

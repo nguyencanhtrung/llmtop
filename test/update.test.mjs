@@ -153,6 +153,7 @@ test("updateCommand upgrades global install and warns without stopping running s
         return { ok: true, code: 0, stdout: "", stderr: "", error: "", command: "npm install -g llmtop@0.2.0", permissionDenied: false };
       },
       findRunningServers: () => ({ servers: [{ pid: 4242, port: 4310, source: "state" }], staleState: false }),
+      setupStatusLine: () => ({ ok: true, stdout: "", stderr: "" }),
       rescan: () => {
         calls.push(["scan"]);
         return { ok: true, stdout: "", stderr: "", error: "" };
@@ -235,6 +236,7 @@ test("updateCommand stops background daemon before upgrade and restarts it on th
         order.push("install");
         return { ok: true, code: 0, stdout: "", stderr: "", error: "", command: "npm install -g llmtop@0.1.4", permissionDenied: false };
       },
+      setupStatusLine: () => ({ ok: true, stdout: "", stderr: "" }),
       rescan: () => {
         order.push("scan");
         return { ok: true, stdout: "", stderr: "", error: "" };
@@ -280,6 +282,7 @@ test("updateCommand restores stopped background daemon when package upgrade fail
         order.push("install");
         return { ok: false, code: 1, stdout: "", stderr: "network error", error: "", command: "npm install -g llmtop@0.1.4", permissionDenied: false };
       },
+      setupStatusLine: () => ({ ok: true, stdout: "", stderr: "" }),
       rescan: () => {
         order.push("scan");
         return { ok: true, stdout: "", stderr: "", error: "" };
@@ -314,6 +317,7 @@ test("updateCommand warns but succeeds when the new binary's scan fails, and sti
       findRunningServers: () => ({ servers: [{ pid: 7777, port: 4310, source: "state", daemon: true }], staleState: false }),
       stopRunningServers: async () => ({ stopped: [{ pid: 7777, port: 4310 }], failed: [], cleanedState: true }),
       runPackageManager: () => ({ ok: true, code: 0, stdout: "", stderr: "", error: "", command: "npm install -g llmtop@0.1.4", permissionDenied: false }),
+      setupStatusLine: () => ({ ok: true, stdout: "", stderr: "" }),
       rescan: () => {
         order.push("scan");
         return { ok: false, stdout: "", stderr: "error: disk full\n", error: "" };

@@ -14,7 +14,21 @@ No provider is contacted in the background; while the tab is open the page re-re
 
 ## Claude setup
 
-Claude Code allows one `statusLine` command. In `~/.claude/settings.json`:
+Claude Code allows one `statusLine` command, and llmtop offers to set it up for you.
+
+### Automatic setup
+
+The first `llmtop start` in a terminal, and the end of `llmtop update`, ask once whether to point Claude Code's `statusLine` at `llmtop statusline`. The question shows the exact change, for example `(none) -> llmtop statusline` or `<your command> -> llmtop statusline`, and the file it touches (`settings.json` in `CLAUDE_CONFIG_DIR`, else `~/.claude`). With no Claude config folder llmtop reads, asks and writes nothing.
+
+- **Your command keeps working.** llmtop stores your original `statusLine` object unchanged in its own config (`claudeStatusLine`) and `llmtop statusline` runs it itself on the same input, printing its output byte for byte. `settings.json` holds only `llmtop statusline`; nothing of your command is rewritten, including plugin version folders.
+- **Declining.** Answer `n` and llmtop remembers it and never asks again; an empty answer leaves it open for the next time. A `statusLine` that is not a `command` is left alone with a message, and a second run changes nothing.
+- **No terminal.** Nothing changes without one unless you pass the step's own flag: `llmtop update --statusline yes` or `llmtop start --statusline yes` (`no` declines for good); both run the step even when llmtop is already up to date or a server is already running. `--yes` of those commands never applies it, and the hint printed without a terminal shows no command text.
+- **Safe write.** llmtop writes a private backup first (`settings.json.llmtop-backup-<time>`, mode 0600, created exclusively next to the file), serializes concurrent runs with a lock, aborts if the file or any link on its path changed while the question was open, resolves symlinks to the canonical file (storing it, so uninstall refuses a retargeted link) and refuses a dangling one, keeps the file's mode and replaces it atomically.
+- **Removal.** `llmtop uninstall` puts the original object back exactly, but only while `settings.json` still holds what llmtop wrote; otherwise it leaves the file alone and says why (and where the backup is). A `settings.json` that llmtop created is removed again. If the restore fails, `--purge` keeps the config that holds your original and the command exits 1. It restores before `--purge` deletes the config that holds the original.
+
+### By hand
+
+Without the offer, edit `~/.claude/settings.json`:
 
 ```json
 { "statusLine": { "type": "command", "command": "llmtop statusline" } }
@@ -32,9 +46,8 @@ A plugin's script usually lives in a folder named after its version (`…/plugin
 { "statusLine": { "type": "command", "command": "llmtop statusline --then 'bash \"$(ls -d /path/to/plugins/cache/<name>/<name>/*/hooks/<script>.sh | sort -V | tail -1)\"'" } }
 ```
 
-llmtop never edits `settings.json` itself.
 
-`llmtop statusline` stores the latest snapshot in `<data>/quota/claude.json`. Several sessions share it: per window, the reading with the later reset wins, and within one window the higher used percent wins, so a slow session cannot replace a newer figure. The price: after switching account, or if the provider lowers a limit, the old figures stay until their window resets, because a stale reading cannot be told from a real decrease; delete `<data>/quota/claude.json` to clear them at once. Without `--then` it prints a short line such as `5h 31% · 7d 13%`. Limits appear for Claude.ai Pro, Max and Ultra plans after the first response of a session.
+`llmtop statusline` stores the latest snapshot in `<data>/quota/claude.json`. Several sessions share it: per window, the reading with the later reset wins, and within one window the higher used percent wins, so a slow session cannot replace a newer figure. The price: after switching account, or if the provider lowers a limit, the old figures stay until their window resets, because a stale reading cannot be told from a real decrease; delete `<data>/quota/claude.json` to clear them at once. Without `--then` and without a stored original it prints a short line such as `5h 31% · 7d 13%`; with either, it prints that command's output instead (`--then` wins when both exist). A chained command runs without an output size limit, a failure or a 5-second timeout is reported on stderr, and a chained command that runs `llmtop statusline` again is not run a second time. Limits appear for Claude.ai Pro, Max and Ultra plans after the first response of a session.
 
 ## agy
 
