@@ -229,3 +229,46 @@ test("show reads a record of a session that ran on another machine, and one held
   assert.equal(gone.code, 1);
   assert.match(gone.stderr, /:2: the transcript's copy is gone \(.*remotes.box.archive.claude.zeta.*\); sync machine box again/);
 });
+
+test("subagent output and dominant model are summed per subagent across multiple subagents and families in one session", () => {
+  const home = makeHome();
+  const docs = join(home.dir, "work", "alpha");
+  mkdirSync(join(docs, ".git"), { recursive: true });
+  const at = { cwd: docs };
+  const s = sid(63);
+  writeTranscript(home.transcripts, "alpha", s, [
+    user("2026-11-01T01:00:00Z", "main", at),
+    assistant("2026-11-01T01:00:05Z", "m1", { output_tokens: 200 }, { content: [{ type: "tool_use", id: "t1", name: "Agent" }, { type: "tool_use", id: "t2", name: "Agent" }, { type: "tool_use", id: "t3", name: "Agent" }], rec: at }),
+  ]);
+  writeTranscript(home.transcripts, "alpha", s, [
+    assistant("2026-11-01T01:01:00Z", "s1-a", { output_tokens: 40 }, { model: "claude-sonnet-5-5", rec: { isSidechain: true, ...at } }),
+    assistant("2026-11-01T01:01:05Z", "s1-b", { output_tokens: 25 }, { model: "claude-haiku-5-5", rec: { isSidechain: true, ...at } }),
+    assistant("2026-11-01T01:01:10Z", "s1-c", { output_tokens: 60 }, { model: "claude-sonnet-5-5", rec: { isSidechain: true, ...at } }),
+  ], { agent: "s1" });
+  writeFileSync(join(home.transcripts, "alpha", s, "subagents", "agent-s1.meta.json"), JSON.stringify({ agentType: "Explore", toolUseId: "t1" }));
+  writeTranscript(home.transcripts, "alpha", s, [
+    assistant("2026-11-01T01:02:00Z", "s2-a", { output_tokens: 30 }, { model: "claude-haiku-5-5", rec: { isSidechain: true, ...at } }),
+    assistant("2026-11-01T01:02:05Z", "s2-b", { output_tokens: 10 }, { model: "claude-sonnet-5-5", rec: { isSidechain: true, ...at } }),
+  ], { agent: "s2" });
+  writeFileSync(join(home.transcripts, "alpha", s, "subagents", "agent-s2.meta.json"), JSON.stringify({ agentType: "Plan", toolUseId: "t2" }));
+  writeTranscript(home.transcripts, "alpha", s, [
+    assistant("2026-11-01T01:03:00Z", "s3-a", { output_tokens: 15 }, { model: "claude-haiku-5-5", rec: { isSidechain: true, ...at } }),
+    assistant("2026-11-01T01:03:05Z", "s3-b", { output_tokens: 15 }, { model: "claude-sonnet-5-5", rec: { isSidechain: true, ...at } }),
+  ], { agent: "s3" });
+  writeFileSync(join(home.transcripts, "alpha", s, "subagents", "agent-s3.meta.json"), JSON.stringify({ agentType: "Explore", toolUseId: "t3" }));
+  home.run("scan");
+
+  const data = buildUsageRows(loadConfig(home.config));
+  assert.deepEqual(
+    data.subagents.map((a) => ({ type: data.types[a.type], model: data.models[a.m], parent: data.models[a.parent], o: a.o })),
+    [
+      { type: "Explore", model: "Sonnet", parent: "Opus", o: 125 },
+      { type: "Plan", model: "Haiku", parent: "Opus", o: 40 },
+      { type: "Explore", model: "Haiku", parent: "Opus", o: 30 },
+    ],
+  );
+  assert.deepEqual(usage(home, "--by", "subagent").groups[0].rows, [
+    { key: "Explore", count: 2, o: 155, models: { Sonnet: 1, Haiku: 1 } },
+    { key: "Plan", count: 1, o: 40, models: { Haiku: 1 } },
+  ]);
+});
