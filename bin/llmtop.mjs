@@ -37,11 +37,13 @@ const USAGE = `usage: llmtop <command> [options]
   prices                                the price table checked against the host's cost records
   serve [--port n] [--daemon]           the built dashboard on http://localhost:<port>
   start [--port n] [--statusline yes|no]
-                                        start the dashboard in the background; --statusline answers the one-time Claude Code statusLine offer
+                                        start the dashboard in the background; --statusline answers the one-time Claude Code statusLine offer,
+                                        even while a server runs (with update --statusline, the only non-interactive way to apply it)
   stop                                  stop the running llmtop serve process
   update [--check] [--force] [--statusline yes|no]
                                         check npmjs or upgrade llmtop to the latest version; --statusline answers the one-time
-                                        Claude Code statusLine offer (the only non-interactive way to apply it)
+                                        Claude Code statusLine offer, also when already up to date
+                                        (with start --statusline, the only non-interactive way to apply it)
   uninstall [--purge] [--dry-run] [--yes]
                                         stop llmtop and remove the global installation
 

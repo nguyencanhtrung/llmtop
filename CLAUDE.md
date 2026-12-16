@@ -29,7 +29,7 @@ Run `make test` and `make check` after every change; `make build` when the dashb
 | `data/remotes/<name>/` | One registered machine: `archive/`, a mirror of its archive that scan ingests with the machine's name as `source`, and `status.json`, its last sync |
 | `src/db.mjs` | Schema of `data/usage.db`; bump `SCHEMA_VERSION` on any change and the database is rebuilt from the archive |
 | `src/derive.mjs`, `src/usage.mjs`, `src/prices.mjs`, `src/effort.mjs`, `src/rebuilds.mjs`, `src/context.mjs` | Per-session values (`repo-ledger.json` for local deleted-worktree path recovery), usage rows and groupings, cost from `prices.md`, cache rebuilds per request, compactions and the context replay |
-| `src/statusline-setup.mjs` | The one-time offer to point Claude Code's `statusLine` at `llmtop statusline` (hidden `llmtop setup-statusline`, run by `update` and `start`) and its restore on uninstall |
+| `src/statusline-setup.mjs` | The one-time offer to point Claude Code's `statusLine` at `llmtop statusline` (`start` and an up-to-date `update` run it in-process; after an install `update` runs it through the new binary's hidden `llmtop setup-statusline`) and its restore on uninstall |
 | `src/quota.mjs` | Plan quota: `llmtop statusline` (Claude Code statusLine input, `--then` chains another command), newest Codex `rate_limits`, agy `/usage` on click; snapshots in `data/quota/` |
 | `src/dashboard.mjs`, `src/api.mjs`, `src/serve.mjs` | Rows for the page, the JSON API (`/api/data`, `/api/scan`, `/api/settings` for opt-in local-only `autoScan`, `/api/quota`), the local server |
 | `dashboard/` | Vite + React + TypeScript app; one file per view in `dashboard/src/views/`, strings in `i18n.tsx` (English and Vietnamese) |

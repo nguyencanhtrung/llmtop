@@ -36,7 +36,7 @@ export function normalizeState(raw) {
   if (raw.state === "declined") return { state: "declined" };
   if (raw.state === "installed" && typeof raw.settings === "string" && typeof raw.target === "string" && isCommandShape(raw.installed)
     && (raw.original === null || (raw.original && typeof raw.original === "object" && !Array.isArray(raw.original)))) {
-    return { state: "installed", original: raw.original, installed: raw.installed, settings: raw.settings, target: raw.target, backup: typeof raw.backup === "string" ? raw.backup : null };
+    return { state: "installed", original: raw.original, installed: raw.installed, settings: raw.settings, target: raw.target, backup: typeof raw.backup === "string" ? raw.backup : null, created: raw.created === true };
   }
   return undefined;
 }
@@ -171,14 +171,14 @@ function bindConfig(config) {
 }
 const BUSY = "another llmtop is changing the statusLine; try again in a moment";
 
-function locked(dest, err, run) {
+function locked(dest, err, run, note = "") {
   return withLock(lockPath(dest), run, { timeout: 30_000 }).catch((e) => {
     if (e instanceof SetupError) {
-      err.write(`llmtop statusLine setup aborted: ${e.message}\n`);
+      err.write(`llmtop statusLine setup aborted: ${e.message}${note}\n`);
       return done("aborted");
     }
     if (/timed out waiting for llmtop lock/.test(e.message)) {
-      err.write(`llmtop statusLine setup aborted: ${BUSY}\n`);
+      err.write(`llmtop statusLine setup aborted: ${BUSY}${note}\n`);
       return done("aborted");
     }
     throw e;
@@ -188,7 +188,7 @@ function locked(dest, err, run) {
 // Offer, or with flag "yes"/"no" apply, the statusLine change. Returns { status }:
 // no-folder, declined, already, other-shape, skipped (no terminal, no flag), aborted, applied.
 // `interactive: false` forces the no-terminal path; without it a terminal on both input and output (or an injected ask) is required.
-export async function setupStatusLine({ config, env = process.env, home = homedir(), input = process.stdin, out = process.stdout, err = process.stderr, ask, flag, interactive: interactiveOpt, now = Date.now() } = {}) {
+export async function setupStatusLine({ config, env = process.env, home = homedir(), input = process.stdin, out = process.stdout, err = process.stderr, ask, flag, interactive: interactiveOpt, quiet = false, now = Date.now() } = {}) {
   const dir = claudeDir(env, home);
   let isDir = false;
   try {
@@ -202,7 +202,7 @@ export async function setupStatusLine({ config, env = process.env, home = homedi
   const tty = Boolean(input?.isTTY) && Boolean(out?.isTTY);
   const interactive = flag === "yes" || flag === "no" ? false : interactiveOpt === false ? false : Boolean(ask) || tty;
   if (!interactive && flag === undefined) {
-    out.write("llmtop can show Claude plan limits by pointing Claude Code's statusLine at llmtop. Nothing was changed; run `llmtop update` or `llmtop start` in a terminal to review it, or pass --statusline yes to apply it.\n");
+    out.write("llmtop can show Claude plan limits by pointing Claude Code's statusLine at llmtop. Nothing was changed. Run `llmtop start --statusline yes` (or `llmtop update --statusline yes`) to apply it, `--statusline no` to decline for good, or run `llmtop start` in a terminal to review it first.\n");
     return done("skipped");
   }
 
@@ -227,7 +227,7 @@ export async function setupStatusLine({ config, env = process.env, home = homedi
     const snap = inspect(path);
     const current = snap.json.statusLine;
     if (isCommandShape(current) && /^\s*llmtop\s+statusline(\s|$)/.test(current.command)) {
-      out.write("Claude Code's statusLine already runs llmtop statusline; nothing to do.\n");
+      if (!quiet) out.write("Claude Code's statusLine already runs llmtop statusline; nothing to do.\n");
       return done("already");
     }
     if (current !== undefined && !isCommandShape(current)) {
@@ -261,7 +261,7 @@ export async function setupStatusLine({ config, env = process.env, home = homedi
     cfg.still(); // before the backup: an aborted run leaves nothing behind
     const backup = snap.raw === null ? null : writeBackup(snap, now);
     const original = current === undefined ? null : current;
-    const installed = { state: "installed", original, installed: { ...OURS }, settings: path, target: snap.target, backup };
+    const installed = { state: "installed", original, installed: { ...OURS }, settings: path, target: snap.target, backup, created: snap.raw === null };
     cfg.still();
     saveConfigKey(cfg.bound, KEY, installed, { private: true });
     try {
@@ -301,8 +301,14 @@ export async function restoreStatusLine({ config, out = process.stdout, err = pr
       if (state.original === null) delete json.statusLine;
       else json.statusLine = state.original;
       cfg.still();
-      writeBackup(snap, now);
-      replaceFile(snap, json);
+      if (state.created && Object.keys(json).length === 0) {
+        // llmtop created this file and it holds only what llmtop wrote: remove it rather than leave `{}`
+        if (!sameFile(snap, inspect(snap.path))) throw new SetupError(`${snap.path} changed while llmtop was working; nothing was removed`);
+        rmSync(snap.target);
+      } else {
+        writeBackup(snap, now);
+        replaceFile(snap, json);
+      }
       saveConfigKey(cfg.bound, KEY, undefined);
       delete config[KEY];
       out.write(`Restored Claude Code's original statusLine in ${state.settings}.\n`);
@@ -312,5 +318,5 @@ export async function restoreStatusLine({ config, out = process.stdout, err = pr
       err.write(`could not restore Claude Code's statusLine: ${e.message}.${backupNote}\n`);
       return done("error");
     }
-  });
+  }, stored.backup ? ` Your original file is saved at ${stored.backup}.` : "");
 }

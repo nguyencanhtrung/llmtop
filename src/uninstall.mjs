@@ -123,9 +123,13 @@ export async function uninstallCommand({ config, options = {}, out, err = proces
   }
 
   // Before the package and the config go: the stored original lives in the config.
-  let failed = false;
   const restored = await (deps.restoreStatusLine ?? restoreStatusLine)({ config, out, err });
-  if (restored.status === "error" || restored.status === "aborted") failed = true;
+  const restoreFailed = restored.status === "error" || restored.status === "aborted";
+  if (restoreFailed) {
+    // The package, config and data stay: the config holds the original statusLine, and `llmtop uninstall` works again once it is fixed.
+    err.write("kept the llmtop package, config and data: Claude Code's statusLine was not restored and the config holds your original; fix the problem above and run `llmtop uninstall` again\n");
+    return 1;
+  }
 
   if (servers.length > 0 || staleState) {
     const { stopped, failed } = await (deps.stopRunningServers ?? stopRunningServers)(config);
@@ -184,5 +188,5 @@ export async function uninstallCommand({ config, options = {}, out, err = proces
     out.write(`kept local data at: ${dataTargets.join(", ")}\n`);
   }
 
-  return failed ? 1 : 0;
+  return 0;
 }

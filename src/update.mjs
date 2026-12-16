@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ROOT } from "./config.mjs";
 import { detectInstallMode, runPackageManager } from "./install.mjs";
+import { setupStatusLine } from "./statusline-setup.mjs";
 import { findRunningServers, stopRunningServers } from "./process.mjs";
 
 const VERSION = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).version;
@@ -136,8 +137,28 @@ export async function updateCommand({ config, options = {}, out, err = process.s
     return 0;
   }
 
+  const interactive = deps.isTTY ?? Boolean(process.stdin.isTTY && out.isTTY);
+  const statusLineStep = deps.setupStatusLine ?? setupStatusLineInstalled;
+  // The Claude Code statusLine step, run by the (new) installed binary; the generic --yes never applies it.
+  const runStatusLineStep = () => {
+    const step = statusLineStep({ flag: options.statusline, interactive, env });
+    if (step.stdout?.trim()) out.write(`${step.stdout.trim()}\n`);
+    if (step.stderr?.trim()) err.write(`${step.stderr.trim()}\n`);
+    if (!step.ok) err.write(`warning: the Claude Code statusLine step failed: ${step.error || "see the message above; run `llmtop update --statusline yes` to retry"}\n`);
+  };
+
   if (!updateAvailable && !options.force) {
     out.write(`llmtop ${current} is already up to date (latest: ${latest})\n`);
+    // The flag (or a terminal) still gets the step: it is how a user applies or declines it without an upgrade.
+    // Nothing was installed, so the step runs in this process: an older llmtop on PATH is never asked to run a command it lacks.
+    // Without the flag it stays quiet about a statusLine that already runs llmtop.
+    if (options.statusline || interactive) {
+      try {
+        await (deps.setupStatusLineHere ?? ((a) => setupStatusLine({ config, env, home: deps.home, input: deps.input ?? process.stdin, ...a })))({ flag: options.statusline, quiet: !options.statusline, out, err, ...(interactive ? {} : { interactive: false }) });
+      } catch (e) {
+        err.write(`warning: the Claude Code statusLine step failed: ${e.message}\n`);
+      }
+    }
     return 0;
   }
 
@@ -156,7 +177,6 @@ export async function updateCommand({ config, options = {}, out, err = process.s
   const stopServers = deps.stopRunningServers ?? stopRunningServers;
   const restartDaemon = deps.restartDaemon ?? restartInstalledDaemon;
   const rescan = deps.rescan ?? rescanInstalled;
-  const statusLineStep = deps.setupStatusLine ?? setupStatusLineInstalled;
 
   const before = findServers(config);
   const daemons = before.servers.filter((s) => s.daemon);
@@ -201,12 +221,7 @@ export async function updateCommand({ config, options = {}, out, err = process.s
   } else {
     err.write(`warning: updated to ${latest} but scan reported errors: ${scanned.stderr.trim() || scanned.error || "unknown error"}\n`);
   }
-  // Claude Code statusLine: the new binary offers it once; the generic --yes never applies it.
-  const interactive = deps.isTTY ?? Boolean(process.stdin.isTTY && out.isTTY);
-  const step = statusLineStep({ flag: options.statusline, interactive, env });
-  if (step.stdout?.trim()) out.write(`${step.stdout.trim()}\n`);
-  if (step.stderr?.trim()) err.write(`${step.stderr.trim()}\n`);
-  if (!step.ok) err.write(`warning: the Claude Code statusLine step failed: ${step.error || `see the message above; run \`llmtop update --force\` or \`llmtop start\` to retry`}\n`);
+  runStatusLineStep();
   if (daemons.length > 0) {
     const restarted = restartDaemon({ port: restartPort, env });
     if (restarted.ok) {

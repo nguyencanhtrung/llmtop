@@ -475,11 +475,13 @@ export async function promptAutoScanSetup(config, { input = process.stdin, out =
 
 export async function startCommand({ config, options = {}, out, err = process.stderr, deps = {} }) {
   const env = deps.env ?? process.env;
-  if (!options.yes && findRunningServers(config, deps).servers.length === 0) {
+  if (!options.yes && (deps.findRunningServers ?? findRunningServers)(config, deps).servers.length === 0) {
     await promptAutoScanSetup(config, { input: deps.input ?? process.stdin, out, ask: deps.ask });
   }
   // The statusLine offer: a terminal answers it; --yes (of start) never applies it; only --statusline yes does.
-  if (!env.LLMTOP_NO_STATUSLINE_OFFER && findRunningServers(config, deps).servers.length === 0) {
+  // It runs for the flag, for a terminal (or an injected ask) even while a server runs, and when none runs.
+  const askable = !options.yes && (Boolean(deps.ask) || (Boolean((deps.input ?? process.stdin)?.isTTY) && Boolean(out?.isTTY)));
+  if (!env.LLMTOP_NO_STATUSLINE_OFFER && (options.statusline || askable || (deps.findRunningServers ?? findRunningServers)(config, deps).servers.length === 0)) {
     try {
       await setupStatusLine({ config, env, home: deps.home, input: deps.input ?? process.stdin, out, err, ask: options.yes ? undefined : deps.ask, flag: options.statusline, ...(options.yes ? { interactive: false } : {}) });
     } catch (e) {

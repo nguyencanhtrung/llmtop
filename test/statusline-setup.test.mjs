@@ -688,3 +688,168 @@ test("R10 (r6): an aborted retarget leaves no stray backup", async () => {
   assert.equal(r.status, "aborted");
   assert.equal(w.backups().length, 0);
 });
+
+// ---- round 7 ----
+const upToDateDeps = (w, calls) => ({
+  env: w.env,
+  currentVersion: "0.0.2",
+  fetchLatestVersion: async () => "0.0.2",
+  detectInstallMode: () => ({ mode: "global", packageManager: "npm" }),
+  findRunningServers: () => ({ servers: [] }),
+  runPackageManager: () => { throw new Error("must not install"); },
+  rescan: () => { throw new Error("must not scan"); },
+  setupStatusLine: (args) => { calls.push(args); return { ok: true, stdout: "step ran\n", stderr: "" }; },
+  setupStatusLineHere: async (args) => { calls.push(args); args.out.write("step ran\n"); return { status: "applied" }; },
+});
+
+test("F1: update --statusline runs the step once even when already up to date, never with --check", async () => {
+  const w = world({ settings: {} });
+  const calls = [];
+  const out = sink();
+  const code = await updateCommand({ config: w.config(), options: { statusline: "yes" }, out, err: sink(), deps: upToDateDeps(w, calls) });
+  assert.equal(code, 0);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].flag, "yes");
+  assert.match(out.toString(), /already up to date/);
+  assert.match(out.toString(), /step ran/);
+  const checked = [];
+  await updateCommand({ config: w.config(), options: { check: true, statusline: "yes" }, out: sink(), err: sink(), deps: upToDateDeps(w, checked) });
+  assert.equal(checked.length, 0);
+  const plain = [];
+  await updateCommand({ config: w.config(), options: {}, out: sink(), err: sink(), deps: upToDateDeps(w, plain) });
+  assert.equal(plain.length, 0); // no terminal, no flag: nothing to do
+  const tty = [];
+  await updateCommand({ config: w.config(), options: {}, out: sink(), err: sink(), deps: { ...upToDateDeps(w, tty), isTTY: true } });
+  assert.equal(tty.length, 1); // in a terminal the offer is made
+});
+
+test("F1: start --statusline yes applies the step while a server is running, then reports the server as before", async () => {
+  const w = world({ settings: { statusLine: { type: "command", command: "echo keep" } } });
+  const err = sink();
+  const code = await startCommand({
+    config: w.config(),
+    options: { port: 0, statusline: "yes" },
+    out: sink(),
+    err,
+    deps: { env: w.env, home: w.home, findRunningServers: () => ({ servers: [{ pid: 7, port: 4310 }] }), startBackgroundServer: async () => ({ alreadyRunning: true, server: { pid: 7, port: 4310 } }) },
+  });
+  assert.equal(code, 1);
+  assert.match(err.toString(), /already running/);
+  assert.deepEqual(w.read().statusLine, OURS);
+});
+
+test("F1: the no-terminal hint names commands that work", async () => {
+  const w = world({ settings: {} });
+  const r = await setup(w, {});
+  assert.match(r.out, /llmtop start --statusline yes/);
+  assert.match(r.out, /llmtop update --statusline yes/);
+});
+
+test("F1: uninstall --purge keeps the config when the restore failed, and says so", async () => {
+  const w = world({ settings: { statusLine: { type: "command", command: "echo hi" } } });
+  const installed = await setup(w, { ask: async () => "y" });
+  writeFileSync(w.file, "{ broken");
+  const out = sink();
+  const err = sink();
+  const removed = [];
+  const code = await uninstallCommand({
+    config: w.config(),
+    options: { yes: true, purge: true },
+    out,
+    err,
+    deps: { env: w.env, home: w.home, detectInstallMode: () => ({ mode: "local", root: "/x" }), findRunningServers: () => ({ servers: [], staleState: false }), hasGlobalPackage: () => false, rm: (p) => removed.push(p) },
+  });
+  assert.equal(code, 1);
+  assert.deepEqual(removed, []);
+  assert.match(out.toString() + err.toString(), /kept .*config/i);
+  assert.ok(err.toString().includes(installed.backup));
+});
+
+test("F1: restore removes a settings.json that llmtop created, and only while it holds exactly what llmtop wrote", async () => {
+  const w = world({ settings: undefined });
+  const r = await setup(w, { flag: "yes" });
+  assert.equal(r.status, "applied");
+  assert.deepEqual(w.read(), { statusLine: OURS });
+  const back = await restoreStatusLine({ config: w.config(), out: sink(), err: sink() });
+  assert.equal(back.status, "restored");
+  assert.equal(existsSync(w.file), false);
+  assert.equal(w.saved().claudeStatusLine, undefined);
+
+  const w2 = world({ settings: undefined });
+  await setup(w2, { flag: "yes" });
+  writeFileSync(w2.file, JSON.stringify({ statusLine: OURS, theme: "dark" }));
+  await restoreStatusLine({ config: w2.config(), out: sink(), err: sink() });
+  assert.deepEqual(w2.read(), { theme: "dark" });
+});
+
+// ---- round 8 ----
+test("R8-1: a terminal `start` while a server runs still offers the step, then reports the server", async () => {
+  const w = world({ settings: {} });
+  const asked = [];
+  const err = sink();
+  const code = await startCommand({
+    config: w.config(),
+    options: { port: 0 },
+    out: sink(),
+    err,
+    deps: { env: w.env, home: w.home, ask: async (p) => { asked.push(p); return "y"; }, findRunningServers: () => ({ servers: [{ pid: 7, port: 4310 }] }), startBackgroundServer: async () => ({ alreadyRunning: true, server: { pid: 7, port: 4310 } }) },
+  });
+  assert.equal(code, 1);
+  assert.equal(asked.filter((p) => /Change it/.test(p)).length, 1);
+  assert.deepEqual(w.read().statusLine, OURS);
+  assert.match(err.toString(), /already running/);
+  // no terminal, no flag, a server running: silent and unchanged
+  const w2 = world({ settings: {} });
+  const out2 = sink();
+  await startCommand({ config: w2.config(), options: { port: 0 }, out: out2, err: sink(), deps: { env: w2.env, home: w2.home, input: new PassThrough(), findRunningServers: () => ({ servers: [{ pid: 7, port: 4310 }] }), startBackgroundServer: async () => ({ alreadyRunning: true, server: { pid: 7, port: 4310 } }) } });
+  assert.deepEqual(w2.read(), {});
+  assert.equal(out2.toString(), "");
+});
+
+test("O1 O3: an up-to-date update runs the step in-process, quietly unless asked, never through the PATH launcher", async () => {
+  const w = world({ settings: {} });
+  const spawned = [];
+  const local = [];
+  const base = { ...upToDateDeps(w, spawned), setupStatusLine: (a) => { spawned.push(a); return { ok: true, stdout: "", stderr: "" }; }, setupStatusLineHere: async (a) => { local.push(a); return { status: "applied" }; } };
+  await updateCommand({ config: w.config(), options: { statusline: "yes" }, out: sink(), err: sink(), deps: base });
+  await updateCommand({ config: w.config(), options: {}, out: sink(), err: sink(), deps: { ...base, isTTY: true } });
+  assert.equal(spawned.length, 0);
+  assert.equal(local.length, 2);
+  assert.equal(local[0].flag, "yes");
+  assert.equal(local[0].quiet, false);
+  assert.equal(local[1].quiet, true);
+});
+
+test("O3: quiet setup stays silent when the statusLine already runs llmtop statusline; explicit does not", async () => {
+  const w = world({ settings: { statusLine: { type: "command", command: "llmtop statusline --then 'x'" } } });
+  const quiet = await setup(w, { ask: async () => "y", quiet: true });
+  assert.equal(quiet.status, "already");
+  assert.equal(quiet.out + quiet.err, "");
+  const loud = await setup(w, { ask: async () => "y" });
+  assert.match(loud.out, /already runs llmtop statusline/);
+});
+
+test("O2: uninstall stops before removing the package when the statusLine restore fails", async () => {
+  const w = world({ settings: { statusLine: { type: "command", command: "echo hi" } } });
+  await setup(w, { ask: async () => "y" });
+  writeFileSync(w.file, "{ broken");
+  const calls = [];
+  const err = sink();
+  const code = await uninstallCommand({
+    config: w.config(),
+    options: { yes: true, purge: true },
+    out: sink(),
+    err,
+    deps: {
+      env: w.env, home: w.home,
+      detectInstallMode: () => ({ mode: "global", packageManager: "npm" }),
+      findRunningServers: () => ({ servers: [{ pid: 9, port: 1 }], staleState: false }),
+      stopRunningServers: async () => { calls.push("stop"); return { stopped: [], failed: [] }; },
+      runPackageManager: () => { calls.push("pm"); return { ok: true, command: "npm" }; },
+      rm: () => calls.push("rm"),
+    },
+  });
+  assert.equal(code, 1);
+  assert.deepEqual(calls, []);
+  assert.match(err.toString(), /llmtop uninstall/);
+});
