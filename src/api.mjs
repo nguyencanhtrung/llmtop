@@ -9,11 +9,14 @@
 // machines runs before its scan enters that queue: reads are answered while a slow machine is still copying.
 // A POST is answered only to the page itself (see foreign). Every answer carries x-llmtop-version, so a page left open
 // across an upgrade can tell. Hosts other than localhost are answered only when the config's allowedHosts lists them.
+import { createHash } from "node:crypto";
+import { readFileSync, statSync } from "node:fs";
 import { buildUsageRows } from "./dashboard.mjs";
 import { normalizeAutoScan, reloadMachines, reloadProjectAliases, saveAutoScan } from "./config.mjs";
 import { machineStatus, syncMachines, VERSION, withScanErrors } from "./machines.mjs";
 import { readQuota, refreshAgy } from "./quota.mjs";
 import { scan } from "./scan.mjs";
+import { zoner } from "./zone.mjs";
 
 const JSON_TYPE = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-llmtop-version": VERSION };
 
@@ -78,10 +81,41 @@ function readJsonBody(req, maxBytes = 8192) {
   });
 }
 
+function statKey(path, nonEmpty = false) {
+  if (!path) return null;
+  try {
+    const s = statSync(path);
+    return nonEmpty && !s.size ? null : [s.ino, s.size, s.mtimeMs];
+  } catch {
+    return null;
+  }
+}
+
+function fileDigest(path) {
+  if (!path) return null;
+  try {
+    return createHash("sha256").update(readFileSync(path)).digest("hex");
+  } catch {
+    return null;
+  }
+}
+
+function dataKey(c, now) {
+  return JSON.stringify([
+    statKey(c.database),
+    statKey(`${c.database}-wal`, true),
+    fileDigest(c.prices),
+    c.projectAliases,
+    Object.keys(c.machines ?? {}),
+    c.timeZone,
+    zoner(c.timeZone)(now.toISOString()).day,
+  ]);
+}
+
 // Returns a handler that answers /api/* and resolves true, or resolves false for any other path.
 // onScan receives each scan's totals and the machines it synced. `extra` adds handlers, "METHOD /api/path": () => value, that run in the
 // same queue; a built-in route wins over an extra one of the same name.
-export function createApi(config, { onScan = () => {}, routes: extra = {} } = {}) {
+export function createApi(config, { onScan = () => {}, routes: extra = {}, buildRows = buildUsageRows } = {}) {
   const allowed = config.allowedHosts ?? [];
   let autoScan = normalizeAutoScan(config.autoScan);
   let timer = null;
@@ -93,6 +127,8 @@ export function createApi(config, { onScan = () => {}, routes: extra = {} } = {}
   let syncing = null;
   let agyRefresh = null;
   let machineErrors = [];
+  let cachedKey = null;
+  let cachedRows = null;
   const currentConfig = () => ({ ...config, machines: reloadMachines(config) });
   // One sync at a time: a refresh that arrives during one waits for it instead of starting ssh and rsync again.
   const sync = () => {
@@ -144,8 +180,14 @@ export function createApi(config, { onScan = () => {}, routes: extra = {} } = {}
   const routes = {
     ...extra,
     "GET /api/data": () => {
+      const now = new Date();
       const live = { ...currentConfig(), projectAliases: reloadProjectAliases(config) };
-      return { ...buildUsageRows(live), machines: withScanErrors(machineStatus(live), machineErrors), autoScan };
+      const key = dataKey(live, now);
+      if (key !== cachedKey) {
+        cachedRows = buildRows(live, now);
+        cachedKey = key;
+      }
+      return { ...cachedRows, scanned: now.toISOString(), machines: withScanErrors(machineStatus(live), machineErrors), autoScan };
     },
     "GET /api/quota": () => readQuota(config),
     "POST /api/quota/agy": () => refreshAgy(config), // not reached through the queue, see agyRefresh below
