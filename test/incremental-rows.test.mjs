@@ -630,3 +630,58 @@ test("R3-1: detects cross-row swaps of tool_calls.is_error, owner_messages.line,
   assert.equal(JSON.stringify(inc3), JSON.stringify(full3));
   assert.deepEqual(hourly(inc3, 8), [20, 10], "hourly o after output swap");
 });
+
+test("split-file same-line tie preserves rowid order across partial rebuild", async () => {
+  const home = makeHome();
+  const rawCfg = JSON.parse(readFileSync(home.config, "utf8"));
+  writeFileSync(home.config, JSON.stringify({ ...rawCfg, timeZone: "UTC" }));
+  const docs = join(home.dir, "work");
+  mkdirSync(join(docs, "alpha", ".git"), { recursive: true });
+  const at = (p) => ({ cwd: join(docs, p) });
+  const sA = sid(8701);
+  const sB = sid(8702);
+
+  writeTranscript(home.transcripts, "alpha", sA, [
+    user("2026-11-01T01:00:00Z", "uA", at("alpha")),
+    assistant("2026-11-01T01:00:05Z", "rA", { output_tokens: 10 }, at("alpha")),
+  ]);
+  writeTranscript(home.transcripts, "alpha", sB, [
+    user("2026-11-01T02:00:00Z", "uB", at("alpha")),
+    assistant("2026-11-01T02:00:05Z", "rB", { output_tokens: 20 }, at("alpha")),
+  ]);
+  await scan(loadConfig(home.config));
+
+  // Create two mirror copies (local + remote) for sA's file so both map to the same canonical file,
+  // put rA in file 1 (line 2, lower rowid) and rB in file 2 (line 2, higher rowid), and one Bash tool call at file 2 line 2.
+  const cfg = loadConfig(home.config);
+  const db = new DatabaseSync(cfg.database);
+  try {
+    const f1 = db.prepare("SELECT id, path FROM files WHERE session_id = ? AND kind = 'main'").get(sA);
+    const f2Id = db.prepare("INSERT INTO files(source, provider, path, kind, session_id) VALUES ('remote', 'claude', ?, 'main', ?)").run(f1.path, sA).lastInsertRowid;
+    db.prepare("UPDATE requests SET file_id = ?, line = 2 WHERE message_id = 'rA'").run(f1.id);
+    db.prepare("UPDATE requests SET file_id = ?, line = 2 WHERE message_id = 'rB'").run(f2Id);
+    db.prepare("INSERT INTO tool_calls(id, file_id, line, session_id, ts, name, model, is_error) VALUES ('tc-tie', ?, 2, ?, '2026-11-01T02:00:05Z', 'Bash', 'claude-opus-5-5', 0)").run(f2Id, sB);
+  } finally {
+    db.close();
+  }
+
+  const now = new Date("2026-11-01T12:00:00Z");
+  const cache = {};
+  const tcOf = (rows, id) => rows.facts.filter((f) => f[0] === rows.sessions.findIndex((s) => s.key === id)).reduce((n, f) => n + f[16], 0);
+
+  // Warm cache: rB has higher rowid at line 2, so before(cfid, 2) picks rB -> [tc(A), tc(B)] = [0, 1].
+  const init = buildUsageRows(cfg, now, cache);
+  assert.deepEqual([tcOf(init, sA), tcOf(init, sB)], [0, 1]);
+
+  // Dirty only sB via title change: partial rebuild must still sort (line, rowid) and keep [tc(A), tc(B)] = [0, 1].
+  const db2 = new DatabaseSync(cfg.database);
+  try {
+    db2.prepare("UPDATE sessions SET title = 'changed' WHERE id = ?").run(sB);
+  } finally {
+    db2.close();
+  }
+  const full = buildUsageRows(cfg, now);
+  const inc = buildUsageRows(cfg, now, cache);
+  assert.equal(JSON.stringify(inc), JSON.stringify(full));
+  assert.deepEqual([tcOf(inc, sA), tcOf(inc, sB)], [0, 1]);
+});

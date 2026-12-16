@@ -136,7 +136,7 @@ function sessionFingerprints(db, sessionRows, fileOf, reverseCopies) {
     if (sSet.size <= 1) continue;
     splitCanonFiles.add(cfid);
     const fids = reverseCopies.get(cfid) ?? [cfid];
-    const rows = db.prepare(`SELECT session_id, file_id, line FROM requests WHERE file_id IN (${fids.map(() => "?").join(",")}) ORDER BY line, session_id`).all(...fids);
+    const rows = db.prepare(`SELECT rowid, session_id, file_id, line FROM requests WHERE file_id IN (${fids.map(() => "?").join(",")}) ORDER BY line, rowid, session_id`).all(...fids);
     splitFilePlacement.set(cfid, rows);
   }
 
@@ -170,9 +170,9 @@ function groupBySession(rows) {
   return map;
 }
 
-// Resolve tc/te/ot attribution across all requests in each canonical file, matching main's global algorithm.
+// Resolve tc/te/ot attribution across all requests in each canonical file, matching main's global (line, rowid) order.
 function attributeByFile(byFile, toolCalls, ownerMsgs, fileOf) {
-  for (const list of byFile.values()) list.sort((a, b) => a.line - b.line);
+  for (const list of byFile.values()) list.sort((a, b) => a.line - b.line || a.rowid - b.rowid);
   const before = (file, line) => {
     const list = byFile.get(file) ?? [];
     let lo = 0, hi = list.length - 1, k = -1;
@@ -192,7 +192,7 @@ function attributeByFile(byFile, toolCalls, ownerMsgs, fileOf) {
 }
 
 function fetchBulk(db, fileOf) {
-  const allReqs = db.prepare("SELECT file_id, line, session_id, agent_id, ts, day, hour, model, family, effort, is_sub, input, output, thinking, cache_read, cache_write, cache_write_1h, rebuild, rebuild_gap, rebuild_extra FROM requests").all();
+  const allReqs = db.prepare("SELECT rowid, file_id, line, session_id, agent_id, ts, day, hour, model, family, effort, is_sub, input, output, thinking, cache_read, cache_write, cache_write_1h, rebuild, rebuild_gap, rebuild_extra FROM requests").all();
   const allTc = db.prepare("SELECT file_id, line, coalesce(is_error, 0) e FROM tool_calls").all();
   const allOmAttr = db.prepare("SELECT file_id, line FROM owner_messages").all();
   const byFile = new Map();
@@ -234,7 +234,7 @@ function queryInBatches(db, ids, buildSql) {
 }
 
 function fetchBatched(db, dirtyIds, fileOf, reverseCopies, splitCanonFiles) {
-  const reqRows = queryInBatches(db, dirtyIds, (ph) => `SELECT file_id, line, session_id, agent_id, ts, day, hour, model, family, effort, is_sub, input, output, thinking, cache_read, cache_write, cache_write_1h, rebuild, rebuild_gap, rebuild_extra FROM requests WHERE session_id IN (${ph})`);
+  const reqRows = queryInBatches(db, dirtyIds, (ph) => `SELECT rowid, file_id, line, session_id, agent_id, ts, day, hour, model, family, effort, is_sub, input, output, thinking, cache_read, cache_write, cache_write_1h, rebuild, rebuild_gap, rebuild_extra FROM requests WHERE session_id IN (${ph})`);
   const tcGroupRows = queryInBatches(db, dirtyIds, (ph) => `SELECT session_id, name, COUNT(*) n, SUM(coalesce(is_error, 0)) e FROM tool_calls WHERE session_id IN (${ph}) GROUP BY session_id, name`);
   const omRows = queryInBatches(db, dirtyIds, (ph) => `SELECT session_id, ts FROM owner_messages WHERE session_id IN (${ph})`);
   const cpRows = queryInBatches(db, dirtyIds, (ph) => `SELECT session_id, agent_id, line, ts, trigger, pre_tokens, post_tokens, duration_ms FROM compactions WHERE session_id IN (${ph})`);
@@ -252,7 +252,7 @@ function fetchBatched(db, dirtyIds, fileOf, reverseCopies, splitCanonFiles) {
 
   const attrTc = allFids.length ? queryInBatches(db, allFids, (ph) => `SELECT file_id, line, coalesce(is_error, 0) e FROM tool_calls WHERE file_id IN (${ph})`) : [];
   const attrOm = allFids.length ? queryInBatches(db, allFids, (ph) => `SELECT file_id, line FROM owner_messages WHERE file_id IN (${ph})`) : [];
-  const splitPeerReqs = splitFids.length ? queryInBatches(db, splitFids, (ph) => `SELECT file_id, line, session_id FROM requests WHERE file_id IN (${ph})`) : [];
+  const splitPeerReqs = splitFids.length ? queryInBatches(db, splitFids, (ph) => `SELECT rowid, file_id, line, session_id FROM requests WHERE file_id IN (${ph})`) : [];
 
   const dirtySet = new Set(dirtyIds);
   const byFile = new Map();
@@ -264,7 +264,7 @@ function fetchBatched(db, dirtyIds, fileOf, reverseCopies, splitCanonFiles) {
   for (const pr of splitPeerReqs) {
     if (dirtySet.has(pr.session_id)) continue;
     const fid = fileOf(pr.file_id);
-    (byFile.get(fid) ?? byFile.set(fid, []).get(fid)).push({ file_id: pr.file_id, line: pr.line, tc: 0, te: 0, ot: 0 });
+    (byFile.get(fid) ?? byFile.set(fid, []).get(fid)).push({ rowid: pr.rowid, file_id: pr.file_id, line: pr.line, tc: 0, te: 0, ot: 0 });
   }
   attributeByFile(byFile, attrTc, attrOm, fileOf);
 
