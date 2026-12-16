@@ -8,6 +8,7 @@ import { pricesCommand } from "../src/prices-command.mjs";
 import { startCommand, stopCommand, writeServerState } from "../src/process.mjs";
 import { readFileSync as readStdin } from "node:fs";
 import { statuslineCommand } from "../src/quota.mjs";
+import { readStatusLineState, setupStatusLine } from "../src/statusline-setup.mjs";
 import { scan, scanReport } from "../src/scan.mjs";
 import { serve } from "../src/serve.mjs";
 import { sessionsCommand } from "../src/sessions-command.mjs";
@@ -35,9 +36,12 @@ const USAGE = `usage: llmtop <command> [options]
   statusline [--then <command>]         Claude Code statusLine command: save the plan limits from stdin, then print them or run <command> on the same input
   prices                                the price table checked against the host's cost records
   serve [--port n] [--daemon]           the built dashboard on http://localhost:<port>
-  start [--port n]                      start the dashboard in the background
+  start [--port n] [--statusline yes|no]
+                                        start the dashboard in the background; --statusline answers the one-time Claude Code statusLine offer
   stop                                  stop the running llmtop serve process
-  update [--check] [--force]            check npmjs or upgrade llmtop to the latest version
+  update [--check] [--force] [--statusline yes|no]
+                                        check npmjs or upgrade llmtop to the latest version; --statusline answers the one-time
+                                        Claude Code statusLine offer (the only non-interactive way to apply it)
   uninstall [--purge] [--dry-run] [--yes]
                                         stop llmtop and remove the global installation
 
@@ -52,7 +56,9 @@ function loadConfigOrDefault() {
   try {
     return loadConfig();
   } catch {
+    // an invalid unrelated field must not hide the statusLine state: the stored original keeps running and uninstall restores it
     return {
+      claudeStatusLine: readStatusLineState(defaultConfigPath()),
       configPath: defaultConfigPath(),
       data: process.env.LLMTOP_DATA || join(defaultConfigDir(), "data"),
       providers: {},
@@ -145,6 +151,10 @@ const COMMANDS = {
     return startCommand({ config, options: { ...options, port }, out });
   },
   statusline: ({ config, options, out }) => statuslineCommand({ config, options, out, input: readStdin(0) }),
+  // Internal: the statusLine step of `llmtop update`, run by the new binary. Not a public command.
+  async "setup-statusline"({ config, options, out }) {
+    await setupStatusLine({ config, flag: options.statusline, out });
+  },
   prices: rebuildingIfStale(pricesCommand),
   machine: machineCommand,
   stop: stopCommand,
@@ -154,7 +164,7 @@ const COMMANDS = {
 
 // Options are --name value or --flag; FLAGS lists the ones without a value.
 const FLAGS = new Set(["json", "check", "force", "purge", "dry-run", "yes", "daemon", "tail", "no-scan"]);
-const LENIENT_CONFIG_COMMANDS = new Set(["stop", "update", "uninstall", "statusline"]);
+const LENIENT_CONFIG_COMMANDS = new Set(["stop", "update", "uninstall", "statusline", "setup-statusline"]);
 function parseArgs(argv) {
   const positional = [];
   const options = {};
@@ -210,6 +220,7 @@ async function main(argv) {
     return 2;
   }
   const { positional, options } = parseArgs(rest);
+  if (options.statusline !== undefined && !["yes", "no"].includes(options.statusline)) throw new UsageError(`--statusline needs yes or no, got ${options.statusline}`);
   const config = LENIENT_CONFIG_COMMANDS.has(command) ? loadConfigOrDefault() : loadConfig(undefined, process.env, { tolerantMachines: command === "machine" });
   return (await run({ config, positional, options, out: process.stdout })) ?? 0;
 }

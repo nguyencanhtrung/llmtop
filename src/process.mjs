@@ -2,6 +2,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
+import { setupStatusLine } from "./statusline-setup.mjs";
 import { defaultConfigDir, DEFAULT_AUTO_SCAN, MAX_AUTO_SCAN_SEC, MIN_AUTO_SCAN_SEC, ROOT, saveAutoScan } from "./config.mjs";
 
 export function serverStatePath(config) {
@@ -473,10 +474,19 @@ export async function promptAutoScanSetup(config, { input = process.stdin, out =
 }
 
 export async function startCommand({ config, options = {}, out, err = process.stderr, deps = {} }) {
+  const env = deps.env ?? process.env;
   if (!options.yes && findRunningServers(config, deps).servers.length === 0) {
     await promptAutoScanSetup(config, { input: deps.input ?? process.stdin, out, ask: deps.ask });
   }
-  const res = await startBackgroundServer(config, { port: options.port, deps });
+  // The statusLine offer: a terminal answers it; --yes (of start) never applies it; only --statusline yes does.
+  if (!env.LLMTOP_NO_STATUSLINE_OFFER && findRunningServers(config, deps).servers.length === 0) {
+    try {
+      await setupStatusLine({ config, env, home: deps.home, input: deps.input ?? process.stdin, out, err, ask: options.yes ? undefined : deps.ask, flag: options.statusline, ...(options.yes ? { interactive: false } : {}) });
+    } catch (e) {
+      err.write(`warning: Claude Code statusLine setup failed: ${e.message}\n`);
+    }
+  }
+  const res = await (deps.startBackgroundServer ?? startBackgroundServer)(config, { port: options.port, deps });
   if (res.alreadyRunning) {
     const where = res.server.port ? `, http://localhost:${res.server.port}` : "";
     err.write(`llmtop serve is already running (pid ${res.server.pid}${where}); run \`llmtop stop\` first\n`);

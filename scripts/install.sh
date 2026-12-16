@@ -679,4 +679,6 @@ fi
 
 printf "\n%sDone!%s Next steps:\n" "$C_GREEN" "$C_RESET"
 printf "    llmtop start        # Start dashboard at http://localhost:4310\n"
+printf "                        # In a terminal it offers once to point Claude Code's statusLine at llmtop (Quota tab)\n"
+printf "    llmtop start --statusline yes   # or apply that change without a prompt\n"
 printf "    llmtop --help       # Show CLI commands\n"

@@ -82,10 +82,10 @@ export async function fetchLatestVersion({
 }
 
 // Run the installed `llmtop` (the new version after an upgrade); fall back to this checkout's entry when it is not on PATH.
-function runInstalled(args, { env = process.env, platform = process.platform, spawn = spawnSync } = {}) {
-  let res = spawn("llmtop", args, { encoding: "utf8", stdio: "pipe", env, shell: platform === "win32" });
+function runInstalled(args, { env = process.env, platform = process.platform, spawn = spawnSync, stdio = "pipe" } = {}) {
+  let res = spawn("llmtop", args, { encoding: "utf8", stdio, env, shell: platform === "win32" });
   if (res.error?.code === "ENOENT") {
-    res = spawn(process.execPath, [join(ROOT, "bin", "llmtop.mjs"), ...args], { encoding: "utf8", stdio: "pipe", env });
+    res = spawn(process.execPath, [join(ROOT, "bin", "llmtop.mjs"), ...args], { encoding: "utf8", stdio, env });
   }
   return {
     ok: !res.error && res.status === 0,
@@ -95,8 +95,15 @@ function runInstalled(args, { env = process.env, platform = process.platform, sp
   };
 }
 
-export function restartInstalledDaemon({ port, ...opts } = {}) {
-  return runInstalled(["start", ...(port ? ["--port", String(port)] : [])], opts);
+// The restart is no place for the statusLine offer: the update runs that step itself.
+export function restartInstalledDaemon({ port, env = process.env, ...opts } = {}) {
+  return runInstalled(["start", ...(port ? ["--port", String(port)] : [])], { ...opts, env: { ...env, LLMTOP_NO_STATUSLINE_OFFER: "1" } });
+}
+
+// The Claude Code statusLine step, run by the newly installed binary. In a terminal it asks (stdio shared);
+// otherwise it applies only the step's own flag ("yes" or "no") and prints a hint without command text.
+export function setupStatusLineInstalled({ flag, interactive = false, env = process.env, ...opts } = {}) {
+  return runInstalled(["setup-statusline", ...(flag ? ["--statusline", flag] : [])], { ...opts, env, stdio: interactive ? "inherit" : "pipe" });
 }
 
 // After an upgrade the new binary scans, so the database matches its schema before anything reads it.
@@ -149,6 +156,7 @@ export async function updateCommand({ config, options = {}, out, err = process.s
   const stopServers = deps.stopRunningServers ?? stopRunningServers;
   const restartDaemon = deps.restartDaemon ?? restartInstalledDaemon;
   const rescan = deps.rescan ?? rescanInstalled;
+  const statusLineStep = deps.setupStatusLine ?? setupStatusLineInstalled;
 
   const before = findServers(config);
   const daemons = before.servers.filter((s) => s.daemon);
@@ -193,6 +201,12 @@ export async function updateCommand({ config, options = {}, out, err = process.s
   } else {
     err.write(`warning: updated to ${latest} but scan reported errors: ${scanned.stderr.trim() || scanned.error || "unknown error"}\n`);
   }
+  // Claude Code statusLine: the new binary offers it once; the generic --yes never applies it.
+  const interactive = deps.isTTY ?? Boolean(process.stdin.isTTY && out.isTTY);
+  const step = statusLineStep({ flag: options.statusline, interactive, env });
+  if (step.stdout?.trim()) out.write(`${step.stdout.trim()}\n`);
+  if (step.stderr?.trim()) err.write(`${step.stderr.trim()}\n`);
+  if (!step.ok) err.write(`warning: the Claude Code statusLine step failed: ${step.error || `see the message above; run \`llmtop update --force\` or \`llmtop start\` to retry`}\n`);
   if (daemons.length > 0) {
     const restarted = restartDaemon({ port: restartPort, env });
     if (restarted.ok) {

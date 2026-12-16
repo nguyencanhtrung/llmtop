@@ -2,7 +2,8 @@
 // pipes to `llmtop statusline`. Codex: the newest rate_limits events in its rollouts. agy: `agy --print /usage`, run
 // only when the dashboard's Refresh button asks. Nothing here talks to a provider's server. Each provider's format is
 // read in src/providers/<name>.mjs; this file keeps the snapshots and the commands.
-import { spawnSync } from "node:child_process";
+import { storedOriginal } from "./statusline-setup.mjs";
+import { spawn } from "node:child_process";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { withLock } from "./lock.mjs";
@@ -74,6 +75,35 @@ export function statuslineText(p, now = Date.now() / 1000) {
   return p.groups.flatMap((g) => g.windows).map((w) => `${label(w.windowMinutes)} ${w.resetsAt !== null && w.resetsAt <= now ? "reset" : `${Math.round(w.usedPercent)}%`}`).join(" · ");
 }
 
+// Run the other statusline command on the same input. Bytes in, bytes out, streamed with no size limit: its output reaches
+// the terminal exactly as it wrote it. A failure to run, a nonzero exit or the timeout is reported on stderr; the statusline
+// itself still exits 0 so Claude Code keeps working.
+function runChained(command, input, out, { timeoutMs = 5000, guard = false } = {}) {
+  return new Promise((resolve) => {
+    const child = spawn("sh", ["-c", command], { stdio: ["pipe", "pipe", "inherit"], detached: true, env: guard ? { ...process.env, LLMTOP_STATUSLINE_CHILD: "1" } : process.env });
+    let settled = false;
+    const finish = (message) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (message) process.stderr.write(`llmtop statusline: ${message}\n`);
+      resolve(0);
+    };
+    const timer = setTimeout(() => {
+      // the whole group: a grandchild would keep the pipe open and print late
+      try { process.kill(-child.pid, "SIGKILL"); } catch { child.kill("SIGKILL"); }
+      child.stdout.destroy();
+      child.stdin.destroy();
+      finish(`the chained command timed out after ${timeoutMs / 1000}s`);
+    }, timeoutMs);
+    child.on("error", (err) => finish(`cannot run the chained command: ${err.message}`));
+    child.stdin.on("error", () => {}); // it may exit without reading its input
+    child.stdout.on("data", (chunk) => { if (!settled) out.write(chunk); });
+    child.on("close", (code, signal) => finish(signal ? `the chained command was stopped by ${signal}` : code ? `the chained command exited with code ${code}` : ""));
+    child.stdin.end(input);
+  });
+}
+
 // `llmtop statusline [--then <command>]`: stdin is Claude Code's JSON. --then runs another statusline command on the same
 // input and prints its output unchanged, whatever happens to the snapshot: a statusline must keep working.
 export async function statuslineCommand({ config, options, input, out }) {
@@ -88,12 +118,12 @@ export async function statuslineCommand({ config, options, input, out }) {
       return merged;
     }, { timeout: 200 }); // a statusline must not wait: a busy lock drops this reading, the next one follows
   } catch { /* bad input, a busy lock or an unwritable data folder: print what we can */ }
-  if (options.then) {
-    // Bytes in, bytes out: the other command's output reaches the terminal exactly as it wrote it.
-    const r = spawnSync("sh", ["-c", options.then], { input, timeout: 5000 });
-    out.write(r.stdout ?? "");
-    return 0;
-  }
+  // --then (set up by hand) wins; else the original statusLine that the setup step stored in the config.
+  // The guard stops an original that runs llmtop again (a wrapper, a full path) from starting itself forever.
+  // An explicit --then always runs; the guard only stops the stored original from starting itself again.
+  if (options.then !== undefined) return runChained(options.then, input, out);
+  const stored = process.env.LLMTOP_STATUSLINE_CHILD ? null : storedOriginal(config)?.command;
+  if (stored != null) return runChained(stored, input, out, { guard: true });
   const shown = snap ?? next; // the reading itself when it could not be saved
   out.write(`${shown ? statuslineText(shown) : ""}\n`);
   return 0;

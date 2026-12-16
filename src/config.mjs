@@ -1,6 +1,6 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PROVIDERS } from "./providers/index.mjs";
 import { validProjectId } from "./project-identity.mjs";
@@ -138,10 +138,25 @@ export function normalizeAutoScan(raw, where = "config") {
   return { enabled, intervalSec };
 }
 
-export function saveAutoScan(config, next) {
-  const normalized = normalizeAutoScan(next, "autoScan");
+// The file a config write lands on: the real file when it exists (links followed), else its real folder plus its name.
+// saveConfigKey writes there, and the statusLine lock is keyed on it, so one destination has one lock.
+export function canonicalConfigFile(file) {
+  const abs = resolve(file);
+  try {
+    return realpathSync(abs);
+  } catch {
+    try {
+      return join(realpathSync(dirname(abs)), basename(abs));
+    } catch {
+      return abs; // the folder does not exist yet
+    }
+  }
+}
+
+// Sets one top-level key of the config file (removes it when value is undefined), keeping everything else and the file's mode.
+export function saveConfigKey(config, key, value, { private: priv = false } = {}) {
   const file = config?.configPath;
-  if (!file) return normalized;
+  if (!file) return;
   let raw = {};
   try {
     raw = JSON.parse(readFileSync(file, "utf8"));
@@ -151,19 +166,27 @@ export function saveAutoScan(config, next) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     throw new Error(`cannot update ${file}: root must be a JSON object`);
   }
-  raw.autoScan = normalized;
-  const target = existsSync(file) ? realpathSync(file) : file;
-  const mode = existsSync(file) ? statSync(target).mode & 0o777 : undefined;
+  if (value === undefined) delete raw[key];
+  else raw[key] = value;
+  const target = canonicalConfigFile(file);
+  // The temp file is private from its creation: the config may hold a user's command. `private` also tightens an existing file.
+  let mode = existsSync(file) ? statSync(target).mode & 0o777 : 0o600;
+  if (priv) mode &= 0o700;
   mkdirSync(dirname(target), { recursive: true });
   const tmp = join(dirname(target), `.config.${process.pid}.${process.hrtime.bigint()}.tmp`);
   try {
-    writeFileSync(tmp, `${JSON.stringify(raw, null, 2)}\n`);
-    if (mode !== undefined) chmodSync(tmp, mode);
+    writeFileSync(tmp, `${JSON.stringify(raw, null, 2)}\n`, { flag: "wx", mode: mode & 0o700 });
+    chmodSync(tmp, mode);
     renameSync(tmp, target);
   } catch (err) {
     try { rmSync(tmp, { force: true }); } catch { /* ignore cleanup error */ }
     throw err;
   }
+}
+
+export function saveAutoScan(config, next) {
+  const normalized = normalizeAutoScan(next, "autoScan");
+  saveConfigKey(config, "autoScan", normalized);
   return normalized;
 }
 

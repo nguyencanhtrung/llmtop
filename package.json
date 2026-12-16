@@ -64,7 +64,7 @@
     "prepublishOnly": "npm test && npm run check",
     "check": "tsc --noEmit -p dashboard",
     "check:browser": "npm run build && node test/fixtures/browser-smoke.mjs",
-    "test": "node --test \"test/*.test.mjs\" \"dashboard/src/*.test.ts\""
+    "test": "node --import ./test/fixtures/isolate-env.mjs --test \"test/*.test.mjs\" \"dashboard/src/*.test.ts\""
   },
   "devDependencies": {
     "@fontsource-variable/montserrat": "^5.3.0",
