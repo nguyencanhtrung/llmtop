@@ -286,12 +286,20 @@ export function loadRows(db, config, now = new Date()) {
     }
   }
 
+  const ownOut = new Map();
+  for (const r of requests) {
+    let byAgent = ownOut.get(r.session_id);
+    if (!byAgent) ownOut.set(r.session_id, (byAgent = new Map()));
+    let own = byAgent.get(r.agent_id);
+    if (!own) byAgent.set(r.agent_id, (own = new Map()));
+    own.set(r.family, (own.get(r.family) ?? 0) + r.output);
+  }
+
   const subagents = [];
   for (const a of subs) {
     const i = index.get(a.session_id);
     if (i === undefined) continue;
-    const own = new Map();
-    for (const r of bySession.get(a.session_id) ?? []) if (r.agent_id === a.agent_id) own.set(r.family, (own.get(r.family) ?? 0) + r.output);
+    const own = ownOut.get(a.session_id)?.get(a.agent_id) ?? new Map();
     sessions[i].subs.push(subagents.length);
     subagents.push({ s: i, type: a.type ?? "unknown", m: own.size ? modelIdx(mostOf(own)) : -1, parent: a.parent_model ? modelIdx(familyOf(a.parent_model)) : -1, o: [...own.values()].reduce((n, v) => n + v, 0) });
   }

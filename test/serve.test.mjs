@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { createApi } from "../src/api.mjs";
 import { loadConfig } from "../src/config.mjs";
+import { buildUsageRows } from "../src/dashboard.mjs";
+import { scan } from "../src/scan.mjs";
 import { serve } from "../src/serve.mjs";
-import { assistant, sid, user, writeTranscript } from "./fixtures/build.mjs";
+import { assistant, cost, sid, user, writeTranscript } from "./fixtures/build.mjs";
 import { makeHome } from "./fixtures/home.mjs";
 
 // What the page sends with every POST; the server refuses one without it.
@@ -244,5 +247,126 @@ test("without allowedHosts only localhost is answered, and every API answer name
   } finally {
     server.closeAllConnections();
     server.close();
+  }
+});
+
+test("GET /api/data caches rows across unchanged reads and rebuilds on external writes, alias changes, and prices changes", async () => {
+  const home = makeHome();
+  const s = sid(91);
+  writeTranscript(home.transcripts, "demo", s, [user("2026-11-01T01:00:00Z", "start"), assistant("2026-11-01T01:00:05Z", "m1", { output_tokens: 100 })]);
+  await scan(loadConfig(home.config));
+
+  let builds = 0;
+  const cfg = loadConfig(home.config);
+  const api = createApi(cfg, {
+    buildRows: (live, now) => {
+      builds++;
+      return buildUsageRows(live, now);
+    },
+  });
+  const getData = async (expectedStatus = 200) => {
+    let status = 0;
+    let body = "";
+    const res = {
+      writeHead(code) { status = code; return this; },
+      end(chunk) { body = chunk; },
+    };
+    await api({ method: "GET", url: "/api/data", headers: { host: "127.0.0.1" } }, res);
+    assert.equal(status, expectedStatus);
+    return JSON.parse(body);
+  };
+
+  try {
+    const first = await getData();
+    assert.equal(builds, 1);
+    assert.equal(output(first), 100);
+
+    // An empty -wal file must not invalidate the cache, and scanned stays live.
+    writeFileSync(`${cfg.database}-wal`, "");
+    await new Promise((r) => setTimeout(r, 5));
+    const second = await getData();
+    assert.equal(builds, 1);
+    assert.notEqual(second.scanned, first.scanned);
+
+    // Deleting the empty -wal also keeps the cache warm.
+    rmSync(`${cfg.database}-wal`, { force: true });
+    const third = await getData();
+    assert.equal(builds, 1);
+    assert.equal(output(third), 100);
+
+    // A write by another connection/process invalidates and rebuilds.
+    writeTranscript(home.transcripts, "demo", s, [assistant("2026-11-01T01:01:00Z", "m2", { output_tokens: 55 })], { append: true });
+    await scan(loadConfig(home.config));
+    const fourth = await getData();
+    assert.equal(builds, 2);
+    assert.equal(output(fourth), 155);
+
+    // Changing projectAliases in config.json invalidates and rebuilds.
+    const rawCfg = JSON.parse(readFileSync(home.config, "utf8"));
+    rawCfg.projectAliases = { "git:gitlab.com/team/unused": "git:github.com/team/absent" };
+    writeFileSync(home.config, JSON.stringify(rawCfg));
+    const fifth = await getData();
+    assert.equal(builds, 3);
+    assert.deepEqual(fifth.projectAliases, { "git:gitlab.com/team/unused": "git:github.com/team/absent" });
+
+    // An empty prices file is tracked (unlike empty WAL) and invalidates when created/removed.
+    writeFileSync(cfg.prices, "");
+    await getData();
+    assert.equal(builds, 4);
+    rmSync(cfg.prices);
+    await getData();
+    assert.equal(builds, 5);
+  } finally {
+    api.stop();
+  }
+});
+
+test("GET /api/data invalidates when prices.md content changes with same inode, size, and mtime", async () => {
+  const home = makeHome();
+  const s = sid(92);
+  writeTranscript(home.transcripts, "demo", s, [
+    user("2026-11-01T01:00:00Z", "start"),
+    assistant("2026-11-01T01:00:05Z", "m1", { output_tokens: 1000, input_tokens: 100 }),
+    cost(1, { modelUsage: { "claude-opus-5-5": { costUSD: 0.0025 } } }),
+  ]);
+  const cfg = loadConfig(home.config);
+  const table = (outPrice) => [
+    "| model | from | input | output | cache read | cache write 5m | cache write 1h |",
+    "| --- | --- | --- | --- | --- | --- | --- |",
+    `| claude-opus-5-5 | 2025-01-01 | 5 | ${outPrice} | 1 | 5 | 5 |`,
+    "",
+  ].join("\n");
+  writeFileSync(cfg.prices, table(2));
+  utimesSync(cfg.prices, 1700000000, 1700000000);
+  await scan(loadConfig(home.config));
+
+  const api = createApi(loadConfig(home.config));
+  const getData = async () => {
+    let status = 0;
+    let body = "";
+    const res = {
+      writeHead(code) { status = code; return this; },
+      end(chunk) { body = chunk; },
+    };
+    await api({ method: "GET", url: "/api/data", headers: { host: "127.0.0.1" } }, res);
+    assert.equal(status, 200);
+    return JSON.parse(body);
+  };
+
+  try {
+    const before = await getData();
+    const initialFresh = buildUsageRows(loadConfig(home.config));
+    assert.deepEqual(before.facts[0][14], initialFresh.facts[0][14]);
+
+    // Overwrite in place with same size and restored mtime.
+    writeFileSync(cfg.prices, table(9));
+    utimesSync(cfg.prices, 1700000000, 1700000000);
+
+    const after = await getData();
+    const fresh = buildUsageRows(loadConfig(home.config));
+    assert.notDeepEqual(fresh.facts[0][14], before.facts[0][14]);
+    assert.deepEqual(after.facts[0][14], fresh.facts[0][14]);
+  } finally {
+    api.stop();
   }
 });

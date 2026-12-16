@@ -64,7 +64,7 @@ const ICON: Record<string, string> = {
 };
 const Icon = ({ name, markup }: { name?: string; markup?: string }) => <svg viewBox="0 0 24 24" aria-hidden="true" dangerouslySetInnerHTML={{ __html: markup ?? ICON[name!] }} />;
 
-type ScanState = { busy: boolean; added?: { sessions: number; records: number }; error?: string };
+type ScanState = { busy: boolean; syncing?: boolean; added?: { sessions: number; records: number }; error?: string };
 
 // `extra` adds a second navigation section whose views get the same context as the built-in ones.
 export function App({ extra }: { extra?: Extra }) {
@@ -114,15 +114,29 @@ export function App({ extra }: { extra?: Extra }) {
 
   // Scans, then reloads the rows in place; the view and filters stay as they are.
   // Only a refresh the user asks for (machines) also syncs the registered machines over ssh; the scan on open does not.
+  // Refresh runs the local scan and reloads rows first, then syncs machines and reloads again.
+  const scanBusyRef = useRef(false);
   const scanNow = useCallback(async (machines: boolean) => {
+    if (scanBusyRef.current) return;
+    scanBusyRef.current = true;
     setScan({ busy: true });
     try {
-      const added = await getJson<{ sessions: number; records: number }>(`/api/scan${machines ? "?machines=1" : ""}`, { method: "POST" });
-      setPayload(await getJson<Payload>("/api/data"));
+      const local = await getJson<{ sessions: number; records: number }>("/api/scan", { method: "POST" });
+      const firstPayload = await getJson<Payload>("/api/data");
+      setPayload(firstPayload);
       setLoadError("");
-      setScan({ busy: false, added });
+      if (!machines || !firstPayload.machines?.length) {
+        setScan({ busy: false, added: local });
+        return;
+      }
+      setScan({ busy: true, syncing: true, added: local });
+      const remote = await getJson<{ sessions: number; records: number }>("/api/scan?machines=1", { method: "POST" });
+      setPayload(await getJson<Payload>("/api/data"));
+      setScan({ busy: false, added: { sessions: local.sessions + remote.sessions, records: local.records + remote.records } });
     } catch (err) {
       setScan({ busy: false, error: (err as Error).message });
+    } finally {
+      scanBusyRef.current = false;
     }
   }, []);
   const refresh = useCallback(() => scanNow(true), [scanNow]);
@@ -281,7 +295,7 @@ export function App({ extra }: { extra?: Extra }) {
   }, [style, url.view, M, lang]);
 
   const refreshButton = (
-    <button className={`icon refresh${scan.busy ? " busy" : ""}`} onClick={refresh} disabled={scan.busy} aria-label={scan.busy ? t("scanning") : t("refresh")}>
+    <button className={`icon refresh${scan.busy ? " busy" : ""}`} onClick={refresh} disabled={scan.busy} aria-label={scan.busy ? t(scan.syncing ? "syncing" : "scanning") : t("refresh")}>
       <Icon name="refresh" />
     </button>
   );
@@ -348,7 +362,7 @@ export function App({ extra }: { extra?: Extra }) {
     <DashContext.Provider value={dash}>
       <StyleColorsContext.Provider value={colors}>
       <div className="app" data-renderer={renderer}>
-          <Header brand={brand} navigation={renderer === "classic" ? classicFilters : <div className="shell-nav swipe">{navigation}</div>} status={scan.busy ? t("scanning") : <>{t("scanned")} {f.scanTime(M.scanned)}{scan.added?.sessions ? <span>{L.scanNew(scan.added.sessions)}</span> : null}</>}
+          <Header brand={brand} navigation={renderer === "classic" ? classicFilters : <div className="shell-nav swipe">{navigation}</div>} status={scan.busy ? t(scan.syncing ? "syncing" : "scanning") : <>{t("scanned")} {f.scanTime(M.scanned)}{scan.added?.sessions ? <span>{L.scanNew(scan.added.sessions)}</span> : null}</>}
             refresh={refreshButton} lang={lang} theme={theme} themeLabel={t("theme")} settingsLabel={t("settings")}
             onLanguage={toggleLanguage} onTheme={toggleTheme} onSettings={showSettings} help={renderer === "donut" ? showHelp : undefined} helpLabel={t("shortcuts")} />
         {renderer === "classic" ? <aside className="side">
