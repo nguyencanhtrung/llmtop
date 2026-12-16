@@ -5,13 +5,13 @@ import { EFFORTS, effortOrder, loadRows } from "./usage.mjs";
 
 const round = (n, d = 6) => Math.round(n * 10 ** d) / 10 ** d;
 
-export function dashboardData(db, config, now = new Date()) {
-  const rows = loadRows(db, config, now);
+export function dashboardData(db, config, now = new Date(), cache = null) {
+  const rows = loadRows(db, config, now, cache);
   const typeCount = new Map();
   for (const a of rows.subagents) typeCount.set(a.type, (typeCount.get(a.type) ?? 0) + 1);
   const types = [...typeCount.keys()].sort((a, b) => typeCount.get(b) - typeCount.get(a) || a.localeCompare(b));
   // Effort as an index: the five levels first, so a level keeps its color, then any other value seen; none is "unknown".
-  const runs = effortRuns(db);
+  const runs = cache?.effortRuns ?? effortRuns(db);
   const seen = new Set([...rows.facts.map((f) => f.e || "unknown"), ...[...runs.values()].flat().map((r) => r.level)]);
   const efforts = [...EFFORTS, ...[...seen].filter((e) => !EFFORTS.includes(e) && e !== "unknown").sort(effortOrder), ...(seen.has("unknown") ? ["unknown"] : [])];
   const ei = (e) => efforts.indexOf(e || "unknown");
@@ -54,7 +54,7 @@ export function shortToolNames(calls) {
 }
 
 // Rows of the views, read from the database as the last scan left it.
-export const buildUsageRows = (config, now = new Date()) => withDb(config, (db) => dashboardData(db, config, now));
+export const buildUsageRows = (config, now = new Date(), cache = null) => withDb(config, (db) => dashboardData(db, config, now, cache));
 
 export function withDb(config, fn) {
   const db = readDb(config.database);
