@@ -129,6 +129,7 @@ export function createApi(config, { onScan = () => {}, routes: extra = {}, build
   let machineErrors = [];
   let cachedKey = null;
   let cachedRows = null;
+  const rowsCache = {};
   const currentConfig = () => ({ ...config, machines: reloadMachines(config) });
   // One sync at a time: a refresh that arrives during one waits for it instead of starting ssh and rsync again.
   const sync = () => {
@@ -184,7 +185,7 @@ export function createApi(config, { onScan = () => {}, routes: extra = {}, build
       const live = { ...currentConfig(), projectAliases: reloadProjectAliases(config) };
       const key = dataKey(live, now);
       if (key !== cachedKey) {
-        cachedRows = buildRows(live, now);
+        cachedRows = buildRows(live, now, rowsCache);
         cachedKey = key;
       }
       return { ...cachedRows, scanned: now.toISOString(), machines: withScanErrors(machineStatus(live), machineErrors), autoScan };
