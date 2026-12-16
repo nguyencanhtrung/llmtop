@@ -141,7 +141,7 @@ Xem [tham khảo lệnh](docs/command.md) để biết cách agent đọc JSON, 
 
 ## Cấu hình
 
-Cấu hình tùy chọn nằm trong `~/.config/llmtop/config.json`. Bạn có thể đổi vị trí qua `XDG_CONFIG_HOME`, `LLMTOP_CONFIG` hoặc `LLMTOP_DATA`.
+Cấu hình tùy chọn nằm trong `~/.config/llmtop/config.json`. Bạn có thể đổi vị trí qua `XDG_CONFIG_HOME`, `LLMTOP_CONFIG` hoặc `LLMTOP_DATA`. Khi đổi `timeZone`, dữ liệu sử dụng đã lưu sẽ tự động phân nhóm lại ở lần quét kế tiếp mà không cần xóa cơ sở dữ liệu ([chi tiết](docs/command.md#query-usage-from-an-agent-or-script)).
 
 | Tài liệu | Nội dung |
 | --- | --- |

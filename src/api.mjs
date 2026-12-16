@@ -12,7 +12,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import { buildUsageRows } from "./dashboard.mjs";
-import { normalizeAutoScan, reloadMachines, reloadProjectAliases, saveAutoScan } from "./config.mjs";
+import { normalizeAutoScan, reloadMachines, reloadProjectAliases, reloadTimeZone, saveAutoScan } from "./config.mjs";
 import { machineStatus, syncMachines, VERSION, withScanErrors } from "./machines.mjs";
 import { readQuota, refreshAgy } from "./quota.mjs";
 import { scan } from "./scan.mjs";
@@ -130,7 +130,7 @@ export function createApi(config, { onScan = () => {}, routes: extra = {}, build
   let cachedKey = null;
   let cachedRows = null;
   const rowsCache = {};
-  const currentConfig = () => ({ ...config, machines: reloadMachines(config) });
+  const currentConfig = () => ({ ...config, machines: reloadMachines(config), timeZone: reloadTimeZone(config) });
   // One sync at a time: a refresh that arrives during one waits for it instead of starting ssh and rsync again.
   const sync = () => {
     syncing ??= syncMachines(currentConfig(), { onProgress: ({ done, total }) => { syncProgress = { reason: "update", step: "sync", done, total, bytes: 0, totalBytes: 0 }; } })

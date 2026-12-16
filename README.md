@@ -141,7 +141,7 @@ See the [command reference](docs/command.md) for agent queries, token accounting
 
 ## Configuration
 
-The optional config is `~/.config/llmtop/config.json`. Override paths with `XDG_CONFIG_HOME`, `LLMTOP_CONFIG`, or `LLMTOP_DATA`.
+The optional config is `~/.config/llmtop/config.json`. Override paths with `XDG_CONFIG_HOME`, `LLMTOP_CONFIG`, or `LLMTOP_DATA`. Changing `timeZone` rebuckets existing usage data automatically on the next scan without deleting the database ([details](docs/command.md#query-usage-from-an-agent-or-script)).
 
 | Documentation | Contents |
 | --- | --- |
