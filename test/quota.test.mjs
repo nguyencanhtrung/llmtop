@@ -76,6 +76,87 @@ test("claude: a late older reading does not replace a newer one, a new window re
   assert.deepEqual(mergeClaude(twin, claude(kwin(null, 40, 9, "seven_day_a"), kwin(null, 10, 9, "seven_day_b"))).groups[0].windows.map((w) => w.usedPercent), [40, 10]);
 });
 
+test("claude: legacy keyless windows merge by length and unknown-length keyless windows are dropped", () => {
+  const legacy = { ...claude(win(300, 19, 1000), win(10080, 82, 9000), win(1440, 50, 5000)), updatedAt: 1 };
+  const merged = mergeClaude(legacy, { ...claude(kwin(300, 7, 2000), kwin(10080, 80, 9000)), updatedAt: 60 }, 500);
+  const wins = merged.groups[0].windows;
+  assert.equal(wins.length, 2);
+  assert.equal(wins[0].key, "five_hour");
+  assert.equal(wins[0].windowMinutes, 300);
+  assert.equal(wins[0].usedPercent, 7);
+  assert.equal(wins[0].resetsAt, 2000);
+  assert.equal(wins[1].key, "seven_day");
+  assert.equal(wins[1].windowMinutes, 10080);
+  assert.equal(wins[1].usedPercent, 82);
+  assert.equal(wins[1].resetsAt, 9000);
+  assert.equal(merged.updatedAt, 60);
+
+  // stored keyless window also wins on later reset; keyless null-length window is dropped
+  const legacyLater = { ...claude(win(300, 19, 2000), win(null, 10, 3000)), updatedAt: 1 };
+  const kept = mergeClaude(legacyLater, { ...claude(kwin(300, 30, 1000)), updatedAt: 60 }, 500);
+  assert.equal(kept.groups[0].windows.length, 1);
+  assert.equal(kept.groups[0].windows[0].key, "five_hour");
+  assert.equal(kept.groups[0].windows[0].windowMinutes, 300);
+  assert.equal(kept.groups[0].windows[0].usedPercent, 19);
+  assert.equal(kept.groups[0].windows[0].resetsAt, 2000);
+  assert.equal(kept.updatedAt, 1);
+});
+
+test("claude: mixed snapshot with both keyless and keyed windows collapses duplicates by merge rule", () => {
+  const mixed = { ...claude(kwin(300, 20, 2000), win(300, 90, 2000)), updatedAt: 1 };
+  const merged = mergeClaude(mixed, { ...claude(kwin(300, 30, 2000)), updatedAt: 60 }, 500);
+  assert.equal(merged.groups[0].windows.length, 1);
+  assert.equal(merged.groups[0].windows[0].key, "five_hour");
+  assert.equal(merged.groups[0].windows[0].windowMinutes, 300);
+  assert.equal(merged.groups[0].windows[0].usedPercent, 90);
+  assert.equal(merged.groups[0].windows[0].resetsAt, 2000);
+  assert.equal(merged.updatedAt, 1);
+
+  // reading containing only seven_day collapses the duplicate five_hour windows into one
+  const only7d = mergeClaude(mixed, { ...claude(kwin(10080, 15, 9000)), updatedAt: 60 }, 500);
+  assert.equal(only7d.groups[0].windows.length, 2);
+  assert.equal(only7d.groups[0].windows[0].key, "five_hour");
+  assert.equal(only7d.groups[0].windows[0].windowMinutes, 300);
+  assert.equal(only7d.groups[0].windows[0].usedPercent, 90);
+  assert.equal(only7d.groups[0].windows[0].resetsAt, 2000);
+  assert.equal(only7d.groups[0].windows[1].key, "seven_day");
+  assert.equal(only7d.groups[0].windows[1].windowMinutes, 10080);
+  assert.equal(only7d.groups[0].windows[1].usedPercent, 15);
+  assert.equal(only7d.groups[0].windows[1].resetsAt, 9000);
+  assert.equal(only7d.updatedAt, 60);
+});
+
+test("claude: implausible stored duplicate never displaces a valid stored window in either order", () => {
+  const valid = kwin(300, 90, 2000);
+  const bogus = win(300, 20, 9999999999);
+  const incoming = { ...claude(kwin(300, 30, 2000)), updatedAt: 60 };
+  for (const windows of [[valid, bogus], [bogus, valid]]) {
+    const merged = mergeClaude({ ...claude(...windows), updatedAt: 1 }, incoming, 500);
+    assert.equal(merged.groups[0].windows.length, 1);
+    assert.equal(merged.groups[0].windows[0].key, "five_hour");
+    assert.equal(merged.groups[0].windows[0].windowMinutes, 300);
+    assert.equal(merged.groups[0].windows[0].usedPercent, 90);
+    assert.equal(merged.groups[0].windows[0].resetsAt, 2000);
+    assert.equal(merged.updatedAt, 1);
+  }
+});
+
+test("claude: unmatched implausible stored window is preserved when incoming omits its key", () => {
+  const stored = { ...claude(kwin(300, 20, 9999999999)), updatedAt: 1 };
+  const merged = mergeClaude(stored, { ...claude(kwin(10080, 10, 9000)), updatedAt: 60 }, 500);
+  const wins = merged.groups[0].windows;
+  assert.equal(wins.length, 2);
+  assert.equal(wins[0].key, "five_hour");
+  assert.equal(wins[0].windowMinutes, 300);
+  assert.equal(wins[0].usedPercent, 20);
+  assert.equal(wins[0].resetsAt, 9999999999);
+  assert.equal(wins[1].key, "seven_day");
+  assert.equal(wins[1].windowMinutes, 10080);
+  assert.equal(wins[1].usedPercent, 10);
+  assert.equal(wins[1].resetsAt, 9000);
+  assert.equal(merged.updatedAt, 60);
+});
+
 const event = (at, rl) => JSON.stringify({ timestamp: at, payload: { type: "token_count", rate_limits: rl } });
 const primary = (u) => ({ used_percent: u, window_minutes: 300, resets_at: 1 });
 const rollout = (dir, name, ...lines) => {
