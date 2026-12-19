@@ -279,6 +279,7 @@ export function createIngester(db, timeZone) {
     const uuid = `agy:${ownId}:${step}`;
     let added = 0;
 
+    // A CHECKPOINT is stamped when its call starts, with the record before it: the call runs until the next response.
     if (tsMs !== null && st.lastTsMs !== null) {
       const dt = tsMs - st.lastTsMs;
       if (dt > 0 && dt < 600_000) {
@@ -295,7 +296,8 @@ export function createIngester(db, timeZone) {
     if (rec.type === "PLANNER_RESPONSE" || rec.type === "CHECKPOINT") {
       // A CHECKPOINT carries the tokens of the call that wrote a compaction's summary but no model: it takes that of the
       // response before it. A scan can resume between the two lines, so the stored requests of the conversation, from
-      // whichever copy of it was read first, stand in (";" follows ":", which bounds the conversation's ids).
+      // whichever copy of it was read first, stand in (";" follows ":", which bounds the conversation's ids);
+      // a response without tokens leaves no request, so its model is known only within one scan.
       const { model, effort } = rec.type === "CHECKPOINT" && !rec.model
         ? st.lastModel ?? q.lastModel.get(`agy:${ownId}:`, `agy:${ownId};`, line) ?? splitModelEffort("unknown")
         : splitModelEffort(rec.model ?? "unknown");

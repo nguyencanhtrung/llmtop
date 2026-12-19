@@ -301,7 +301,10 @@ test("agy counts the tokens of the call that wrote a compaction's summary, once,
   check();
 });
 
-test("agy finds the model of a compaction's summary call when another copy of the conversation was read first", () => {
+test("agy finds the model of a compaction's summary call when another copy of the conversation was read first", (t) => {
+  // The mirror is written by hand: no scan here may reach for the machine.
+  process.env.LLMTOP_NO_SYNC = "1";
+  t.after(() => { delete process.env.LLMTOP_NO_SYNC; });
   const home = makeAgyHome();
   const rows = [
     { step_index: 0, source: "USER_EXPLICIT", type: "USER_INPUT", status: "DONE", created_at: "2026-12-02T02:00:00Z", content: "Go" },
