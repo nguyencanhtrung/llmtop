@@ -62,6 +62,14 @@ export function classify(requests, compactions, prices) {
   return out;
 }
 
+// Whether a request wrote a compaction's summary: a provider that records that call (Antigravity) keeps both on one line.
+// It reads the old context, so it is no part of the thread that the compaction restarts.
+const atKey = (x) => `${x.session_id}\n${x.agent_id ?? ""}\n${x.line}\n${x.ts}`;
+export function summaryFilter(compactions) {
+  const keys = new Set(compactions.map(atKey));
+  return (r) => keys.has(atKey(r));
+}
+
 const CHUNK = 500;
 
 function queryBySessions(db, buildSql, sessions) {
@@ -83,17 +91,18 @@ export function markRebuilds(db, prices, dirtySessions = null) {
   if (dirtySessions instanceof Set) {
     const list = [...dirtySessions];
     requests = queryBySessions(db, (ph) => `SELECT ${reqCols} FROM requests WHERE session_id IN (${ph})`, list);
-    compRows = queryBySessions(db, (ph) => `SELECT session_id, agent_id, ts FROM compactions WHERE ts IS NOT NULL AND session_id IN (${ph})`, list);
+    compRows = queryBySessions(db, (ph) => `SELECT session_id, agent_id, line, ts FROM compactions WHERE ts IS NOT NULL AND session_id IN (${ph})`, list);
   } else {
     requests = db.prepare(`SELECT ${reqCols} FROM requests`).all();
-    compRows = db.prepare("SELECT session_id, agent_id, ts FROM compactions WHERE ts IS NOT NULL").all();
+    compRows = db.prepare("SELECT session_id, agent_id, line, ts FROM compactions WHERE ts IS NOT NULL").all();
   }
   const compactions = new Map();
   for (const c of compRows) {
     const key = `${c.session_id}\n${c.agent_id ?? ""}`;
     (compactions.get(key) ?? compactions.set(key, []).get(key)).push(Date.parse(c.ts));
   }
-  const found = classify(requests, compactions, prices);
+  const isSummary = summaryFilter(compRows);
+  const found = classify(requests.filter((r) => !isSummary(r)), compactions, prices);
   const set = db.prepare("UPDATE requests SET rebuild = ?, rebuild_gap = ?, rebuild_extra = ? WHERE message_id = ?");
   db.exec("BEGIN");
   try {

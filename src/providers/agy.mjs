@@ -231,6 +231,7 @@ export function createIngester(db, timeZone) {
     compaction: db.prepare("INSERT OR IGNORE INTO compactions(uuid, file_id, line, session_id, agent_id, ts) VALUES (?, ?, ?, ?, ?, ?)"),
     request: db.prepare(`INSERT OR IGNORE INTO requests(message_id, file_id, line, session_id, agent_id, ts, day, hour, model, family,
       effort, is_sub, input, output, thinking, cache_read, cache_write, cache_write_1h) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
+    lastModel: db.prepare("SELECT model, effort FROM requests WHERE file_id = ? AND line < ? ORDER BY line DESC LIMIT 1"),
     owner: db.prepare("INSERT OR IGNORE INTO owner_messages(uuid, file_id, line, session_id, ts, kind, text) VALUES (?, ?, ?, ?, ?, ?, ?)"),
     call: db.prepare("INSERT OR IGNORE INTO tool_calls(id, file_id, line, session_id, agent_id, ts, name, model, is_error) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)"),
     callErr: db.prepare("UPDATE tool_calls SET is_error = 1 WHERE id = ?"),
@@ -291,8 +292,12 @@ export function createIngester(db, timeZone) {
       }
     }
 
-    if (rec.type === "PLANNER_RESPONSE") {
-      const { model, effort } = splitModelEffort(rec.model ?? "unknown");
+    if (rec.type === "PLANNER_RESPONSE" || rec.type === "CHECKPOINT") {
+      // A CHECKPOINT carries the tokens of the call that wrote a compaction's summary but no model: it takes that of the
+      // request before it, read from the database because a scan can resume between the two lines.
+      const { model, effort } = rec.type === "CHECKPOINT" && !rec.model
+        ? q.lastModel.get(file.id, line) ?? splitModelEffort("unknown")
+        : splitModelEffort(rec.model ?? "unknown");
       const input = rec.input_tokens ?? 0;
       const cacheRead = rec.cache_read_tokens ?? 0;
       const output = rec.output_tokens ?? 0;
@@ -355,11 +360,12 @@ export function createIngester(db, timeZone) {
         added = 1;
       }
       if (calls.length) st.lastCalls = calls;
-    } else if (rec.type === "CHECKPOINT" && rec.source === "SYSTEM" && rec.status === "DONE" &&
+    }
+    if (rec.type === "CHECKPOINT" && rec.source === "SYSTEM" && rec.status === "DONE" &&
         ts && typeof rec.content === "string" && rec.content.startsWith("# Resuming from a compaction")) {
       const id = `${uuid}:compaction`;
       q.record.run(id, file.id, line, rec.type, ts);
-      added = q.compaction.run(id, file.id, line, session, agent, ts).changes;
+      added = q.compaction.run(id, file.id, line, session, agent, ts).changes || added;
     } else if (rec.type === "USER_INPUT") {
       const body = typeof rec.content === "string" ? unwrapAgyUserInput(rec.content) : "";
       if ((!rec.source || rec.source === "USER_EXPLICIT") && body) {

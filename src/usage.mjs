@@ -5,7 +5,7 @@ import { fallbackProjectId } from "./project-identity.mjs";
 import { familyOf, modelName, providerLabel } from "./providers/index.mjs";
 import { zoner } from "./zone.mjs";
 import { cacheSaving, costKinds, priceAt, readPrices, requestCost, usageKinds } from "./prices.mjs";
-import { CAUSES } from "./rebuilds.mjs";
+import { CAUSES, summaryFilter } from "./rebuilds.mjs";
 import { BUCKETS, PARTS, REPLAY, bucketOf, compactionsOf, constantsOf, contextOf, levelsOf, replay, summaryCosts } from "./context.mjs";
 
 export { modelName };
@@ -412,7 +412,9 @@ function buildSessionPart(s, { reqs, toolCounts, ownerMsgs, comps }, prices, zon
     if (last?.level === level) last.requests++;
     else effortRuns.push({ level, requests: 1 });
   }
+  const isSummary = summaryFilter(comps);
   const main = mainReqs
+    .filter((r) => !isSummary(r))
     .sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts) || a.line - b.line)
     .map((r) => ({
       ts: r.ts, model: r.model, day: r.day, family: r.family, effort: r.effort ?? "",
