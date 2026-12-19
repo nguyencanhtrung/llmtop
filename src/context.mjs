@@ -54,8 +54,8 @@ export function compactionsOf(reqs, comps, owners) {
   return out;
 }
 
-// What the request that writes each summary cost. It leaves no record in the transcript, so per model it is the host's
-// tokens less the transcript's, priced as a share of the host's cost and split evenly over that model's compactions.
+// What the request that writes each summary cost. Claude Code leaves no record of it in the transcript, so per model it is the
+// host's tokens less the transcript's, priced as a share of the host's cost and split evenly over that model's compactions.
 // rows: compactionsOf's rows; tokens, costs: the session's host record per model; targets(key): the requests of a model key.
 export function summaryCosts(rows, tokens, costs, targets, prices, day) {
   const out = new Map();
