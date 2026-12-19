@@ -261,12 +261,14 @@ export function createIngester(db, timeZone) {
     callErr: db.prepare("UPDATE tool_calls SET is_error = 1 WHERE id = ?"),
     skill: db.prepare("INSERT OR IGNORE INTO skills(id, file_id, line, session_id, ts, name, via, source, is_error) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)"),
     skillErr: db.prepare("UPDATE skills SET is_error = 1 WHERE id = ?"),
-    getStats: db.prepare("SELECT api_ms, tool_ms, lines_added, lines_removed, target_paths FROM file_meta WHERE file_id = ?"),
+    getStats: db.prepare("SELECT api_ms, tool_ms, lines_added, lines_removed, target_paths, parser_state FROM file_meta WHERE file_id = ?"),
     upsertStats: db.prepare(`INSERT INTO file_meta(file_id, api_ms, tool_ms, lines_added, lines_removed) VALUES (?, ?, ?, ?, ?)
       ON CONFLICT(file_id) DO UPDATE SET api_ms = excluded.api_ms, tool_ms = excluded.tool_ms,
         lines_added = excluded.lines_added, lines_removed = excluded.lines_removed`),
     upsertTargetPaths: db.prepare(`INSERT INTO file_meta(file_id, target_paths) VALUES (?, ?)
       ON CONFLICT(file_id) DO UPDATE SET target_paths = excluded.target_paths`),
+    upsertParserState: db.prepare(`INSERT INTO file_meta(file_id, parser_state) VALUES (?, ?)
+      ON CONFLICT(file_id) DO UPDATE SET parser_state = excluded.parser_state`),
   };
   const stateByFile = new Map();
   const AGY_WRITE_TOOLS = new Set(["edit_file", "write_file", "replace_file_content", "multi_replace_file_content", "write_to_file"]);
@@ -283,8 +285,21 @@ export function createIngester(db, timeZone) {
     let st = stateByFile.get(file.id);
     if (!st) {
       const prevStats = file.lines > 0 ? q.getStats.get(file.id) : null;
+      let ps;
+      if (prevStats?.parser_state) {
+        try {
+          ps = JSON.parse(prevStats.parser_state)?.agy;
+        } catch { /* ignore malformed parser_state */ }
+      }
+      const calls = ps?.lastCalls;
+      const model = ps?.lastModel;
       st = {
-        lastType: null, lastTsMs: null, lastCalls: [], lastModel: null,
+        lastType: typeof ps?.lastType === "string" ? ps.lastType : null,
+        lastTsMs: Number.isFinite(ps?.lastTsMs) ? ps.lastTsMs : null,
+        lastCalls: Array.isArray(calls) && calls.every((c) => typeof c?.id === "string" &&
+          Array.isArray(c.skillIds) && c.skillIds.every((id) => typeof id === "string")) ? calls : [],
+        lastModel: typeof model?.model === "string" &&
+          (model.effort === null || typeof model.effort === "string") ? model : null,
         apiMs: prevStats?.api_ms ?? 0, toolMs: prevStats?.tool_ms ?? 0,
         linesAdded: prevStats?.lines_added ?? 0, linesRemoved: prevStats?.lines_removed ?? 0,
         paths: createPathTracker(prevStats?.target_paths ?? null),
@@ -319,9 +334,8 @@ export function createIngester(db, timeZone) {
 
     if (rec.type === "PLANNER_RESPONSE" || rec.type === "CHECKPOINT") {
       // A CHECKPOINT carries the tokens of the call that wrote a compaction's summary but no model: it takes that of the
-      // response before it. A scan can resume between the two lines, so the stored requests of the conversation, from
-      // whichever copy of it was read first, stand in (";" follows ":", which bounds the conversation's ids);
-      // a response without tokens leaves no request, so its model is known only within one scan.
+      // response before it. If this copy has no model yet, look up stored requests from whichever copy was read first
+      // (";" follows ":", which bounds the conversation's ids).
       const { model, effort } = rec.type === "CHECKPOINT" && !rec.model
         ? st.lastModel ?? q.lastModel.get(`agy:${ownId}:`, `agy:${ownId};`, line) ?? splitModelEffort("unknown")
         : splitModelEffort(rec.model ?? "unknown");
@@ -432,6 +446,8 @@ export function createIngester(db, timeZone) {
       const json = st.paths.toJSON();
       if (json) q.upsertTargetPaths.run(fileId, json);
     }
+    const { lastType, lastTsMs, lastCalls, lastModel } = st;
+    q.upsertParserState.run(fileId, JSON.stringify({ agy: { lastType, lastTsMs, lastCalls, lastModel } }));
   };
   ingestLine.reset = (fileId) => { stateByFile.delete(fileId); };
   return ingestLine;
