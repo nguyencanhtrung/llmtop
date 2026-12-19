@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -347,4 +347,9 @@ test("corrupt config.json does not block llmtop uninstall --dry-run or llmtop st
   const stop = await runCli(["stop"], { LLMTOP_CONFIG: home.config, XDG_CONFIG_HOME: join(home.dir, "xdg"), LLMTOP_DATA: join(home.dir, "data") });
   assert.equal(stop.status, 0);
   assert.match(stop.stdout, /not running/);
+});
+
+test("the test environment keeps npm's global folder out of the real one", () => {
+  const r = spawnSync("npm", ["prefix", "-g"], { encoding: "utf8", shell: process.platform === "win32" });
+  assert.equal(r.stdout.trim(), join(process.env.HOME, "npm-global"));
 });
