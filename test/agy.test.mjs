@@ -7,7 +7,9 @@ import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { loadConfig } from "../src/config.mjs";
 import { buildUsageRows } from "../src/dashboard.mjs";
-import { assistant, sid, user, writeTranscript } from "./fixtures/build.mjs";
+import { buildModel, slice } from "../dashboard/src/model.ts";
+import { buildContextVM } from "../dashboard/src/vm/context.ts";
+import { assistant, compaction, cost, sid, user, writeTranscript } from "./fixtures/build.mjs";
 import { runLlmtop } from "./fixtures/home.mjs";
 
 const jsonl = (rows) => rows.map((r) => JSON.stringify(r)).join("\n") + "\n";
@@ -265,7 +267,9 @@ test("agy counts the tokens of the call that wrote a compaction's summary, once,
     return r;
   })));
   assert.equal(plain.run("scan").code, 0);
-  const bare = buildUsageRows(loadConfig(plain.cfg)).context.map((x) => x[6]);
+  const bareDash = buildUsageRows(loadConfig(plain.cfg));
+  assert.equal(bareDash.compactions[0][14], null);
+  const bare = bareDash.context.map((x) => x[6]);
   assert.ok(bare[0].some((x) => x > 0));
 
   const check = () => {
@@ -287,6 +291,14 @@ test("agy counts the tokens of the call that wrote a compaction's summary, once,
       { model: "gemini-4-neon", effort: "high", rebuild: null },
       { model: "gemini-4-neon", effort: "high", rebuild: "compaction" },
     ]);
+    const model = buildModel(dash), day = "2026-12-02";
+    const filter = { from: day, to: day, provider: -1, machine: -1, project: -1, model: dash.compactions[0][2], effort: -1 };
+    const vm = buildContextVM(model, slice(model, filter), [day], filter, "all");
+    assert.ok(Math.abs(vm.total - 0.3135) < 1e-9);
+    assert.equal(dash.compactions[0][14], 0.1515);
+    // Compacting includes the $0.07125 extra cache rewrite after the summary.
+    assert.equal(vm.current.compacting, 0.22275);
+    assert.equal(vm.replay.recordedCost, 0.22275);
   };
   assert.equal(home.run("scan").code, 0);
   check();
@@ -299,6 +311,72 @@ test("agy counts the tokens of the call that wrote a compaction's summary, once,
   db.close();
   assert.equal(home.run("scan").code, 0);
   check();
+
+  // Keep another session warm so a change to either id goes through the batched fetch.
+  const other = join(home.agyHome, "brain", "other", ".system_generated", "logs");
+  mkdirSync(other, { recursive: true });
+  writeFileSync(join(other, "transcript.jsonl"), readFileSync(file, "utf8").split("\n").slice(0, 2).join("\n") + "\n");
+  assert.equal(home.run("scan").code, 0);
+  const config = loadConfig(home.cfg), cache = {}, now = new Date(at("50"));
+  assert.deepEqual(buildUsageRows(config, now, cache), buildUsageRows(config, now));
+  const edit = new DatabaseSync(config.database);
+  try {
+    const { uuid } = edit.prepare("SELECT uuid FROM compactions").get();
+    const verify = (cost) => {
+      const cached = buildUsageRows(config, now, cache);
+      assert.equal(cache.stats.recomputed, 1);
+      assert.deepEqual(cached, buildUsageRows(config, now));
+      assert.equal(cached.compactions[0][14], cost);
+    };
+    // Same line and timestamp, different id.
+    edit.prepare("UPDATE compactions SET uuid = ?").run(`other-${uuid}`);
+    verify(null);
+    edit.prepare("UPDATE compactions SET uuid = ?").run(uuid);
+    verify(0.1515);
+    edit.exec("UPDATE requests SET message_id = message_id || ':other' WHERE line = 3");
+    verify(null);
+    edit.exec("UPDATE requests SET message_id = substr(message_id, 1, length(message_id) - 6), model = 'unpriced' WHERE line = 3");
+    verify(null);
+  } finally {
+    edit.close();
+  }
+});
+
+test("agy compactions without a priced call stay empty when their family has a host estimate", (t) => {
+  const home = makeAgyHome();
+  t.after(() => rmSync(home.dir, { recursive: true, force: true }));
+  const transcripts = join(home.dir, "transcripts");
+  const config = JSON.parse(readFileSync(home.cfg, "utf8"));
+  config.providers.claude = { transcripts };
+  writeFileSync(home.cfg, JSON.stringify(config));
+  const model = "fixture-model";
+  writeFileSync(join(home.dir, "prices.md"), `| model | from | input | output | cache read | cache write 5m | cache write 1h |
+| --- | --- | --- | --- | --- | --- | --- |
+| ${model} | 2026-12-02 | 2 | 10 | 0.1 | 2 | 2 |
+`);
+  writeTranscript(transcripts, "fixture", sid(1), [
+    assistant("2026-12-02T02:00:00Z", "request", {
+      input_tokens: 500, output_tokens: 100, cache_read_input_tokens: 0, cache_creation_input_tokens: 0,
+    }, { model }),
+    ...compaction("2026-12-02T02:01:00Z"),
+    cost(0.004, { modelUsage: { [model]: { costUSD: 0.004, inputTokens: 1000, outputTokens: 200 } } }),
+  ]);
+
+  const logs = join(home.agyHome, "brain", "fixture", ".system_generated", "logs");
+  mkdirSync(logs, { recursive: true });
+  // Both checkpoints are before the model's first price. Only the second records tokens.
+  const checkpoint = { source: "SYSTEM", type: "CHECKPOINT", status: "DONE", content: "# Resuming from a compaction" };
+  writeFileSync(join(logs, "transcript.jsonl"), jsonl([
+    { step_index: 0, source: "MODEL", type: "PLANNER_RESPONSE", created_at: "2026-12-01T02:00:00Z", model, input_tokens: 500, output_tokens: 100 },
+    { ...checkpoint, step_index: 1, created_at: "2026-12-01T02:01:00Z" },
+    { ...checkpoint, step_index: 2, created_at: "2026-12-01T02:02:00Z", input_tokens: 500, output_tokens: 100 },
+  ]));
+  assert.equal(home.run("scan").code, 0);
+  const dash = buildUsageRows(loadConfig(home.cfg));
+  const sums = (provider) => dash.compactions.filter((x) => dash.providers[dash.sessions[x[0]].pr] === provider)
+    .map((x) => [dash.models[x[2]], x[14]]);
+  assert.deepEqual(sums("Claude"), [[model, 0.002]]);
+  assert.deepEqual(sums("Antigravity"), [[model, null], [model, null]]);
 });
 
 test("agy finds the model of a compaction's summary call when another copy of the conversation was read first", (t) => {
