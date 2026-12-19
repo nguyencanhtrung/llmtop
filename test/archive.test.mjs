@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import fs, { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import fs, { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -189,6 +189,20 @@ test("a side file is copied whole with its mode and time, and copied again only 
     assert.equal(copyOther(src, dest), true);
     assert.equal(readFileSync(dest, "utf8"), text);
   }
+  // A source that opens but fails to read (a folder) leaves the earlier copy as it was, and nothing beside it.
+  writeFileSync(src, "kept");
+  copyOther(src, dest);
+  assert.throws(() => copyOther(dir, dest), (err) => err.code === "EISDIR" && err.hostRead === true);
+  assert.equal(readFileSync(dest, "utf8"), "kept");
+  assert.deepEqual(readdirSync(join(dir, "sub")), ["dest.txt"]);
+  // Copying a file never touches another archived one, whatever its name, and a name of the longest length copies too.
+  writeFileSync(`${dest}.tmp`, "archived");
+  writeFileSync(src, "changed");
+  copyOther(src, dest);
+  assert.equal(readFileSync(`${dest}.tmp`, "utf8"), "archived");
+  const long = join(dir, "sub", "n".repeat(255));
+  assert.equal(copyOther(src, long), true);
+  assert.equal(readFileSync(long, "utf8"), "changed");
   // Only a failed read of the source is marked as the host's.
   assert.throws(() => copyOther(join(dir, "none"), dest), (err) => err.hostRead === true);
   writeFileSync(src, "again");

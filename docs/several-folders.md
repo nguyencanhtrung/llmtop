@@ -24,7 +24,7 @@ When `providers` is present, only the tools listed in it are read. Keep an entry
 
 - **Read-only.** Titles, project folders and subagent links are read from each folder too. llmtop writes nothing there.
 - **Labels.** `label` is optional and becomes a value of the machine filter: `llmtop usage --machine work`, `--by machine`, and the Machine filter in the dashboard. Without a label, sessions count as this machine, `local`. Use lowercase letters, digits, `.`, `_` and `-`. A registered machine's name cannot be reused.
-- **No double counting.** A session found in several folders counts once. When its copies have the same length, it takes the label of the extra folder.
+- **No double counting.** A session found in several folders counts once. It takes the label of the folder with the longest copy. When copies have the same length, an extra folder's label is used; if several labelled folders hold it, it takes one of their labels.
 - **Missing folders.** A scan reports a folder that is missing or cannot be read, and scans everything else. If a folder inside it cannot be read, new data from that extra folder waits until it can.
 - **Removed folders.** Data already archived from a folder you take off the list stays, and counts as `local`.
 - **Changes.** Restart a running dashboard after editing the list.

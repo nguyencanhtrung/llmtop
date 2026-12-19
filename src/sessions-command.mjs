@@ -5,7 +5,7 @@ import { COPY_ORDER, readDb } from "./db.mjs";
 import { int, localTime, table } from "./format.mjs";
 import { withLock } from "./lock.mjs";
 import { unwrapAgyUserInput } from "./providers/agy.mjs";
-import { scan } from "./scan.mjs";
+import { rootErrorLines, scan } from "./scan.mjs";
 
 const DEFAULT_LIMIT = 10;
 const USER_TAIL_MAX = 500;
@@ -129,7 +129,7 @@ export async function sessionsCommand({ config, options, out }) {
   const includeTail = Boolean(options.tail);
 
   if (!options["no-scan"]) {
-    await scan(config);
+    for (const e of rootErrorLines(await scan(config))) process.stderr.write(`${e}\n`);
   }
 
   const db = readDb(config.database);

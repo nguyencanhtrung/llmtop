@@ -9,7 +9,7 @@ import { startCommand, stopCommand, writeServerState } from "../src/process.mjs"
 import { readFileSync as readStdin } from "node:fs";
 import { statuslineCommand } from "../src/quota.mjs";
 import { readStatusLineState, setupStatusLine } from "../src/statusline-setup.mjs";
-import { scan, scanReport } from "../src/scan.mjs";
+import { rootErrorLines, scan, scanReport } from "../src/scan.mjs";
 import { serve } from "../src/serve.mjs";
 import { sessionsCommand } from "../src/sessions-command.mjs";
 import { show } from "../src/show.mjs";
@@ -86,7 +86,7 @@ function rebuildingIfStale(run) {
     } catch (err) {
       if (err?.code !== "LLMTOP_DB_OLDER") throw err;
       process.stderr.write("llmtop: database schema changed, rebuilding from the archive…\n");
-      await scan(args.config);
+      for (const e of rootErrorLines(await scan(args.config))) process.stderr.write(`${e}\n`);
       return run(args);
     }
   };

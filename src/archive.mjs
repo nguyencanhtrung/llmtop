@@ -1,7 +1,7 @@
 // The archive mirrors a provider's transcripts folder: each transcript as zstd frames appended in
 // order, so line numbers never change, and every other session-folder file copied as is.
 import { createHash } from "node:crypto";
-import { appendFileSync, closeSync, constants as fsConstants, createReadStream, existsSync, fchmodSync, fstatSync, ftruncateSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, statSync, unlinkSync, utimesSync, writeFileSync, writeSync } from "node:fs";
+import { appendFileSync, closeSync, constants as fsConstants, createReadStream, existsSync, fchmodSync, fstatSync, ftruncateSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, unlinkSync, utimesSync, writeFileSync, writeSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { createInterface } from "node:readline";
 import { Transform } from "node:stream";
@@ -348,17 +348,31 @@ export function copyOther(src, dest) {
   // In blocks through our own descriptors, unlike copyFileSync, so a failed read of the source is told from a failed write.
   const from = hostRead(() => openSync(src, "r"));
   try {
+    const buf = Buffer.allocUnsafe(Math.min(Math.max(s.size, 1), 1024 * 1024));
+    const read = () => hostRead(() => readSync(from, buf, 0, buf.length, null));
+    // Written beside the copy and renamed over it, so a source that fails halfway leaves the earlier copy whole.
+    // One short name of our own (the writer lock allows one copy at a time): a suffix could name another archived file or
+    // pass the length limit.
+    const tmp = join(dirname(dest), ".llmtop-copy.tmp");
     mkdirSync(dirname(dest), { recursive: true });
-    const to = openSync(dest, "w", s.mode & 0o777);
+    rmSync(tmp, { force: true });
+    const to = openSync(tmp, "wx", s.mode & 0o777);
     try {
-      fchmodSync(to, s.mode & 0o777);
-      const buf = Buffer.allocUnsafe(Math.min(Math.max(s.size, 1), 1024 * 1024));
-      for (let n; (n = hostRead(() => readSync(from, buf, 0, buf.length, null))) > 0;) {
+      try {
+        fchmodSync(to, s.mode & 0o777);
+      } catch (err) {
+        if (err.code !== "EPERM") throw err; // a share without Unix modes, which copyFileSync lets pass too
+      }
+      for (let n; (n = read()) > 0;) {
         for (let at = 0; at < n;) at += writeSync(to, buf, at, n - at);
       }
+    } catch (err) {
+      rmSync(tmp, { force: true });
+      throw err;
     } finally {
       closeSync(to);
     }
+    renameSync(tmp, dest);
   } finally {
     closeSync(from);
   }

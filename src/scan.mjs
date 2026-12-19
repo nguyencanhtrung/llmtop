@@ -542,4 +542,5 @@ export function scanReport(t) {
 }
 
 // What a scan could not read of the extra roots, then the price table's errors, one line each.
-export const scanErrors = (t) => [...t.rootErrors.map((e) => `providers.${e.provider}.roots: cannot read ${e.path}: ${e.error}`), ...t.prices.errors];
+export const rootErrorLines = (t) => t.rootErrors.map((e) => `providers.${e.provider}.roots: cannot read ${e.path}: ${e.error}`);
+export const scanErrors = (t) => [...rootErrorLines(t), ...t.prices.errors];

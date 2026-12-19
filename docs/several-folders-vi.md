@@ -24,7 +24,7 @@ Khi có khóa `providers`, llmtop chỉ đọc các công cụ có trong đó. G
 
 - **Chỉ đọc.** llmtop đọc cả tiêu đề, thư mục dự án và liên kết subagent trong từng thư mục, và không ghi gì vào đó.
 - **Nhãn.** `label` không bắt buộc, dùng làm giá trị cho bộ lọc máy: `llmtop usage --machine work`, `--by machine` và bộ lọc Máy trên dashboard. Không có nhãn thì phiên tính cho máy này (`local`). Chỉ dùng chữ thường, số, `.`, `_`, `-` và không trùng tên máy đã đăng ký.
-- **Không đếm trùng.** Phiên có ở nhiều thư mục chỉ tính một lần. Nếu các bản dài bằng nhau, phiên lấy nhãn của thư mục thêm.
+- **Không đếm trùng.** Phiên có ở nhiều thư mục chỉ tính một lần. Phiên lấy nhãn của thư mục có bản dài nhất. Nếu các bản dài bằng nhau, phiên lấy nhãn của thư mục thêm; nếu nhiều thư mục có nhãn cùng chứa phiên, phiên lấy một trong các nhãn đó.
 - **Thiếu thư mục.** Khi quét, llmtop báo thư mục bị thiếu hoặc không đọc được và vẫn quét phần còn lại. Nếu một thư mục con bên trong không đọc được, dữ liệu mới của cả thư mục thêm đó phải chờ tới khi đọc được.
 - **Bỏ thư mục.** Dữ liệu đã lưu từ thư mục bạn bỏ khỏi danh sách vẫn còn và tính là `local`.
 - **Thay đổi.** Khởi động lại dashboard đang chạy sau khi sửa danh sách.

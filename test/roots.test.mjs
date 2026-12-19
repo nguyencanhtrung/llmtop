@@ -231,6 +231,9 @@ test("a missing or unreadable root is reported and the rest is scanned; the root
   const r = h.run("scan");
   assert.equal(r.code, 0);
   assert.match(r.stderr, /cannot read .*gone/);
+  const listed = h.run("sessions", "--json");
+  assert.match(listed.stderr, /cannot read .*gone/);
+  assert.equal(JSON.parse(listed.stdout).length ?? JSON.parse(listed.stdout).sessions.length, 2);
 
   // The dashboard's scan answers it too.
   const api = createApi(h.config());
@@ -425,5 +428,16 @@ test("a labelled folder that moved keeps its label, and names come from the fold
     assert.deepEqual((await usage(h, { by: "machine" })).groups[0].rows.map((r) => [r.key, r.o]), [["slot", 50]], name);
     assert.equal(query(h, "SELECT title FROM sessions")[0].title, "New title", name);
     assert.equal(existsSync(h.at("old")), false);
+  }
+});
+
+test("a session in a labelled and an unlabelled folder takes the label, whichever its archive sorts first", async () => {
+  for (const name of ["p1", "p2", "p3", "p4", "p5", "p6"]) {
+    const h = makeRoots();
+    agySession(h.at("labelled"), "conv-x", 50);
+    agySession(h.at(name), "conv-x", 50);
+    h.set({ agy: [{ path: "labelled", label: "slot" }, { path: name }] });
+    await h.scan();
+    assert.deepEqual((await usage(h, { by: "machine" })).groups[0].rows.map((r) => [r.key, r.o]), [["slot", 50]], name);
   }
 });

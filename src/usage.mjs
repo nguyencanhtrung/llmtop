@@ -585,12 +585,12 @@ export function loadRows(db, config, now = new Date(), cache = null) {
   // Where a session ran: this machine ("local", always first), then every registered machine, every label of an extra
   // root here and any other source seen. A root without a label, or no longer configured, is this machine.
   const labels = new Map(Object.entries(config.providers ?? {}).flatMap(([name, p]) => (p.roots ?? []).filter((r) => r.label).map((r) => [`${name}/${r.key}`, r.label])));
-  const configured = new Set(Object.entries(config.providers ?? {}).flatMap(([name, p]) => ["", ...(p.roots ?? []).map((r) => r.key)].map((key) => `${name}/${key}`)));
-  // A session counted from a root no longer configured, such as a folder that moved, takes the label of another copy's.
+  // A session counted from an extra root with no label, or one no longer configured (a folder that moved), takes the
+  // label of another root that holds it.
   const labelled = new Map(!labels.size ? [] : db.prepare("SELECT provider, session_id, root FROM files WHERE source = 'local' AND kind = 'main' AND root <> '' ORDER BY root DESC").all()
     .filter((f) => labels.has(`${f.provider}/${f.root}`)).map((f) => [f.session_id, labels.get(`${f.provider}/${f.root}`)]));
   const placeOf = (s) => (s.source !== "local" ? s.source
-    : labels.get(`${s.provider}/${s.root}`) ?? (configured.has(`${s.provider}/${s.root}`) ? null : labelled.get(s.id)) ?? "local");
+    : labels.get(`${s.provider}/${s.root}`) ?? (s.root ? labelled.get(s.id) : null) ?? "local");
   const machineNames = [...new Set(["local", ...Object.keys(config.machines ?? {}), ...labels.values(), ...parts.map((p) => p.session.source)])];
 
   const sessions = [];
