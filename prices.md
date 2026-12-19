@@ -9,7 +9,9 @@ When `scan` reports that a model misses this table, run `node bin/llmtop.mjs pri
 | claude-opus-5-5 | 2026-10-01 | 4 | 20 | 0.20 | 5 | 8 |
 | claude-sonnet-5-5 | 2026-10-01 | 2 | 10 | 0.10 | 2.50 | 4 |
 | claude-haiku-5-5 | 2026-10-01 | 0.10 | 0.50 | 0.01 | 0.125 | 0.20 |
+| claude-haiku-4-5 | 2025-10-01 | 1 | 5 | 0.10 | 1.25 | 2 |
 | claude-fable-5-2 | 2026-11-01 | 8 | 40 | 0.20 | 10 | 16 |
+| gpt-6.3-astra | 2026-12-01 | 8 | 40 | 0.40 | 8 | 8 |
 | gpt-6.2-astra | 2026-08-01 | 8 | 40 | 0.40 | 8 | 8 |
 | gpt-6-astra | 2026-08-01 | 8 | 40 | 0.40 | 8 | 8 |
 | gpt-6.2-sol | 2026-08-01 | 2 | 10 | 0.10 | 2 | 2 |
@@ -22,6 +24,8 @@ When `scan` reports that a model misses this table, run `node bin/llmtop.mjs pri
 | gpt-5.6-luna | 2026-08-01 | 0.10 | 0.50 | 0.01 | 0.10 | 0.10 |
 | codex-auto-review | 2026-01-01 | 0 | 0 | 0 | 0 | 0 |
 | gemini-4-neon | 2026-10-01 | 3 | 15 | 0.15 | 3 | 3 |
+| gemini-4-carbon | 2026-11-01 | 2 | 10 | 0.10 | 2 | 2 |
 | gemini-4-carbon | 2026-12-01 | 4 | 20 | 0.20 | 4 | 4 |
 | gemini-4-hydrogen | 2026-10-01 | 1.50 | 7.50 | 0.075 | 1.50 | 1.50 |
+| gemini-helium | 2026-12-01 | 1.50 | 7.50 | 0.075 | 1.50 | 1.50 |
 | gemini-4-argon | 2026-12-01 | 4 | 20 | 0.20 | 4 | 4 |
