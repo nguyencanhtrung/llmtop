@@ -19,7 +19,7 @@ function sink() {
   return { isTTY: false, write: (c) => { text += String(c); }, toString: () => text };
 }
 
-// An isolated world: HOME, CLAUDE_CONFIG_DIR, LLMTOP_CONFIG and LLMTOP_DATA are all inside one temp folder.
+// An isolated world: HOME, CLAUDE_CONFIG_DIR, LLMTOP_CONFIG, LLMTOP_DATA and npm's global prefix are all inside one temp folder.
 function world({ settings, claude = true } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "llmtop-sl-"));
   const home = join(dir, "home");
@@ -492,6 +492,8 @@ test("R6: an invalid unrelated config field keeps the stored original running an
   raw.providers = { nonsense: {} };
   writeFileSync(w.configPath, JSON.stringify(raw));
   assert.equal(runStatusline(w, statuslineJson).stdout.toString(), "kept");
+  // This runs the real package removal: never against the npm prefix of this machine.
+  assert.ok(w.env.npm_config_prefix.startsWith(w.dir));
   const r = spawnSync(process.execPath, [BIN, "uninstall", "--yes", "--purge"], { encoding: "utf8", env: { ...process.env, ...w.env } });
   assert.deepEqual(w.read().statusLine, { type: "command", command: "printf kept" }, r.stdout + r.stderr);
 });
