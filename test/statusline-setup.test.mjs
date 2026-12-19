@@ -30,7 +30,7 @@ function world({ settings, claude = true } = {}) {
   if (settings !== undefined) writeFileSync(file, typeof settings === "string" ? settings : `${JSON.stringify(settings, null, 2)}\n`);
   const configPath = join(dir, "llmtop.json");
   const data = join(dir, "data");
-  const env = { HOME: home, CLAUDE_CONFIG_DIR: claudeDir, LLMTOP_CONFIG: configPath, LLMTOP_DATA: data };
+  const env = { HOME: home, CLAUDE_CONFIG_DIR: claudeDir, LLMTOP_CONFIG: configPath, LLMTOP_DATA: data, npm_config_prefix: join(dir, "npm-global") };
   const config = () => loadConfig(configPath, env);
   const saved = () => JSON.parse(readFileSync(configPath, "utf8"));
   const read = () => JSON.parse(readFileSync(file, "utf8"));
