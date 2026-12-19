@@ -13,7 +13,7 @@ const ASSISTANT_TAIL_MAX = 800;
 const CLAUDE_TEXT_TYPES = new Set(["text"]);
 const CODEX_TEXT_TYPES = new Set(["output_text", "text"]);
 
-function parseLimit(raw) {
+export function parseLimit(raw) {
   if (raw === undefined) return DEFAULT_LIMIT;
   const n = Number(raw);
   if (!Number.isInteger(n) || n < 1) throw new Error(`--limit needs a positive whole number, got ${raw}`);
@@ -38,7 +38,7 @@ function canonicalizeCwd(p) {
   return stripTrailingSep(abs);
 }
 
-function capText(text, max) {
+export function capText(text, max) {
   if (typeof text !== "string") return null;
   const trimmed = text.trim();
   if (!trimmed) return null;
@@ -111,8 +111,7 @@ function previewLine(text, max = 100) {
   return single.length > max ? `${single.slice(0, max - 1)}…` : single;
 }
 
-export async function sessionsCommand({ config, options, out }) {
-  const limit = parseLimit(options.limit);
+export function sessionCwds(cwd) {
   const localCwdCache = new Map();
   const canonicalizeLocalCwd = (p) => {
     if (typeof p !== "string" || !p) return null;
@@ -122,10 +121,28 @@ export async function sessionsCommand({ config, options, out }) {
     return res;
   };
   let targetCwd = null;
-  if (options.cwd !== undefined) {
-    if (typeof options.cwd !== "string" || !options.cwd.trim()) throw new Error("--cwd needs a path");
-    targetCwd = canonicalizeLocalCwd(options.cwd);
+  if (cwd !== undefined) {
+    if (typeof cwd !== "string" || !cwd.trim()) throw new Error("--cwd needs a path");
+    targetCwd = canonicalizeLocalCwd(cwd);
   }
+  const cwdOf = (row) => {
+    const raw = row.cwd ?? row.file_cwd;
+    return (row.source ?? row.file_source ?? "local") === "local"
+      ? canonicalizeLocalCwd(raw) : stripTrailingSep(raw);
+  };
+  return { targetCwd, cwdOf };
+}
+
+export const MAIN_FILE_JOIN = `LEFT JOIN files f ON f.id = (
+  SELECT f2.id FROM files f2
+  WHERE f2.session_id = s.id AND f2.kind = 'main'
+  ORDER BY ${COPY_ORDER}
+  LIMIT 1
+)`;
+
+export async function sessionsCommand({ config, options, out }) {
+  const limit = parseLimit(options.limit);
+  const { targetCwd, cwdOf } = sessionCwds(options.cwd);
   const includeTail = Boolean(options.tail);
 
   if (!options["no-scan"]) {
@@ -154,19 +171,12 @@ export async function sessionsCommand({ config, options, out }) {
         f.root AS file_root,
         f.path AS file_path
       FROM sessions s
-      LEFT JOIN files f ON f.id = (
-        SELECT f2.id FROM files f2
-        WHERE f2.session_id = s.id AND f2.kind = 'main'
-        ORDER BY ${COPY_ORDER}
-        LIMIT 1
-      )
+      ${MAIN_FILE_JOIN}
       ORDER BY coalesce(s.last_ts, s.first_ts) DESC, s.id DESC${targetCwd === null ? " LIMIT ?" : ""}`;
     const stmt = db.prepare(sql);
     const iter = targetCwd === null ? stmt.iterate(limit) : stmt.iterate();
     for (const row of iter) {
-      const source = row.source ?? row.file_source ?? "local";
-      const rawCwd = row.cwd ?? row.file_cwd;
-      const rowCwd = source === "local" ? canonicalizeLocalCwd(rawCwd) : stripTrailingSep(rawCwd);
+      const rowCwd = cwdOf(row);
       if (targetCwd !== null && rowCwd !== targetCwd) continue;
       selected.push({ row, rowCwd });
       if (selected.length >= limit) break;

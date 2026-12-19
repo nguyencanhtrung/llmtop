@@ -26,6 +26,20 @@ llmtop machine list --json
 
 When the dashboard is running, `GET /api/data` returns the dashboard dataset and machine sync status. `GET /api/scan/progress` reports scan progress. Use `llmtop usage --json` for filtered aggregate queries.
 
+## Session digest
+
+```sh
+llmtop digest --cwd . --days 7 --json
+llmtop digest --project git:example.org/team/work --since 2026-01-01 --search '"existing rule" keep'
+```
+
+- `--cwd PATH` uses the same canonical working-directory match as `sessions`. `--project ID` matches the exact indexed `project_id`.
+- The inclusive window ends today in the configured timezone. `--days N` counts calendar days including today, with a default of 14. `--since YYYY-MM-DD` takes precedence when both are supplied, as in `usage`.
+- By default, a session qualifies when it has a compaction in the window. Its owner messages come from before its last compaction and may predate the window. With `--search TEXT`, sessions qualify through matching owner messages in the window, including sessions with zero compactions. Search requires all terms, preserves quoted phrases, and treats punctuation and operator names as input to the FTS5 tokenizer.
+- `compactions` counts all indexed compactions for the session, including subagents, as in `sessions`. `compaction_events` gives their timestamps, known triggers, and subagent flags. Each entry in `owner_messages` has a timestamp, the number of later main-conversation compactions, and a line usable with `llmtop show <session>:<line>`. A null line means the indexed record could not be located in the selected archive copy. Owner text is provided for review without correction labels or raw tool outputs.
+- `--limit N` defaults to 10 newest sessions and is capped at 100. Each session shows up to 20 newest matching owner messages and 50 newest compaction events in chronological order. Each message and title is capped at 2,000 UTF-16 code units. The JSON provides totals and truncation flags at each applicable level. Without `--json`, the command prints Markdown with transcript text displayed literally. Owner messages and titles omit C0 and C1 controls except tab and line feed, and omit bidirectional formatting controls. Unicode joiners are preserved in both formats.
+- The command scans local transcripts first, without SSH sync. `--no-scan` reads the existing index and archives, so it requires a current index.
+
 ## Compare token totals
 
 For all indexed history through a specific date, provide the provider and cutoff without `--since`. This example uses `jq` to extract the date range and token breakdown.

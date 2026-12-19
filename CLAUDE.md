@@ -12,6 +12,7 @@ A local dashboard and CLI that reads the AI coding agent transcripts on this mac
 | `make demo` | Serve made-up data at http://localhost:4311 |
 | `make screenshots` | Retake the README screenshots, light and dark, from the `make demo` data with headless Google Chrome (`CHROME` points at another binary) |
 | `make scan`, `make usage DAYS=30 BY=model`, `make prices` | The CLI (`node bin/llmtop.mjs <command>`) |
+| `llmtop digest` | Summarize indexed session compactions and owner messages for retrospectives |
 | `make test`, `make check`, `make build` | Tests (`node --test`), dashboard type-check, dashboard build |
 
 Run `make test` and `make check` after every change; `make build` when the dashboard changed.
@@ -20,13 +21,14 @@ Run `make test` and `make check` after every change; `make build` when the dashb
 
 | Path | Holds |
 | --- | --- |
-| `bin/llmtop.mjs` | CLI entry: scan, machine, show, usage, prices, statusline, serve, start, stop, update, uninstall |
+| `bin/llmtop.mjs` | CLI entry: scan, machine, show, sessions, digest, usage, prices, statusline, serve, start, stop, update, uninstall |
 | `src/config.mjs` | Optional config (`~/.config/llmtop/config.json` by default, or `./llmtop.config.json` if present locally) and defaults (`~/.config/llmtop/data/`); unknown keys pass through |
 | `src/process.mjs`, `src/install.mjs`, `src/update.mjs`, `src/uninstall.mjs` | Server runtime state (`serve.json`, `serve.log`), background `start`/`stop`, install-mode detection, explicit npmjs `update`, and `uninstall` |
 | `src/providers/` | One module per transcript source (`claude.mjs`, `codex.mjs`, `agy.mjs`); `index.mjs` lists them |
 | `src/archive.mjs`, `src/scan.mjs` | Append-only copy of each provider's transcripts under `data/archive/<provider>/`, then ingest; a provider's extra folders (config `roots`) go under `data/archive/roots/<key>/<provider>/`, `key` a hash of the folder's path |
 | `src/machines.mjs` | The `machine add/list/remove` command and the sync of the config's `machines` (validated by `normalizeMachines` in `src/config.mjs`): per machine, `ssh <host> 'env LLMTOP_NO_SYNC=1 <command> scan'`, then `rsync -rt` of its archive (regular files only, no links); run by `llmtop scan` and `POST /api/scan?machines=1` only |
 | `data/remotes/<name>/` | One registered machine: `archive/`, a mirror of its archive that scan ingests with the machine's name as `source`, and `status.json`, its last sync |
+| `src/sessions-command.mjs`, `src/digest-command.mjs` | Recent sessions and bounded compaction digests with owner-message search |
 | `src/db.mjs` | Schema of `data/usage.db`; bump `SCHEMA_VERSION` on any change and the database is rebuilt from the archive |
 | `src/derive.mjs`, `src/usage.mjs`, `src/prices.mjs`, `src/effort.mjs`, `src/rebuilds.mjs`, `src/context.mjs` | Per-session values (`repo-ledger.json` for local deleted-worktree path recovery), usage rows and groupings, cost from `prices.md`, cache rebuilds per request, compactions and the context replay |
 | `src/statusline-setup.mjs` | The one-time offer to point Claude Code's `statusLine` at `llmtop statusline` (`start` and an up-to-date `update` run it in-process; after an install `update` runs it through the new binary's hidden `llmtop setup-statusline`) and its restore on uninstall |

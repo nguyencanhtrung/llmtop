@@ -2,6 +2,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { defaultConfigDir, defaultConfigPath, loadConfig, ROOT } from "../src/config.mjs";
+import { digestCommand } from "../src/digest-command.mjs";
 import { localTime } from "../src/format.mjs";
 import { machineCommand, machineReport, machineStatus, syncMachines, syncNames, withScanErrors } from "../src/machines.mjs";
 import { pricesCommand } from "../src/prices-command.mjs";
@@ -30,6 +31,8 @@ const USAGE = `usage: llmtop <command> [options]
   show <session>:<line>                 print one archived record
   sessions [--cwd path] [--limit n] [--tail] [--no-scan] [--json]
                                         recent sessions, optionally filtered by working directory
+  digest [--cwd path] [--project id] [--days n | --since YYYY-MM-DD] [--search text]
+         [--limit n] [--no-scan] [--json]  owner messages and compactions for session retrospectives
   usage [--days n | --since d --until d] [--by day|model|provider|machine|effort|project|session|hour|tool|skill|subagent]
         [--provider name] [--machine name] [--project name] [--model family] [--effort level]
                                         usage and cost; --machine takes a registered machine, the label
@@ -111,6 +114,7 @@ const COMMANDS = {
     out.write(`${await show(config, positional[0])}\n`);
   }),
   sessions: rebuildingIfStale(sessionsCommand),
+  digest: digestCommand,
   usage: rebuildingIfStale(usageCommand),
   async serve({ config, options, out }) {
     const port = parsePort(options, config);
