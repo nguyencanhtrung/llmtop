@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
-import { closeSync, createReadStream, existsSync, lstatSync, openSync, readSync, statSync } from "node:fs";
+import { accessSync, closeSync, constants as fsConstants, createReadStream, existsSync, lstatSync, openSync, readSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
-import { appendChunk, appendIntentPath, archiveHead, archiveLines, archivePath, hashHead, HEAD_BYTES, listArchived, liveHead, MIRROR_LINE_MAX, newChunks, readArchiveVersion, recoverPendingAppend, remoteArchives, rotate, sizeOf, copyOther, checkArchiveVersion } from "./archive.mjs";
+import { appendChunk, appendIntentPath, archivedRoots, archiveHead, archiveLines, archivePath, hashHead, HEAD_BYTES, hostRead, listArchived, liveHead, MIRROR_LINE_MAX, newChunks, readArchiveVersion, recoverPendingAppend, remoteArchives, rootArchive, rotate, sizeOf, copyOther, checkArchiveVersion } from "./archive.mjs";
 import { FILE_TABLES, openDb, transaction } from "./db.mjs";
 import { derive } from "./derive.mjs";
 import { withLock } from "./lock.mjs";
@@ -56,6 +56,9 @@ async function mirrorHashes(path, prefixLength) {
 // is read ends that machine's part of this scan and is reported in totals.machineErrors as { machine, error }, once per
 // machine. The rows it gave before stay, and this machine and the others are scanned to the end. A failure in this
 // machine's own archive still stops the scan.
+// A provider's extra roots (`roots` in the config) are read like its first one, each into an archive folder of its own.
+// One that is missing or cannot be read is reported in totals.rootErrors as { provider, path, error }, once per root,
+// and the scan goes on with what its archive holds. The archive of a root no longer configured is still ingested.
 export function scan(config, options = {}) {
   // Lock before listing work or reading offsets. Remote transfers run before this phase.
   return withLock(join(config.data, "write.lock"), () => scanLocked(config, options));
@@ -65,7 +68,15 @@ async function scanLocked(config, options) {
   checkArchiveVersion(config.archive);
   const had = existsSync(config.database);
   const remotes = remoteArchives(config);
-  const providers = Object.entries(config.providers).map(([name, p]) => ({ ...PROVIDERS[name], root: p.transcripts, archive: join(config.archive, name) }));
+  const providers = Object.entries(config.providers).map(([name, p]) => ({
+    ...PROVIDERS[name],
+    roots: [{ key: "", path: p.transcripts }, ...(p.roots ?? [])].map(({ key, path }) => ({ key, path, archive: join(rootArchive(config.archive, key), name) })),
+  }));
+  for (const p of providers) {
+    for (const key of archivedRoots(config.archive)) {
+      if (!p.roots.some((r) => r.key === key)) p.roots.push({ key, path: null, archive: join(rootArchive(config.archive, key), p.name) });
+    }
+  }
   const mirrors = scanMirrors(remotes, providers);
   const input = { providers, remotes, mirrors };
   const store = openDb(config.database);
@@ -77,8 +88,8 @@ async function scanLocked(config, options) {
   try {
     removedSource = store.db.prepare("SELECT DISTINCT source FROM files").all().some((r) => !sources.has(r.source));
     if (!removedSource && mirrors.published.size) {
-      for (const { source, provider, path } of store.db.prepare("SELECT source, provider, path FROM files WHERE source <> 'local'").iterate()) {
-        if (mirrors.published.has(source) && Object.hasOwn(config.providers, provider) && !mirrors.work.has(`${source}:${provider}/${path}`)) {
+      for (const { source, provider, root, path } of store.db.prepare("SELECT source, provider, root, path FROM files WHERE source <> 'local'").iterate()) {
+        if (mirrors.published.has(source) && Object.hasOwn(config.providers, provider) && !mirrors.work.has(`${source}:${workKey(provider, root, path)}`)) {
           omittedSources.add(source);
         }
       }
@@ -123,6 +134,8 @@ async function scanLocked(config, options) {
   return totals;
 }
 
+const workKey = (provider, root, path) => `${provider}:${root}/${path}`;
+
 function scanMirrors(remotes, providers) {
   const work = new Map();
   const errors = [];
@@ -132,11 +145,13 @@ function scanMirrors(remotes, providers) {
       if (error) throw new Error(error);
       readArchiveVersion(root, true);
       const found = [];
-      for (const p of providers) {
-        const base = { source: machine, remote: true, provider: p.name, dir: join(root, p.name), src: null };
-        for (const d of listArchived(base.dir, p.describe, true)) found.push({ ...d, ...base });
+      for (const key of ["", ...archivedRoots(root)]) {
+        for (const p of providers) {
+          const base = { source: machine, remote: true, provider: p.name, root: key, dir: join(rootArchive(root, key), p.name), src: null };
+          for (const d of listArchived(base.dir, p.describe, true)) found.push({ ...d, ...base });
+        }
       }
-      for (const d of found) work.set(`${machine}:${d.provider}/${d.rel}`, d);
+      for (const d of found) work.set(`${machine}:${workKey(d.provider, d.root, d.rel)}`, d);
       if (isMirrorGeneration(basename(root))) published.add(machine);
     } catch (err) {
       errors.push({ machine, error: err.message });
@@ -150,11 +165,11 @@ async function scanInto(db, config, had, { providers, remotes, mirrors }, { onPr
   const reason = db.prepare("SELECT COUNT(*) n FROM files").get().n ? "update" : had ? "rebuild" : "first";
   const mains = new Set(db.prepare("SELECT session_id FROM files WHERE kind = 'main'").all().map((r) => r.session_id));
   const ingesters = new Map(providers.map((p) => [p.name, p.createIngester(db, config.timeZone, (id) => mains.has(id))]));
-  const totals = { files: 0, bytes: 0, sessions: 0, records: 0, generations: 0, copied: 0, machineErrors: [...mirrors.errors] };
+  const totals = { files: 0, bytes: 0, sessions: 0, records: 0, generations: 0, copied: 0, machineErrors: [...mirrors.errors], rootErrors: [] };
   const sessionsBefore = db.prepare("SELECT COUNT(DISTINCT session_id) n FROM files WHERE kind = 'main' AND lines > 0").get().n;
 
-  const getFile = db.prepare("SELECT * FROM files WHERE source = ? AND provider = ? AND path = ?");
-  const addFile = db.prepare("INSERT INTO files(source, provider, path, kind, session_id, agent_id) VALUES (?, ?, ?, ?, ?, ?)");
+  const getFile = db.prepare("SELECT * FROM files WHERE source = ? AND provider = ? AND root = ? AND path = ?");
+  const addFile = db.prepare("INSERT INTO files(source, provider, root, path, kind, session_id, agent_id) VALUES (?, ?, ?, ?, ?, ?, ?)");
   const saveCursor = db.prepare("UPDATE files SET offset = ?, lines = ?, head_hash = ?, archive_size = ?, first_ts = coalesce(first_ts, ?), cwd = coalesce(cwd, ?), live = ?, own_first = ?, own_last = ?, ctime_ms = ?, mirror_fingerprint = ? WHERE id = ?");
   const resetFile = db.prepare("UPDATE files SET generation = generation + 1, offset = 0, lines = 0, head_hash = NULL, archive_size = 0, first_ts = NULL, own_first = NULL, own_last = NULL, cwd = NULL, ctime_ms = NULL, mirror_fingerprint = NULL WHERE id = ?");
   const stampCtime = db.prepare("UPDATE files SET ctime_ms = ? WHERE id = ?");
@@ -162,17 +177,48 @@ async function scanInto(db, config, had, { providers, remotes, mirrors }, { onPr
   const setOffline = db.prepare("UPDATE files SET live = 0 WHERE id = ?");
   const clear = FILE_TABLES.map((t) => db.prepare(`DELETE FROM ${t} WHERE file_id = ?`));
 
-  const fileRow = (d) => getFile.get(d.source, d.provider, d.rel) ?? (addFile.run(d.source, d.provider, d.rel, d.kind, d.sessionId, d.agentId), getFile.get(d.source, d.provider, d.rel));
+  const rowOf = (d) => getFile.get(d.source, d.provider, d.root, d.rel);
+  const fileRow = (d) => rowOf(d) ?? (addFile.run(d.source, d.provider, d.root, d.rel, d.kind, d.sessionId, d.agentId), rowOf(d));
+
+  const badRoots = new Set();
+  const failRoot = (provider, root, err) => {
+    const id = `${provider}/${root.key}`;
+    if (!badRoots.has(id)) totals.rootErrors.push({ provider, path: root.path, error: err.message });
+    badRoots.add(id);
+  };
+  // Runs what reads an extra root's folder: a failed read there is reported and gives `fallback`. The first root's
+  // throws, and so does anything else, such as an archive that cannot be written.
+  const fromRoot = (provider, root, fallback, fn) => {
+    try {
+      return fn();
+    } catch (err) {
+      if (!root.key || !err.hostRead) throw err;
+      failRoot(provider, root, err);
+      return fallback;
+    }
+  };
 
   // Every transcript a provider's host still has or its archive holds, oldest first.
   const hostLists = new Map();
   const work = new Map();
   for (const p of providers) {
-    const base = { source: "local", provider: p.name, dir: p.archive };
-    const listed = p.listHost(p.root);
-    hostLists.set(p.name, listed);
-    for (const d of listed.transcripts) if (!work.has(`${p.name}/${d.rel}`)) work.set(`${p.name}/${d.rel}`, { ...d, ...base, src: join(p.root, d.rel) });
-    for (const d of listArchived(p.archive, p.describe)) if (!work.has(`${p.name}/${d.rel}`)) work.set(`${p.name}/${d.rel}`, { ...d, ...base, src: null });
+    for (const root of p.roots) {
+      const base = { source: "local", provider: p.name, root: root.key, dir: root.archive, host: root };
+      const listed = root.path === null ? { transcripts: [], others: [] } : fromRoot(p.name, root, { transcripts: [], others: [] }, () => hostRead(() => {
+        if (root.key) {
+          if (!statSync(root.path).isDirectory()) throw new Error("not a folder");
+          accessSync(root.path, fsConstants.R_OK | fsConstants.X_OK);
+        }
+        return p.listHost(root.path);
+      }));
+      hostLists.set(root, listed);
+      const add = (d, src) => {
+        const key = workKey(p.name, root.key, d.rel);
+        if (!work.has(key)) work.set(key, { ...d, ...base, src });
+      };
+      for (const d of listed.transcripts) add(d, join(root.path, d.rel));
+      for (const d of listArchived(root.archive, p.describe)) add(d, null);
+    }
   }
   // Then what each machine's mirror holds for the providers configured here: read like transcripts the host deleted.
   const failed = new Set(mirrors.errors.map((e) => e.machine));
@@ -190,11 +236,22 @@ async function scanInto(db, config, had, { providers, remotes, mirrors }, { onPr
       await yieldToLoop();
     }
     if (failed.has(d.source)) continue;
-    const row = getFile.get(d.source, d.provider, d.rel);
+    const row = rowOf(d);
     const arc = archivePath(d.dir, d.rel);
     let stat;
+    // An unreadable transcript of an extra root is read as far as the archive holds it.
+    let ts = row?.first_ts ?? null;
+    if (d.src && !fromRoot(d.provider, d.host, false, () => hostRead(() => {
+      accessSync(d.src, fsConstants.R_OK);
+      stat = statSync(d.src);
+      ts ??= peekFirstTs(d.src);
+      return true;
+    }))) {
+      d.src = null;
+      if (!existsSync(arc)) continue;
+    }
     try {
-      stat = d.remote ? lstatSync(arc) : statSync(d.src ?? arc);
+      if (!d.src) stat = d.remote ? lstatSync(arc) : statSync(arc);
       if (d.remote && !stat.isFile()) throw new Error("not a regular file");
     } catch (err) {
       if (!d.remote) throw err;
@@ -203,7 +260,7 @@ async function scanInto(db, config, had, { providers, remotes, mirrors }, { onPr
     }
     const arcSize = sizeOf(arc) ?? 0;
     const weight = (arcSize !== (row?.archive_size ?? 0) ? arcSize : 0) + (d.src ? Math.max(0, stat.size - (row?.offset ?? 0)) : 0);
-    jobs.push({ d, row, stat, arc, arcSize, ts: row?.first_ts ?? (d.src ? peekFirstTs(d.src) : null) ?? "~", mtime: stat.mtimeMs, weight });
+    jobs.push({ d, row, stat, arc, arcSize, ts: ts ?? "~", mtime: stat.mtimeMs, weight });
   }
   // A continuation starts with the same records as the file it continues, so ties go to the file last written first.
   jobs.sort((a, b) => (a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : a.mtime - b.mtime));
@@ -271,7 +328,7 @@ async function scanInto(db, config, had, { providers, remotes, mirrors }, { onPr
       totals.generations++;
       dirtyFiles.add(file.id);
       dirtySessions.add(file.session_id);
-      file = getFile.get(d.source, d.provider, d.rel);
+      file = rowOf(d);
       firstTs = cwd = ownFirst = ownLast = null;
     };
 
@@ -337,7 +394,7 @@ async function scanInto(db, config, had, { providers, remotes, mirrors }, { onPr
         ingest.reset?.(file.id);
         throw err;
       }
-      file = getFile.get(d.source, d.provider, d.rel);
+      file = rowOf(d);
     } else if (d.remote) {
       stampMirror.run(stat.mtimeMs, mirrorFingerprint, file.id);
     }
@@ -397,8 +454,10 @@ async function scanInto(db, config, had, { providers, remotes, mirrors }, { onPr
     try {
       await read(done, job);
     } catch (err) {
-      if (!job.d.remote) throw err;
-      fail(job.d.source, err, job.d);
+      // A failed read of an extra root's file is that root's; an archive failure still stops the scan.
+      if (job.d.root && err.hostRead) failRoot(job.d.provider, job.d.host, err);
+      else if (!job.d.remote) throw err;
+      else fail(job.d.source, err, job.d);
     }
   }
   if (ctimeUpdates.length || offlineUpdates.length) {
@@ -415,15 +474,18 @@ async function scanInto(db, config, had, { providers, remotes, mirrors }, { onPr
   const copied = new Set();
   const copiedMeta = new Set();
   for (const p of providers) {
-    for (const rel of hostLists.get(p.name).others) {
-      if (copied.has(`${p.name}/${rel}`)) continue;
-      copied.add(`${p.name}/${rel}`);
-      if (copyOther(join(p.root, rel), join(p.archive, rel))) {
-        totals.copied++;
-        copiedMeta.add(`${p.name}/${rel}`);
+    for (const root of p.roots) {
+      for (const rel of hostLists.get(root).others) {
+        const key = workKey(p.name, root.key, rel);
+        if (copied.has(key)) continue;
+        copied.add(key);
+        if (fromRoot(p.name, root, false, () => copyOther(join(root.path, rel), join(root.archive, rel)))) {
+          totals.copied++;
+          copiedMeta.add(key);
+        }
       }
+      if (p.syncMeta && root.path !== null && active.has(`local:${p.name}`)) totals.copied += fromRoot(p.name, root, 0, () => p.syncMeta(root.path, root.archive)) ?? 0;
     }
-    if (p.syncMeta && active.has(`local:${p.name}`)) totals.copied += p.syncMeta(p.root, p.archive) ?? 0;
   }
   const existingSubs = new Map(db.prepare("SELECT agent_id, session_id, type, tool_use_id FROM subagents").all().map((s) => [s.agent_id, s]));
   const putSub = db.prepare("INSERT OR REPLACE INTO subagents(agent_id, session_id, type, tool_use_id) VALUES (?, ?, ?, ?)");
@@ -431,12 +493,14 @@ async function scanInto(db, config, had, { providers, remotes, mirrors }, { onPr
   for (const { d, row } of jobs) {
     if (d.kind !== "sub" || failed.has(d.source)) continue;
     const known = existingSubs.get(d.agentId);
-    const metaRel = `${d.provider}/${d.rel.replace(/\.jsonl$/, ".meta.json")}`;
+    const metaRel = workKey(d.provider, d.root, d.rel.replace(/\.jsonl$/, ".meta.json"));
     if (known && !(row && dirtyFiles.has(row.id)) && !copiedMeta.has(metaRel)) continue;
     const meta = PROVIDERS[d.provider].subagentMeta?.(d.dir, d);
-    if (!meta) continue;
+    // A copy without its meta file says nothing about the subagent another copy described.
+    if (!meta || (known?.type && !meta.type)) continue;
     if (!known || known.session_id !== d.sessionId || known.type !== meta.type || known.tool_use_id !== meta.toolUseId) {
       subUpdates.push([d.agentId, d.sessionId, meta.type, meta.toolUseId]);
+      existingSubs.set(d.agentId, { session_id: d.sessionId, type: meta.type, tool_use_id: meta.toolUseId });
       dirtySessions.add(d.sessionId);
     }
   }
@@ -445,11 +509,15 @@ async function scanInto(db, config, had, { providers, remotes, mirrors }, { onPr
       for (const args of subUpdates) putSub.run(...args);
     });
   }
+  // Each root's index or summaries, the one to trust most last: a root no longer configured may hold outdated names.
+  const metaDirs = (p, machine, root) => (machine === "local"
+    ? [...p.roots.filter((r) => r.path === null), ...p.roots.filter((r) => r.path !== null).reverse()].map((r) => r.archive)
+    : [...archivedRoots(root), ""].map((key) => join(rootArchive(root, key), p.name)));
   for (const { machine, root } of [{ machine: "local", root: config.archive }, ...remotes]) {
     for (const p of providers) {
       if (!active.has(`${machine}:${p.name}`) || failed.has(machine)) continue;
       try {
-        const d = p.postScan?.(db, join(root, p.name), machine);
+        const d = p.postScan?.(db, metaDirs(p, machine, root), machine);
         if (d) for (const s of d) dirtySessions.add(s);
       } catch (err) {
         if (machine === "local") throw err;
@@ -470,5 +538,8 @@ export function scanReport(t) {
   const fresh = t.files + t.records + t.copied + t.generations === 0;
   const lines = [fresh ? "nothing new" : `added ${t.files} transcript files, ${t.bytes} bytes, ${t.sessions} sessions, ${t.records} records; copied ${t.copied} other files${t.generations ? `; ${t.generations} rewritten files kept as generations` : ""}`];
   for (const m of t.prices.report.filter((x) => x.misses.length)) lines.push(`price check: ${m.model} misses the price table by more than 1% in ${m.misses.length} of ${m.checked} sessions, first on ${m.since}; see \`prices\``);
-  return { lines, errors: t.prices.errors };
+  return { lines, errors: scanErrors(t) };
 }
+
+// What a scan could not read of the extra roots, then the price table's errors, one line each.
+export const scanErrors = (t) => [...t.rootErrors.map((e) => `providers.${e.provider}.roots: cannot read ${e.path}: ${e.error}`), ...t.prices.errors];

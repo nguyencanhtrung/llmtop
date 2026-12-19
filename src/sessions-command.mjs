@@ -151,6 +151,7 @@ export async function sessionsCommand({ config, options, out }) {
         f.lines AS file_lines,
         f.source AS file_source,
         f.provider AS file_provider,
+        f.root AS file_root,
         f.path AS file_path
       FROM sessions s
       LEFT JOIN files f ON f.id = (
@@ -179,7 +180,7 @@ export async function sessionsCommand({ config, options, out }) {
       const cleanLastUser = rawLastUser === null ? null : (provider === "agy" ? unwrapAgyUserInput(rawLastUser) : rawLastUser);
       const lastUser = capText(cleanLastUser, USER_TAIL_MAX);
       const mainFile = row.file_path
-        ? { source: row.file_source ?? source, provider: row.file_provider ?? provider, path: row.file_path }
+        ? { source: row.file_source ?? source, provider: row.file_provider ?? provider, root: row.file_root, path: row.file_path }
         : null;
       return {
         session: {

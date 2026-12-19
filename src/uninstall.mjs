@@ -17,7 +17,7 @@ export function collectDataTargets(config, { env = process.env, home = homedir()
   const dataDir = resolve(config.data);
   const homeDir = resolve(home);
   const transcriptPaths = Object.values(config.providers ?? {})
-    .map((p) => p?.transcripts)
+    .flatMap((p) => [p?.transcripts, ...(p?.roots ?? []).map((r) => r.path)])
     .filter(Boolean)
     .map((p) => resolve(p));
 

@@ -32,7 +32,8 @@ const USAGE = `usage: llmtop <command> [options]
                                         recent sessions, optionally filtered by working directory
   usage [--days n | --since d --until d] [--by day|model|provider|machine|effort|project|session|hour|tool|skill|subagent]
         [--provider name] [--machine name] [--project name] [--model family] [--effort level]
-                                        usage and cost; --machine takes a registered machine, or local for this one
+                                        usage and cost; --machine takes a registered machine, the label
+                                        of an extra folder, or local for this machine
   statusline [--then <command>]         Claude Code statusLine command: save the plan limits from stdin, then print them or run <command> on the same input
   prices                                the price table checked against the host's cost records
   serve [--port n] [--daemon]           the built dashboard on http://localhost:<port>

@@ -15,7 +15,7 @@ import { buildUsageRows } from "./dashboard.mjs";
 import { normalizeAutoScan, reloadMachines, reloadProjectAliases, reloadTimeZone, saveAutoScan } from "./config.mjs";
 import { machineStatus, syncMachines, VERSION, withScanErrors } from "./machines.mjs";
 import { readQuota, refreshAgy } from "./quota.mjs";
-import { scan } from "./scan.mjs";
+import { scan, scanErrors } from "./scan.mjs";
 import { zoner } from "./zone.mjs";
 
 const JSON_TYPE = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-llmtop-version": VERSION };
@@ -145,12 +145,12 @@ export function createApi(config, { onScan = () => {}, routes: extra = {}, build
         const t = await scan(currentConfig(), { onProgress: (p) => { progress = p; } });
         machineErrors = t.machineErrors;
         const hasDataChanges = (t.files + t.records + t.copied + t.generations) > 0;
-        const priceErrors = t.prices?.errors ?? [];
-        const errSig = priceErrors.length ? JSON.stringify({ prices: priceErrors }) : "";
+        const errors = scanErrors(t);
+        const errSig = errors.length ? JSON.stringify({ errors }) : "";
         if (hasDataChanges) {
           onScan(t, []);
         } else if (errSig && errSig !== lastAutoScanErrorSig) {
-          for (const e of priceErrors) process.stderr.write(`llmtop auto-scan: ${e}\n`);
+          for (const e of errors) process.stderr.write(`llmtop auto-scan: ${e}\n`);
         }
         lastAutoScanErrorSig = errSig;
       } catch (err) {
@@ -204,7 +204,7 @@ export function createApi(config, { onScan = () => {}, routes: extra = {}, build
         const t = await scan(currentConfig(), { onProgress: (p) => { progress = p; } });
         machineErrors = t.machineErrors;
         onScan(t, withScanErrors(machines, machineErrors));
-        return { files: t.files, sessions: t.sessions, records: t.records, errors: t.prices.errors };
+        return { files: t.files, sessions: t.sessions, records: t.records, errors: scanErrors(t) };
       } finally {
         progress = null;
       }

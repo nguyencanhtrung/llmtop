@@ -577,7 +577,7 @@ export function derive(db, config, { dirtySessions = null, full = false, failedS
 
   // One main file per session: when several sources hold the session, the copy COPY_ORDER names. The session starts
   // and ends with the first and last own record of any copy, as each record is counted for the copy read first.
-  const files = db.prepare(`SELECT * FROM (SELECT id, source, provider, session_id, path, cwd,
+  const files = db.prepare(`SELECT * FROM (SELECT id, source, root, provider, session_id, path, cwd,
       MIN(own_first) OVER (PARTITION BY session_id) first_ts, MAX(own_last) OVER (PARTITION BY session_id) last_ts,
       ROW_NUMBER() OVER (PARTITION BY session_id ORDER BY ${COPY_ORDER}) nth FROM files WHERE kind = 'main')
     WHERE nth = 1 ORDER BY id`).all();
@@ -614,15 +614,15 @@ export function derive(db, config, { dirtySessions = null, full = false, failedS
       if (g && validRepoName(g.name)) knownRepos.add(g.name);
     }
   }
-  // A session sums what its transcript and its subagents' hold. Each of them counts from one source: the one whose copy
-  // COPY_ORDER names.
-  const metaRows = db.prepare(`SELECT f.session_id, f.source, f.kind,
-      FIRST_VALUE(f.source) OVER (PARTITION BY f.provider, coalesce(f.agent_id, f.session_id) ORDER BY ${COPY_ORDER}) own_source,
+  // A session sums what its transcript and its subagents' hold. Each of them counts from one source and root: the one whose
+  // copy COPY_ORDER names.
+  const metaRows = db.prepare(`SELECT f.session_id, f.source, f.kind, f.source || '/' || f.root held_by,
+      FIRST_VALUE(f.source || '/' || f.root) OVER (PARTITION BY f.provider, coalesce(f.agent_id, f.session_id) ORDER BY ${COPY_ORDER}) counted_from,
       m.api_ms, m.tool_ms, m.lines_added, m.lines_removed, m.repo_url, m.target_paths, m.parser_state
     FROM file_meta m JOIN files f ON f.id = m.file_id ORDER BY m.file_id`).all();
   const sessionMeta = new Map();
   for (const r of metaRows) {
-    if (r.source !== r.own_source) continue;
+    if (r.held_by !== r.counted_from) continue;
     let cur = sessionMeta.get(r.session_id);
     if (!cur) {
       cur = { api_ms: null, tool_ms: null, lines_added: null, lines_removed: null, repo_url: null, pathWeights: {}, ambiguousPushIds: null };
@@ -698,10 +698,10 @@ export function derive(db, config, { dirtySessions = null, full = false, failedS
   const requestsOf = db.prepare("SELECT model, day, input, output, cache_read, cache_write, cache_write_1h FROM requests WHERE session_id = ?");
   const prices = readPrices(config).rows;
   const zone = zoner(config.timeZone);
-  const upsert = db.prepare(`INSERT INTO sessions(id, source, provider, slug, cwd, project, project_id, title, first_ts, last_ts, cost, cost_incomplete, cost_estimated, price_check,
+  const upsert = db.prepare(`INSERT INTO sessions(id, source, root, provider, slug, cwd, project, project_id, title, first_ts, last_ts, cost, cost_incomplete, cost_estimated, price_check,
       api_ms, tool_ms, lines_added, lines_removed, carried_from, model_cost, model_tokens)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(id) DO UPDATE SET source = excluded.source, provider = excluded.provider, slug = excluded.slug, cwd = excluded.cwd, project = excluded.project, project_id = excluded.project_id, title = excluded.title,
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET source = excluded.source, root = excluded.root, provider = excluded.provider, slug = excluded.slug, cwd = excluded.cwd, project = excluded.project, project_id = excluded.project_id, title = excluded.title,
       first_ts = excluded.first_ts, last_ts = excluded.last_ts, cost = excluded.cost, cost_incomplete = excluded.cost_incomplete,
       cost_estimated = excluded.cost_estimated, price_check = excluded.price_check,
       api_ms = excluded.api_ms, tool_ms = excluded.tool_ms, lines_added = excluded.lines_added, lines_removed = excluded.lines_removed,
@@ -793,7 +793,7 @@ export function derive(db, config, { dirtySessions = null, full = false, failedS
           estimated = 1;
         }
       }
-      upsert.run(f.session_id, f.source, f.provider, f.path.split(sep)[0], f.cwd, project, resolved.id, title, f.first_ts, f.last_ts, cost,
+      upsert.run(f.session_id, f.source, f.root, f.provider, f.path.split(sep)[0], f.cwd, project, resolved.id, title, f.first_ts, f.last_ts, cost,
         c ? (c.incomplete ? 1 : 0) : null, estimated, check ? JSON.stringify(check) : null, api, tool, added, removed, carriedFrom, models ? JSON.stringify(models) : null, tokens ? JSON.stringify(tokens) : null);
     }
     putMeta.run("derive_key", deriveKey);

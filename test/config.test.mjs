@@ -93,9 +93,9 @@ test("providers default to claude, codex and agy and expand their transcripts pa
   const file = join(dir, "c.json");
   writeFileSync(file, JSON.stringify({ providers: { claude: { transcripts: "~/x" }, codex: { transcripts: "~/y" }, agy: { transcripts: "~/z" } } }));
   assert.deepEqual(loadConfig(file).providers, {
-    claude: { transcripts: join(homedir(), "x") },
-    codex: { transcripts: join(homedir(), "y") },
-    agy: { transcripts: join(homedir(), "z") },
+    claude: { transcripts: join(homedir(), "x"), roots: [] },
+    codex: { transcripts: join(homedir(), "y"), roots: [] },
+    agy: { transcripts: join(homedir(), "z"), roots: [] },
   });
   const defaults = loadConfig(join(dir, "none.json"), {}).providers;
   assert.deepEqual(Object.keys(defaults), ["claude", "codex", "agy"]);

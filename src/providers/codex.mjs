@@ -652,12 +652,12 @@ export function createIngester(db, timeZone) {
   return ingestLine;
 }
 
-// Titles and subagent links of one source's transcripts: this machine's, or a machine's mirror, whose index names and
-// links that machine's transcripts only. The index of a mirror is another machine's file: read only when regular,
+// Titles and subagent links of one source's transcripts, from the archive folder of each of its roots: this machine's,
+// or a machine's mirror, whose index names and links that machine's transcripts only. The index of a mirror is another machine's file: read only when regular,
 // and only its strings are taken.
-export function postScan(db, archiveDir, source = "local") {
+export function postScan(db, archiveDirs, source = "local") {
   const titles = new Map();
-  for (const line of (readRegular(join(archiveDir, "session_index.jsonl")) ?? "").split("\n")) {
+  for (const line of archiveDirs.flatMap((dir) => (readRegular(join(dir, "session_index.jsonl")) ?? "").split("\n"))) {
     if (!line) continue;
     try {
       const o = JSON.parse(line);
