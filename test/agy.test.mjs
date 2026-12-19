@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -230,4 +230,114 @@ test("agy launched from a non-git folder resolves to the target git repo it edit
   assert.equal(home.run("scan").code, 0);
   const dash = buildUsageRows(loadConfig(home.cfg));
   assert.deepEqual(dash.projects, ["child-repo"]);
+});
+
+test("agy counts the tokens of the call that wrote a compaction's summary, once, under the model before it", () => {
+  const home = makeAgyHome();
+  writeFileSync(join(home.dir, "prices.md"), `| model | from | input | output | cache read | cache write 5m | cache write 1h |
+| --- | --- | --- | --- | --- | --- | --- |
+| gemini-4-neon | 2026-10-01 | 3 | 15 | 0.15 | 3 | 3 |
+`);
+  const logs = join(home.agyHome, "brain", "conv-compact", ".system_generated", "logs");
+  mkdirSync(logs, { recursive: true });
+  const file = join(logs, "transcript.jsonl");
+  const at = (s) => `2026-12-02T02:00:${s}Z`;
+  writeFileSync(file, jsonl([
+    { step_index: 0, source: "USER_EXPLICIT", type: "USER_INPUT", status: "DONE", created_at: at("00"), content: "Go" },
+    { step_index: 1, source: "MODEL", type: "PLANNER_RESPONSE", status: "DONE", created_at: at("05"), model: "gemini-4-neon-high", input_tokens: 2000, cache_read_tokens: 500000, output_tokens: 300 },
+  ]));
+  assert.equal(home.run("scan").code, 0);
+
+  // The scan resumes between the two lines: the model must come from the stored request.
+  appendFileSync(file, jsonl([
+    { step_index: 2, source: "SYSTEM", type: "CHECKPOINT", status: "DONE", created_at: at("20"), content: "# Resuming from a compaction\nSynthetic summary.", input_tokens: 5000, cache_read_tokens: 510000, output_tokens: 4000 },
+    { step_index: 3, source: "MODEL", type: "PLANNER_RESPONSE", status: "DONE", created_at: at("30"), model: "gemini-4-neon-high", input_tokens: 25000, cache_read_tokens: 0, output_tokens: 100 },
+    { step_index: 4, source: "SYSTEM", type: "CHECKPOINT", status: "DONE", created_at: at("40"), content: "No tokens, not a compaction" },
+  ]));
+  // The same transcript with no tokens on the summary call.
+  const plain = makeAgyHome();
+  writeFileSync(join(plain.dir, "prices.md"), readFileSync(join(home.dir, "prices.md")));
+  const plainLogs = join(plain.agyHome, "brain", "conv-compact", ".system_generated", "logs");
+  mkdirSync(plainLogs, { recursive: true });
+  writeFileSync(join(plainLogs, "transcript.jsonl"), jsonl(readFileSync(file, "utf8").trim().split("\n").map((l) => {
+    const r = JSON.parse(l);
+    if (r.step_index === 2) for (const k of ["input_tokens", "cache_read_tokens", "output_tokens"]) delete r[k];
+    return r;
+  })));
+  assert.equal(plain.run("scan").code, 0);
+  const bare = buildUsageRows(loadConfig(plain.cfg)).context.map((x) => x[6]);
+  assert.ok(bare[0].some((x) => x > 0));
+
+  const check = () => {
+    const u = JSON.parse(home.run("usage", "--since", "2026-12-02", "--until", "2026-12-02", "--by", "model", "--json").stdout);
+    assert.deepEqual([u.total.q, u.total.i, u.total.cr, u.total.o], [3, 32000, 1010000, 4400]);
+    assert.ok(Math.abs(u.total.c - (32000 * 3 + 1010000 * 0.15 + 4400 * 15) / 1e6) < 1e-9);
+    const dash = buildUsageRows(loadConfig(home.cfg));
+    assert.equal(dash.compactions.length, 1);
+    const db = new DatabaseSync(join(home.dir, "data", "usage.db"));
+    const rows = db.prepare("SELECT model, effort, rebuild FROM requests ORDER BY line").all().map((r) => ({ ...r }));
+    db.close();
+    // The summary call ran between its line (:20) and the next response (:30).
+    assert.equal(u.total.q && dash.sessions[0].api, 15);
+    // Replayed at 200K: the summary call reads no context of its own, so the result is that of a transcript without it.
+    assert.deepEqual(dash.context.map((x) => x[6]), bare);
+    // The rewrite after the compaction keeps its cause: the summary call is no part of the restarted thread.
+    assert.deepEqual(rows, [
+      { model: "gemini-4-neon", effort: "high", rebuild: null },
+      { model: "gemini-4-neon", effort: "high", rebuild: null },
+      { model: "gemini-4-neon", effort: "high", rebuild: "compaction" },
+    ]);
+  };
+  assert.equal(home.run("scan").code, 0);
+  check();
+  assert.equal(home.run("scan").code, 0);
+  check();
+
+  // A database from before this version is rebuilt from the archive.
+  const db = new DatabaseSync(join(home.dir, "data", "usage.db"));
+  db.exec("DELETE FROM requests WHERE line = 3; UPDATE meta SET value = '21' WHERE key = 'schema'; PRAGMA user_version = 21");
+  db.close();
+  assert.equal(home.run("scan").code, 0);
+  check();
+});
+
+test("agy finds the model of a compaction's summary call when another copy of the conversation was read first", (t) => {
+  // The mirror is written by hand: no scan here may reach for the machine.
+  process.env.LLMTOP_NO_SYNC = "1";
+  t.after(() => { delete process.env.LLMTOP_NO_SYNC; });
+  const home = makeAgyHome();
+  const rows = [
+    { step_index: 0, source: "USER_EXPLICIT", type: "USER_INPUT", status: "DONE", created_at: "2026-12-02T02:00:00Z", content: "Go" },
+    { step_index: 1, source: "MODEL", type: "PLANNER_RESPONSE", status: "DONE", created_at: "2026-12-02T02:00:05Z", model: "gemini-4-neon-high", input_tokens: 2000, cache_read_tokens: 500000, output_tokens: 300 },
+    { step_index: 2, source: "SYSTEM", type: "CHECKPOINT", status: "DONE", created_at: "2026-12-02T02:00:20Z", content: "# Resuming from a compaction\nSynthetic summary.", input_tokens: 5000, cache_read_tokens: 510000, output_tokens: 4000 },
+  ];
+  const config = JSON.parse(readFileSync(home.cfg, "utf8"));
+  writeFileSync(home.cfg, JSON.stringify({ ...config, machines: { box: { host: "box.invalid" } } }));
+  const put = (root, lines) => {
+    const dir = join(root, "brain", "conv-shared", ".system_generated", "logs");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "transcript.jsonl"), jsonl(lines));
+  };
+  // The machine's archive, mirrored here as its sync does.
+  const box = makeAgyHome();
+  const mirror = (lines) => {
+    put(box.agyHome, lines);
+    assert.equal(box.run("scan").code, 0);
+    cpSync(join(box.dir, "data", "archive"), join(home.dir, "data", "remotes", "box", "archive"), { recursive: true });
+  };
+  const models = () => {
+    const db = new DatabaseSync(join(home.dir, "data", "usage.db"));
+    const out = db.prepare("SELECT model, effort FROM requests ORDER BY line").all().map((r) => `${r.model} ${r.effort}`);
+    db.close();
+    return out;
+  };
+  put(home.agyHome, rows.slice(0, 2));
+  mirror(rows.slice(0, 2));
+  assert.equal(home.run("scan").code, 0);
+  mirror(rows);
+  assert.equal(home.run("scan").code, 0);
+  assert.deepEqual(models(), ["gemini-4-neon high", "gemini-4-neon high"]);
+  rmSync(join(home.dir, "data", "usage.db"));
+  assert.equal(home.run("scan").code, 0);
+  assert.deepEqual(models(), ["gemini-4-neon high", "gemini-4-neon high"]);
 });
