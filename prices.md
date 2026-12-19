@@ -1,6 +1,6 @@
 # Prices
 
-USD per million tokens, per model id, each row in force from its date until a later row for the same id. `node bin/llmtop.mjs` uses them to spread the host's recorded cost over requests, to estimate a session the host left without a cost record, and to check the host's figures; it never replaces a cost the host recorded. A cache write the host did not split into 5m and 1h is priced as a 1h write.
+USD per million tokens, per model id, each row in force from its date until a later row for the same id. `node bin/llmtop.mjs` uses them to spread the host's recorded cost over requests, to estimate a session the host left without a cost record, and to check the host's figures; it never replaces a cost the host recorded. A cache write the host did not split into 5m and 1h is priced as a 1h write. The table holds one price per model: higher rates for a long context (such as `gpt-6.3-astra` above 272K input tokens) are not covered, so those estimates are low.
 
 When `scan` reports that a model misses this table, run `node bin/llmtop.mjs prices`, check the fitted prices against the provider's price list, and add a row from the day the price changed. Never edit a row in place: earlier days keep their price.
 
