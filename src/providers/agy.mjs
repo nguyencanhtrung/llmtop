@@ -3,7 +3,8 @@
 // input_tokens in PLANNER_RESPONSE excludes cache_read_tokens; effort is encoded as a model suffix.
 import { execFile } from "node:child_process";
 import { num, quotaProvider } from "./quota-shape.mjs";
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
@@ -85,7 +86,29 @@ function uriToPath(raw) {
   return first;
 }
 
-// Snapshot conversation metadata from conversation_summaries.db into archive/agy/summaries.json (read-only on host).
+// Copies a live SQLite database with its WAL to a private temp folder and reads it there: even a read-only open of a
+// WAL database creates its -wal and -shm files, and nothing is ever written in a transcripts folder. Returns null when
+// the files changed during the copy; the next scan reads them.
+function readCopy(dbPath, read) {
+  const files = [`${dbPath}-wal`, dbPath];
+  const stamp = () => JSON.stringify(files.map((f) => { const s = statSync(f, { throwIfNoEntry: false }); return s ? [s.size, s.mtimeMs] : null; }));
+  const dir = mkdtempSync(join(tmpdir(), "llmtop-agy-"));
+  let db;
+  try {
+    const before = stamp();
+    const copy = join(dir, "copy.db");
+    if (existsSync(files[0])) copyFileSync(files[0], `${copy}-wal`);
+    copyFileSync(dbPath, copy);
+    if (stamp() !== before) return null;
+    db = new DatabaseSync(copy);
+    return read(db);
+  } finally {
+    try { db?.close(); } catch { /* ignore */ }
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// Snapshot conversation metadata from conversation_summaries.db into summaries.json in the root's archive folder.
 export function syncMeta(root, archiveDir) {
   const dbPath = join(root, "conversation_summaries.db");
   if (!existsSync(dbPath)) return 0;
@@ -98,14 +121,17 @@ export function syncMeta(root, archiveDir) {
       merged = {};
     }
   }
-  let db;
   try {
-    db = new DatabaseSync(dbPath, { readOnly: true });
-    const rows = db.prepare("SELECT conversation_id, title, workspace_uris, parent_conversation_id, agent_name FROM conversation_summaries").all();
-    const parents = new Map();
-    try {
-      for (const r of db.prepare("SELECT conversation_id, parent_id FROM conversation_parents").all()) parents.set(r.conversation_id, r.parent_id);
-    } catch { /* optional table */ }
+    const found = readCopy(dbPath, (db) => {
+      const rows = db.prepare("SELECT conversation_id, title, workspace_uris, parent_conversation_id, agent_name FROM conversation_summaries").all();
+      const parents = new Map();
+      try {
+        for (const r of db.prepare("SELECT conversation_id, parent_id FROM conversation_parents").all()) parents.set(r.conversation_id, r.parent_id);
+      } catch { /* optional table */ }
+      return { rows, parents };
+    });
+    if (!found) return 0;
+    const { rows, parents } = found;
     for (const r of rows) {
       const cwd = uriToPath(r.workspace_uris);
       const parentId = r.parent_conversation_id || parents.get(r.conversation_id) || "";
@@ -118,8 +144,6 @@ export function syncMeta(root, archiveDir) {
     }
   } catch {
     return 0;
-  } finally {
-    try { db?.close(); } catch { /* ignore */ }
   }
   if (!Object.keys(merged).length) return 0;
   const next = JSON.stringify(merged, null, 1) + "\n";
@@ -413,18 +437,20 @@ export function createIngester(db, timeZone) {
   return ingestLine;
 }
 
-// Titles, folders and subagent links of one source's conversations: this machine's, or a machine's mirror, whose
-// summaries name and link that machine's conversations only. The summaries of a mirror are another machine's file:
+// Titles, folders and subagent links of one source's conversations, from the archive folder of each of its roots: this
+// machine's, or a machine's mirror, whose summaries name and link that machine's conversations only. The summaries of a mirror are another machine's file:
 // read only when regular, a conversation only under its own key, and only its strings.
-export function postScan(db, archiveDir, source = "local") {
+export function postScan(db, archiveDirs, source = "local") {
   const meta = new Map();
-  try {
-    const str = (v) => (typeof v === "string" && v ? v : null);
-    for (const [id, m] of Object.entries(JSON.parse(readRegular(join(archiveDir, "summaries.json"))) ?? {})) {
-      if (m && typeof m === "object") meta.set(id, { title: str(m.title), cwd: str(m.cwd), parentId: str(m.parentId), agentName: str(m.agentName) });
-    }
-  } catch {
-    return new Set();
+  const str = (v) => (typeof v === "string" && v ? v : null);
+  for (const dir of archiveDirs) {
+    try {
+      for (const [id, m] of Object.entries(JSON.parse(readRegular(join(dir, "summaries.json"))) ?? {})) {
+        if (!m || typeof m !== "object") continue;
+        const was = meta.get(id);
+        meta.set(id, Object.fromEntries(["title", "cwd", "parentId", "agentName"].map((k) => [k, str(m[k]) ?? was?.[k] ?? null])));
+      }
+    } catch { /* no readable summaries in this root */ }
   }
   if (!meta.size) return new Set();
 

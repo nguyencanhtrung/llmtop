@@ -334,6 +334,7 @@ export async function machineCommand({ config, positional, options = {}, out, er
     const machine = normalizeMachines({ [name]: entry }, "machine add")[name];
     // A second host under a registered name, or over a mirror left behind, would mix two machines' data.
     if (Object.hasOwn(config.machines ?? {}, name) || existsSync(join(config.remotes, name))) throw new Error(`machine ${name} already exists; run \`llmtop machine remove ${name}\` first`);
+    if (Object.values(config.providers ?? {}).some((p) => p.roots?.some((r) => r.label === name))) throw new Error(`${name} is already the label of a folder in providers.<name>.roots; pick another name`);
     editConfig(config, (raw) => { raw.machines = { ...raw.machines, [name]: entry }; });
     out.write(`registered machine ${name} (${host}) in ${config.configPath}\n`);
     let check = await prepareMachine(machine, { env, out, interactive, install: options.command === undefined });

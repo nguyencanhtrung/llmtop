@@ -111,14 +111,14 @@ function sessionFingerprints(db, sessionRows, fileOf, reverseCopies) {
     CAST(SUM(row_hash(rowid, file_id, line, agent_id, ts, trigger, pre_tokens, post_tokens, duration_ms)) AS TEXT) h
     FROM compactions GROUP BY session_id`);
   const fl = mapRows(`SELECT session_id, COUNT(*) n,
-    CAST(SUM(row_hash(id, source, provider, path, kind, agent_id, generation, offset, lines)) AS TEXT) h
+    CAST(SUM(row_hash(id, source, provider, root, path, kind, agent_id, generation, offset, lines)) AS TEXT) h
     FROM files WHERE session_id IS NOT NULL GROUP BY session_id`);
 
   // Attribution (tc/te/ot) and file generation/ownership follow fileOf(file_id), independent of row session_id.
   // When a canonical file is split across multiple sessions, also track its request line placement per session.
   const tcByFile = new Map(db.prepare("SELECT file_id, COUNT(*) n, CAST(SUM(row_hash(rowid, line, is_error)) AS TEXT) h FROM tool_calls GROUP BY file_id").all().map((r) => [r.file_id, [r.n, r.h]]));
   const omByFile = new Map(db.prepare("SELECT file_id, COUNT(*) n, CAST(SUM(row_hash(rowid, line)) AS TEXT) h FROM owner_messages GROUP BY file_id").all().map((r) => [r.file_id, [r.n, r.h]]));
-  const filesById = new Map(db.prepare("SELECT id, row_hash(id, source, provider, path, kind, session_id, agent_id, generation, offset, lines) h FROM files").all().map((r) => [r.id, r.h]));
+  const filesById = new Map(db.prepare("SELECT id, row_hash(id, source, provider, root, path, kind, session_id, agent_id, generation, offset, lines) h FROM files").all().map((r) => [r.id, r.h]));
   const sessionCanonFiles = new Map();
   const canonFileSessions = new Map();
   for (const r of db.prepare("SELECT DISTINCT session_id, file_id FROM requests").all()) {
@@ -154,7 +154,7 @@ function sessionFingerprints(db, sessionRows, fileOf, reverseCopies) {
       }
     }
     fps.set(s.id, JSON.stringify([
-      s.source, s.provider, s.project, s.project_id, s.title, s.first_ts, s.last_ts, s.first_req,
+      s.source, s.root, s.provider, s.project, s.project_id, s.title, s.first_ts, s.last_ts, s.first_req,
       s.cost, s.cost_incomplete, s.cost_estimated, s.price_check, s.api_ms, s.tool_ms,
       s.lines_added, s.lines_removed, s.model_cost, s.model_tokens,
       req.get(s.id) ?? null, tc.get(s.id) ?? null, om.get(s.id) ?? null, cp.get(s.id) ?? null, fl.get(s.id) ?? null,
@@ -428,7 +428,7 @@ function buildSessionPart(s, { reqs, toolCounts, ownerMsgs, comps }, prices, zon
 
   return {
     session: {
-      id: s.id, provider: s.provider, source: s.source, rawProject: s.project_id ?? fallbackProjectId(s.source, s.project),
+      id: s.id, provider: s.provider, source: s.source, root: s.root, rawProject: s.project_id ?? fallbackProjectId(s.source, s.project),
       projectName: s.project ?? "(no project)", title: s.title ?? "", day, hour, min: Number(minute.format(new Date(start))),
       dur: s.last_ts && s.first_ts ? (Date.parse(s.last_ts) - Date.parse(s.first_ts)) / 60000 : 0,
       api: (s.api_ms ?? 0) / 1000, tool: (s.tool_ms ?? 0) / 1000, owner: ownerMsgs.length, compact: comps.length,
@@ -474,7 +474,7 @@ export function loadRows(db, config, now = new Date(), cache = null) {
 
   const copies = new Map();
   const reverseCopies = new Map();
-  for (const g of db.prepare("SELECT group_concat(id) ids FROM files GROUP BY provider, session_id, agent_id HAVING COUNT(*) > 1 AND COUNT(*) = COUNT(DISTINCT source)").all()) {
+  for (const g of db.prepare("SELECT group_concat(id) ids FROM files GROUP BY provider, session_id, agent_id HAVING COUNT(*) > 1 AND COUNT(*) = COUNT(DISTINCT source || '/' || root)").all()) {
     const ids = g.ids.split(",").map(Number);
     reverseCopies.set(ids[0], ids);
     for (const id of ids) copies.set(id, ids[0]);
@@ -582,8 +582,16 @@ export function loadRows(db, config, now = new Date(), cache = null) {
   for (const part of parts) providerOut.set(part.session.provider, (providerOut.get(part.session.provider) ?? 0) + part.session.out);
   const providerKeys = [...providerOut.keys()].sort((a, b) => providerOut.get(b) - providerOut.get(a) || a.localeCompare(b));
   const providers = providerKeys.map(providerLabel);
-  // Where a session ran: this machine ("local", always first), then every registered machine and any other source seen.
-  const machineNames = [...new Set(["local", ...Object.keys(config.machines ?? {}), ...parts.map((p) => p.session.source)])];
+  // Where a session ran: this machine ("local", always first), then every registered machine, every label of an extra
+  // root here and any other source seen. A root without a label, or no longer configured, is this machine.
+  const labels = new Map(Object.entries(config.providers ?? {}).flatMap(([name, p]) => (p.roots ?? []).filter((r) => r.label).map((r) => [`${name}/${r.key}`, r.label])));
+  // A session counted from an extra root with no label, or one no longer configured (a folder that moved), takes the
+  // label of another root that holds it.
+  const labelled = new Map(!labels.size ? [] : db.prepare("SELECT provider, session_id, root FROM files WHERE source = 'local' AND kind = 'main' AND root <> '' ORDER BY root DESC").all()
+    .filter((f) => labels.has(`${f.provider}/${f.root}`)).map((f) => [f.session_id, labels.get(`${f.provider}/${f.root}`)]));
+  const placeOf = (s) => (s.source !== "local" ? s.source
+    : labels.get(`${s.provider}/${s.root}`) ?? (s.root ? labelled.get(s.id) : null) ?? "local");
+  const machineNames = [...new Set(["local", ...Object.keys(config.machines ?? {}), ...labels.values(), ...parts.map((p) => p.session.source)])];
 
   const sessions = [];
   const factList = [];
@@ -599,7 +607,7 @@ export function loadRows(db, config, now = new Date(), cache = null) {
     ownOut.set(s.id, part.ownOut);
     const pid = Object.hasOwn(projectAliases, s.rawProject) ? projectAliases[s.rawProject] : s.rawProject;
     sessions.push({
-      id: s.id, pr: providerKeys.indexOf(s.provider), mc: machineNames.indexOf(s.source), p: projectIds.indexOf(pid), title: s.title,
+      id: s.id, pr: providerKeys.indexOf(s.provider), mc: machineNames.indexOf(placeOf(s)), p: projectIds.indexOf(pid), title: s.title,
       day: s.day, hour: s.hour, min: s.min, dur: s.dur, api: s.api, tool: s.tool, owner: s.owner, compact: s.compact,
       la: s.la, lr: s.lr, parent: s.parentFamily ? modelIdx(s.parentFamily) : -1, effort: s.effort,
       subs: [], cost: s.cost, costState: s.costState, out: s.out, unpriced: s.unpriced, priceOff: s.priceOff,

@@ -16,7 +16,7 @@ async function showLocked(config, ref) {
   if (!m) throw new Error(`expected <session>:<line> or <session>/<agent-id>:<line>, got ${ref ?? "nothing"}`);
   const [, prefix, agent, line] = m;
   const db = readDb(config.database);
-  const from = `SELECT source, provider, path, session_id FROM files
+  const from = `SELECT source, provider, root, path, session_id FROM files
     WHERE session_id LIKE ? AND source = coalesce((SELECT s.source FROM sessions s WHERE s.id = files.session_id), source)`;
   const rows = agent
     ? db.prepare(`${from} AND kind = 'sub' AND agent_id = ? ORDER BY ${COPY_ORDER}`).all(`${prefix}%`, agent)

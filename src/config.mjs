@@ -2,6 +2,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSyn
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { rootKey } from "./archive.mjs";
 import { PROVIDERS } from "./providers/index.mjs";
 import { validProjectId } from "./project-identity.mjs";
 
@@ -58,6 +59,26 @@ function normalizeMachine(name, m, where) {
   if (typeof command !== "string" || !command.trim() || CONTROL.test(command)) throw bad(`command must be one line of text, got ${JSON.stringify(command)}`);
   if (typeof archive !== "string" || !REMOTE_PATH.test(archive)) throw bad(`archive must be a path without spaces or shell syntax, got ${JSON.stringify(archive)}`);
   return { ...m, host, command, archive };
+}
+
+// A provider's extra folders on this machine, `roots`: [{ path, label? }], each read like `transcripts`, the first root.
+// A label is a value of the machine filter, so it follows the same rules as a machine's name and never repeats one.
+function normalizeRoots(raw, name, transcripts, machines, base, where) {
+  if (raw === undefined) return [];
+  const bad = (what) => new Error(`providers.${name}.roots in ${where}: ${what}`);
+  if (!Array.isArray(raw)) throw bad("must be a list of { path, label? }");
+  const seen = new Set([transcripts]);
+  return raw.map((r) => {
+    if (!r || typeof r !== "object" || typeof r.path !== "string" || !r.path.trim()) throw bad(`each entry needs a path, got ${JSON.stringify(r)}`);
+    const { label } = r;
+    if (label !== undefined && (typeof label !== "string" || !MACHINE_NAME.test(label))) throw bad(`label must be lowercase letters, digits, dot, underscore or dash, starting with a letter or digit, got ${JSON.stringify(label)}`);
+    if (label === "local") throw bad('"local" names this machine; leave the label out instead');
+    if (label !== undefined && Object.hasOwn(machines, label)) throw bad(`label "${label}" is the name of a registered machine`);
+    const path = expand(r.path, base);
+    if (seen.has(path)) throw bad(`${path} is listed twice`);
+    seen.add(path);
+    return { ...r, path, key: rootKey(path) };
+  });
 }
 
 // Host names the API answers besides localhost (a reverse proxy's): exact names, no scheme, port, path or wildcard.
@@ -206,10 +227,12 @@ export function loadConfig(path, env = process.env, { tolerantMachines = false }
     if (err.code !== "ENOENT") throw new Error(`cannot read config ${file}: ${err.message}`);
   }
   const data = expand(raw.data ?? (env.LLMTOP_DATA || "data"), base);
+  const machines = normalizeMachines(raw.machines, file, { tolerant: tolerantMachines });
   const configured = raw.providers ?? Object.fromEntries(Object.keys(PROVIDERS).map((k) => [k, {}]));
   const providers = Object.fromEntries(Object.entries(configured).map(([name, p]) => {
     if (!Object.hasOwn(PROVIDERS, name)) throw new Error(`unknown provider "${name}" in ${file}; known: ${Object.keys(PROVIDERS).join(", ")}`);
-    return [name, { ...p, transcripts: expand(p?.transcripts ?? PROVIDERS[name].defaultPath(env), base) }];
+    const transcripts = expand(p?.transcripts ?? PROVIDERS[name].defaultPath(env), base);
+    return [name, { ...p, transcripts, roots: normalizeRoots(p?.roots, name, transcripts, machines, base, file) }];
   }));
   return {
     ...raw,
@@ -217,7 +240,7 @@ export function loadConfig(path, env = process.env, { tolerantMachines = false }
     projectAliases: normalizeProjectAliases(raw.projectAliases, file),
     autoScan: normalizeAutoScan(raw.autoScan, file),
     autoScanConfigured: raw.autoScan !== undefined,
-    machines: normalizeMachines(raw.machines, file, { tolerant: tolerantMachines }),
+    machines,
     remotes: join(data, "remotes"),
     configPath: file,
     root: base,

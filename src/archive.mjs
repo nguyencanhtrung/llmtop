@@ -1,7 +1,7 @@
 // The archive mirrors a provider's transcripts folder: each transcript as zstd frames appended in
 // order, so line numbers never change, and every other session-folder file copied as is.
 import { createHash } from "node:crypto";
-import { appendFileSync, closeSync, constants as fsConstants, copyFileSync, createReadStream, existsSync, fstatSync, ftruncateSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, statSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, constants as fsConstants, createReadStream, existsSync, fchmodSync, fstatSync, ftruncateSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, unlinkSync, utimesSync, writeFileSync, writeSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { createInterface } from "node:readline";
 import { Transform } from "node:stream";
@@ -14,7 +14,21 @@ const BLOCK = 64 * 1024 * 1024;
 export const MIRROR_LINE_MAX = BLOCK;
 
 // Format of the archive layout, kept in archive/VERSION. Bump it on any layout change; older archives must stay readable.
-export const ARCHIVE_VERSION = 2;
+// 3: the transcripts of a provider's extra folders (config `roots`) sit under roots/<key>/<provider>/.
+export const ARCHIVE_VERSION = 3;
+
+const ROOT_KEY = /^[0-9a-f]{12}$/;
+// The archive folder of an extra root, named after its path so that roots never share a file; "" is the first root,
+// `transcripts`, kept at the top as before.
+export const rootKey = (path) => createHash("sha256").update(path).digest("hex").slice(0, 12);
+export const rootArchive = (archiveDir, key) => (key ? join(archiveDir, "roots", key) : archiveDir);
+
+// Keys of the extra roots an archive holds, including ones no longer configured.
+export function archivedRoots(archiveDir) {
+  const dir = join(archiveDir, "roots");
+  if (!lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()) return [];
+  return readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory() && ROOT_KEY.test(e.name)).map((e) => e.name).sort();
+}
 
 // The text of a regular file, null when it is missing, unreadable or anything else. A mirror holds what another machine
 // sent, so a link in it is never followed: it could name any file on this machine.
@@ -94,8 +108,8 @@ export function listArchived(archiveRoot, describe, mirror = false) {
 export const archivePath = (archiveRoot, rel) => join(archiveRoot, `${rel}.zst`);
 
 // The archive file of a files row: in this machine's archive, or in the mirror of the machine its source names.
-export const archiveFileOf = (config, { source, provider, path }) =>
-  archivePath(join(source === "local" ? config.archive : mirrorArchiveRoot(join(config.remotes, source)), provider), path);
+export const archiveFileOf = (config, { source, provider, root, path }) =>
+  archivePath(join(rootArchive(source === "local" ? config.archive : mirrorArchiveRoot(join(config.remotes, source)), root), provider), path);
 
 export function sizeOf(path) {
   try {
@@ -105,7 +119,20 @@ export function sizeOf(path) {
   }
 }
 
-function readBytes(path, position, length) {
+// Runs a read of the host's own files and marks what it throws, so a scan can tell a transcripts folder it cannot read
+// from an archive it cannot write. The error's path cannot: a failed read has none, a failed copy names its source.
+export function hostRead(fn) {
+  try {
+    return fn();
+  } catch (err) {
+    err.hostRead = true;
+    throw err;
+  }
+}
+
+// Bytes of a host transcript.
+const readBytes = (path, position, length) => hostRead(() => readRange(path, position, length));
+function readRange(path, position, length) {
   const fd = openSync(path, "r");
   try {
     const buf = Buffer.alloc(length);
@@ -315,11 +342,40 @@ export async function readLine(path, wanted) {
 
 // Copy a non-transcript session file when its size or modification time changed.
 export function copyOther(src, dest) {
-  const s = statSync(src);
+  const s = hostRead(() => statSync(src));
   const d = existsSync(dest) ? statSync(dest) : null;
   if (d && d.size === s.size && Math.abs(d.mtimeMs - s.mtimeMs) < 1) return false;
-  mkdirSync(dirname(dest), { recursive: true });
-  copyFileSync(src, dest);
+  // In blocks through our own descriptors, unlike copyFileSync, so a failed read of the source is told from a failed write.
+  const from = hostRead(() => openSync(src, "r"));
+  try {
+    const buf = Buffer.allocUnsafe(Math.min(Math.max(s.size, 1), 1024 * 1024));
+    const read = () => hostRead(() => readSync(from, buf, 0, buf.length, null));
+    // Written beside the copy and renamed over it, so a source that fails halfway leaves the earlier copy whole.
+    // One short name of our own (the writer lock allows one copy at a time): a suffix could name another archived file or
+    // pass the length limit.
+    const tmp = join(dirname(dest), ".llmtop-copy.tmp");
+    mkdirSync(dirname(dest), { recursive: true });
+    rmSync(tmp, { force: true });
+    const to = openSync(tmp, "wx", s.mode & 0o777);
+    try {
+      try {
+        fchmodSync(to, s.mode & 0o777);
+      } catch (err) {
+        if (err.code !== "EPERM") throw err; // a share without Unix modes, which copyFileSync lets pass too
+      }
+      for (let n; (n = read()) > 0;) {
+        for (let at = 0; at < n;) at += writeSync(to, buf, at, n - at);
+      }
+    } catch (err) {
+      rmSync(tmp, { force: true });
+      throw err;
+    } finally {
+      closeSync(to);
+    }
+    renameSync(tmp, dest);
+  } finally {
+    closeSync(from);
+  }
   utimesSync(dest, s.atimeMs / 1000, s.mtimeMs / 1000);
   return true;
 }

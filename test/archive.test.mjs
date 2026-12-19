@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
-import fs, { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import fs, { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { zstdDecompressSync } from "node:zlib";
-import { appendChunk, appendIntentPath, archiveLines, readLine, recoverPendingAppend } from "../src/archive.mjs";
+import { appendChunk, appendIntentPath, archiveLines, copyOther, readLine, recoverPendingAppend } from "../src/archive.mjs";
 import { assistant, jsonl, sid, user, writeTranscript } from "./fixtures/build.mjs";
 import { makeHome } from "./fixtures/home.mjs";
 
@@ -171,4 +171,40 @@ test("other session-folder files are copied when they change", () => {
   assert.match(home.run("scan").stdout, /copied 1 other files/);
   assert.ok(existsSync(join(home.data, "archive", "claude", "slug", s, "subagents", "agent-abc.meta.json")));
   assert.equal(home.run("scan").stdout, "nothing new\n");
+});
+
+test("a side file is copied whole with its mode and time, and copied again only when it changed", () => {
+  const dir = mkdtempSync(join(tmpdir(), "llmtop-copy-"));
+  const [src, dest] = [join(dir, "src.txt"), join(dir, "sub", "dest.txt")];
+  const bytes = Buffer.alloc(2.5 * 1024 * 1024, "0123456789abcdef-");
+  writeFileSync(src, bytes);
+  chmodSync(src, 0o600);
+  assert.equal(copyOther(src, dest), true);
+  assert.ok(readFileSync(dest).equals(bytes));
+  assert.equal(statSync(dest).mode & 0o777, 0o600);
+  assert.equal(copyOther(src, dest), false);
+  // Shorter, then empty: nothing of the earlier copy is left.
+  for (const text of ["short", ""]) {
+    writeFileSync(src, text);
+    assert.equal(copyOther(src, dest), true);
+    assert.equal(readFileSync(dest, "utf8"), text);
+  }
+  // A source that opens but fails to read (a folder) leaves the earlier copy as it was, and nothing beside it.
+  writeFileSync(src, "kept");
+  copyOther(src, dest);
+  assert.throws(() => copyOther(dir, dest), (err) => err.code === "EISDIR" && err.hostRead === true);
+  assert.equal(readFileSync(dest, "utf8"), "kept");
+  assert.deepEqual(readdirSync(join(dir, "sub")), ["dest.txt"]);
+  // Copying a file never touches another archived one, whatever its name, and a name of the longest length copies too.
+  writeFileSync(`${dest}.tmp`, "archived");
+  writeFileSync(src, "changed");
+  copyOther(src, dest);
+  assert.equal(readFileSync(`${dest}.tmp`, "utf8"), "archived");
+  const long = join(dir, "sub", "n".repeat(255));
+  assert.equal(copyOther(src, long), true);
+  assert.equal(readFileSync(long, "utf8"), "changed");
+  // Only a failed read of the source is marked as the host's.
+  assert.throws(() => copyOther(join(dir, "none"), dest), (err) => err.hostRead === true);
+  writeFileSync(src, "again");
+  assert.throws(() => copyOther(src, join(dest, "under-a-file")), (err) => err.hostRead === undefined);
 });
