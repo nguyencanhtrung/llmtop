@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
@@ -50,7 +50,7 @@ test("digest returns pre-compaction owner turns, archive lines and thread-aware 
   assert.equal(sessions.length, 1);
   const [s] = sessions;
   assert.equal(s.id, id);
-  assert.equal(s.cwd, cwd);
+  assert.equal(s.cwd, realpathSync(cwd));
   assert.equal(s.compactions, 3);
   assert.deepEqual(s.compaction_events.map((c) => c.trigger), ["auto", "manual", "auto"]);
   assert.deepEqual(s.owner_messages.map(({ text, line, compactions_after }) => [text, line, compactions_after]), [
