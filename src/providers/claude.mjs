@@ -5,6 +5,7 @@ import { readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, relative, resolve, sep } from "node:path";
 import { readRegular } from "../archive.mjs";
+import { firstLine } from "../derive.mjs";
 import { createPathTracker, extractCommandDirs } from "../paths.mjs";
 import { normalizeRepositoryId } from "../project-identity.mjs";
 import { zoner } from "../zone.mjs";
@@ -83,9 +84,15 @@ const NOT_OWNER = ["<system-reminder>", "<task-notification>", "<local-command",
 
 // The owner's typed text in a user record, or null. A slash command keeps its name and arguments.
 export function ownerText(rec) {
-  if (rec.type !== "user" || rec.isMeta || rec.isSidechain || rec.isCompactSummary || rec.toolUseResult) return null;
   // Turns started by another session, an SDK call or a task notification are not typed by the owner.
-  if (rec.turnOrigin && rec.turnOrigin !== "human") return null;
+  return rec.turnOrigin && rec.turnOrigin !== "human" ? null : promptText(rec);
+}
+
+// The prompt of a turn an SDK call started (`claude -p`), or null: it can name a session, but it is never the owner's.
+export const sdkPrompt = (rec) => (rec.turnOrigin === "sdk" ? promptText(rec) : null);
+
+function promptText(rec) {
+  if (rec.type !== "user" || rec.isMeta || rec.isSidechain || rec.isCompactSummary || rec.toolUseResult) return null;
   if (rec.origin?.kind && rec.origin.kind !== "human") return null;
   const content = rec.message?.content;
   const blocks = typeof content === "string" ? [content] : Array.isArray(content) ? content.filter((b) => b.type === "text").map((b) => b.text ?? "") : [];
@@ -149,6 +156,9 @@ export function createIngester(db, timeZone, hasFile = () => false) {
     cost: db.prepare(`INSERT OR REPLACE INTO cost_states(file_id, line, session_id, start_ms, cost, incomplete, api_ms, tool_ms,
       lines_added, lines_removed, model_usage) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
     title: db.prepare("INSERT OR REPLACE INTO titles(file_id, line, session_id, kind, title) VALUES (?, ?, ?, ?, ?)"),
+    // Only the first SDK prompt of a transcript names it.
+    sdkTitle: db.prepare(`INSERT INTO titles(file_id, line, session_id, kind, title) SELECT ?, ?, ?, 'sdk', ?
+      WHERE NOT EXISTS (SELECT 1 FROM titles WHERE file_id = ? AND kind = 'sdk')`),
     getFileMeta: db.prepare("SELECT api_ms, target_paths, repo_url, parser_state FROM file_meta WHERE file_id = ?"),
     upsertFileMeta: db.prepare(`INSERT INTO file_meta(file_id, api_ms, target_paths, repo_url, parser_state) VALUES (?, ?, ?, ?, ?)
       ON CONFLICT(file_id) DO UPDATE SET api_ms = excluded.api_ms, target_paths = excluded.target_paths, repo_url = excluded.repo_url, parser_state = excluded.parser_state`),
@@ -369,6 +379,8 @@ export function createIngester(db, timeZone, hasFile = () => false) {
       if (file.kind === "main") {
         const typed = ownerText(rec);
         if (typed) q.owner.run(rec.uuid, file.id, line, session, rec.timestamp ?? null, "typed", typed);
+        const sdk = sdkPrompt(rec);
+        if (sdk) q.sdkTitle.run(file.id, line, session, firstLine(sdk), file.id);
         const answers = rec.toolUseResult?.answers;
         if (answers && typeof answers === "object" && !rec.isSidechain) {
           Object.values(answers).forEach((a, i) => {

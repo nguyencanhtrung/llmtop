@@ -485,7 +485,7 @@ function worktreeLookup(dir, gitCache, remoteCache, ledger) {
   return null;
 }
 
-const firstLine = (text) => text.split("\n").find((l) => l.trim())?.trim().slice(0, 80) ?? null;
+export const firstLine = (text) => text.split("\n").find((l) => l.trim())?.trim().slice(0, 80) ?? null;
 const sha256 = (text) => createHash("sha256").update(text).digest("hex");
 
 function expandDirtySessions(db, dirtySessions) {
@@ -698,10 +698,10 @@ export function derive(db, config, { dirtySessions = null, full = false, failedS
   const requestsOf = db.prepare("SELECT model, day, input, output, cache_read, cache_write, cache_write_1h FROM requests WHERE session_id = ?");
   const prices = readPrices(config).rows;
   const zone = zoner(config.timeZone);
-  const upsert = db.prepare(`INSERT INTO sessions(id, source, root, provider, slug, cwd, project, project_id, title, first_ts, last_ts, cost, cost_incomplete, cost_estimated, price_check,
+  const upsert = db.prepare(`INSERT INTO sessions(id, source, root, provider, slug, cwd, project, project_id, title, sdk_title, first_ts, last_ts, cost, cost_incomplete, cost_estimated, price_check,
       api_ms, tool_ms, lines_added, lines_removed, carried_from, model_cost, model_tokens)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(id) DO UPDATE SET source = excluded.source, root = excluded.root, provider = excluded.provider, slug = excluded.slug, cwd = excluded.cwd, project = excluded.project, project_id = excluded.project_id, title = excluded.title,
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET source = excluded.source, root = excluded.root, provider = excluded.provider, slug = excluded.slug, cwd = excluded.cwd, project = excluded.project, project_id = excluded.project_id, title = excluded.title, sdk_title = excluded.sdk_title,
       first_ts = excluded.first_ts, last_ts = excluded.last_ts, cost = excluded.cost, cost_incomplete = excluded.cost_incomplete,
       cost_estimated = excluded.cost_estimated, price_check = excluded.price_check,
       api_ms = excluded.api_ms, tool_ms = excluded.tool_ms, lines_added = excluded.lines_added, lines_removed = excluded.lines_removed,
@@ -729,7 +729,10 @@ export function derive(db, config, { dirtySessions = null, full = false, failedS
       const project = resolved.name;
 
       const t = titles.all(f.id);
-      const title = t.find((x) => x.kind === "custom")?.title ?? t.find((x) => x.kind === "ai")?.title ?? (firstOwner.get(f.session_id)?.text ? firstLine(firstOwner.get(f.session_id).text) : null);
+      const named = t.find((x) => x.kind === "custom")?.title ?? t.find((x) => x.kind === "ai")?.title ?? (firstOwner.get(f.session_id)?.text ? firstLine(firstOwner.get(f.session_id).text) : null);
+      // With no name and no words of the owner's, the prompt an SDK call started the session with; marked, as the owner did not type it.
+      const sdkTitle = named === null ? t.find((x) => x.kind === "sdk")?.title ?? null : null;
+      const title = named ?? sdkTitle;
 
       const c = rawOf(f.session_id);
       let cost = null;
@@ -793,7 +796,7 @@ export function derive(db, config, { dirtySessions = null, full = false, failedS
           estimated = 1;
         }
       }
-      upsert.run(f.session_id, f.source, f.root, f.provider, f.path.split(sep)[0], f.cwd, project, resolved.id, title, f.first_ts, f.last_ts, cost,
+      upsert.run(f.session_id, f.source, f.root, f.provider, f.path.split(sep)[0], f.cwd, project, resolved.id, title, sdkTitle === null ? 0 : 1, f.first_ts, f.last_ts, cost,
         c ? (c.incomplete ? 1 : 0) : null, estimated, check ? JSON.stringify(check) : null, api, tool, added, removed, carriedFrom, models ? JSON.stringify(models) : null, tokens ? JSON.stringify(tokens) : null);
     }
     putMeta.run("derive_key", deriveKey);

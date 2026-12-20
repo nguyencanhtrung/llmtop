@@ -93,6 +93,30 @@ test("only the owner's own words are kept as owner messages", () => {
   }
 });
 
+test("an SDK prompt titles a session only when nothing else does, and never counts as the owner's words", () => {
+  const home = makeHome();
+  const [only, human, ai, meta] = [sid(31), sid(32), sid(33), sid(34)];
+  const t = (m) => `2026-11-01T02:${String(m).padStart(2, "0")}:00Z`;
+  const sdk = (m, text, extra = {}) => user(t(m), text, { turnOrigin: "sdk", ...extra });
+  writeTranscript(home.transcripts, "slug", only, [sdk(1, "\nReview the diff\nwith details"), assistant(t(2), "m31", {})]);
+  writeTranscript(home.transcripts, "slug", human, [sdk(1, "Background"), user(t(2), "Fix the login"), assistant(t(3), "m32", {})]);
+  writeTranscript(home.transcripts, "slug", ai, [sdk(1, "Prompt"), { type: "ai-title", aiTitle: "Named by the host" }, assistant(t(2), "m33", {})]);
+  writeTranscript(home.transcripts, "slug", meta, [sdk(1, "skill body", { isMeta: true }), sdk(1, "done", { origin: { kind: "task-notification" } }), assistant(t(2), "m34", {})]);
+  home.run("scan");
+  // A later scan with another SDK turn keeps the first prompt as the title.
+  writeTranscript(home.transcripts, "slug", only, [sdk(5, "Second prompt"), assistant(t(6), "m31b", {})], { append: true });
+  home.run("scan");
+  assert.deepEqual(rows(home, "SELECT id, title, sdk_title FROM sessions ORDER BY id"), [
+    { id: only, title: "Review the diff", sdk_title: 1 },
+    { id: human, title: "Fix the login", sdk_title: 0 },
+    { id: ai, title: "Named by the host", sdk_title: 0 },
+    { id: meta, title: null, sdk_title: 0 },
+  ]);
+  assert.deepEqual(rows(home, "SELECT session_id, text FROM owner_messages"), [{ session_id: human, text: "Fix the login" }]);
+  const bySession = JSON.parse(home.run("usage", "--since", "2026-11-01", "--until", "2026-11-01", "--by", "session", "--json").stdout ?? "{}").groups?.[0].rows;
+  assert.equal(bySession.find((r) => r.key === only).owner, 0);
+});
+
 test("costs, titles, tool calls and subagents", () => {
   const home = makeHome();
   const noCost = sid(40);
