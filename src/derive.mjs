@@ -485,8 +485,7 @@ function worktreeLookup(dir, gitCache, remoteCache, ledger) {
   return null;
 }
 
-// Printed in a terminal as well as on the page, so control characters become spaces.
-export const firstLine = (text) => text.split(/[\r\n]/).map((l) => l.replace(/[\x00-\x1f\x7f-\x9f]+/g, " ").trim()).find(Boolean)?.slice(0, 80) ?? null;
+export const firstLine = (text) => text.split("\n").find((l) => l.trim())?.trim().slice(0, 80) ?? null;
 const sha256 = (text) => createHash("sha256").update(text).digest("hex");
 
 function expandDirtySessions(db, dirtySessions) {
@@ -588,6 +587,9 @@ export function derive(db, config, { dirtySessions = null, full = false, failedS
   for (const s of db.prepare("SELECT id, project_id FROM sessions WHERE project_id IS NOT NULL").all()) existingIds.set(s.id, s.project_id);
   const titles = db.prepare("SELECT kind, title FROM titles WHERE file_id = ? ORDER BY line DESC");
   const firstOwner = db.prepare("SELECT text FROM owner_messages WHERE session_id = ? AND kind = 'typed' ORDER BY ts, line LIMIT 1");
+  // The first SDK prompt of a session, from the copy that reaches furthest back: the copy standing for it may lack the start.
+  const firstSdk = db.prepare(`SELECT t.title FROM files f JOIN titles t ON t.file_id = f.id AND t.kind = 'sdk'
+    WHERE f.session_id = ? AND f.kind = 'main' ORDER BY f.own_first IS NULL, f.own_first, ${COPY_ORDER} LIMIT 1`);
   // The host's latest cost record of a session: the one furthest into any copy of its transcript.
   const lastCost = db.prepare(`SELECT c.* FROM cost_states c JOIN files f ON f.id = c.file_id AND f.kind = 'main'
     WHERE f.session_id = ? ORDER BY c.line DESC, ${COPY_ORDER} LIMIT 1`);
@@ -732,7 +734,7 @@ export function derive(db, config, { dirtySessions = null, full = false, failedS
       const t = titles.all(f.id);
       const named = t.find((x) => x.kind === "custom")?.title ?? t.find((x) => x.kind === "ai")?.title ?? (firstOwner.get(f.session_id)?.text ? firstLine(firstOwner.get(f.session_id).text) : null);
       // With no name and no words of the owner's, the prompt an SDK call started the session with; marked, as the owner did not type it.
-      const sdkTitle = named === null ? t.find((x) => x.kind === "sdk")?.title ?? null : null;
+      const sdkTitle = named === null ? firstSdk.get(f.session_id)?.title ?? null : null;
       const title = named ?? sdkTitle;
 
       const c = rawOf(f.session_id);

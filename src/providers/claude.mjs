@@ -89,16 +89,16 @@ export function ownerText(rec) {
 }
 
 // The prompt of a turn an SDK call started (`claude -p`), or null: it can name a session, but it is never the owner's.
-// The host's "Caveat:" note goes with commands typed in a terminal, so here the word is the prompt's own.
-const NOT_PROMPT = NOT_OWNER.filter((p) => p !== "Caveat:");
+// Only the host's tagged blocks are dropped: prose that resembles one of its notices is the prompt's own.
+const NOT_PROMPT = NOT_OWNER.filter((p) => p.startsWith("<"));
 export const sdkPrompt = (rec) => (rec.turnOrigin === "sdk" ? promptText(rec, NOT_PROMPT) : null);
 
 function promptText(rec, skipped = NOT_OWNER) {
   if (rec.type !== "user" || rec.isMeta || rec.isSidechain || rec.isCompactSummary || rec.toolUseResult) return null;
   if (rec.origin?.kind && rec.origin.kind !== "human") return null;
   const content = rec.message?.content;
-  const blocks = typeof content === "string" ? [content] : Array.isArray(content) ? content.filter((b) => b.type === "text").map((b) => b.text ?? "") : [];
-  if (Array.isArray(content) && content.some((b) => b.type === "tool_result")) return null;
+  const blocks = typeof content === "string" ? [content] : Array.isArray(content) ? content.filter((b) => b?.type === "text" && typeof b.text === "string").map((b) => b.text) : [];
+  if (Array.isArray(content) && content.some((b) => b?.type === "tool_result")) return null;
   const kept = [];
   for (const raw of blocks) {
     const text = raw.trim();
@@ -252,7 +252,9 @@ export function createIngester(db, timeZone, hasFile = () => false) {
       return { added: 1, ...seen };
     }
     // Read before repeated records are skipped, as each copy of a transcript holds its own titles.
-    const sdk = file.kind === "main" && !foreign ? firstLine(sdkPrompt(rec) ?? "") : null;
+    // Titles are printed in a terminal too, so control characters become spaces.
+    const sdk = file.kind === "main" && !foreign
+      ? firstLine((sdkPrompt(rec) ?? "").replace(/\r/g, "\n").replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]+/g, " ")) : null;
     if (sdk) q.sdkTitle.run(file.id, line, session, sdk, file.id);
     if (rec.type === "api-request") {
       if (!(foreign && hasFile(rec.sessionId)) && typeof rec.id === "string" && rec.id && rec.timestamp) {

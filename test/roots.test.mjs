@@ -200,11 +200,19 @@ test("an SDK title does not depend on which copy of a session was read first", a
   writeTranscript(slot, "alpha", sid(1), [sdk(1, "First prompt"), reply(1), sdk(2, "Later prompt"), reply(2)]);
   h.set({ claude: [{ path: slot }] });
   await h.scan();
-  const titles = () => query(h, "SELECT title, sdk_title FROM sessions");
-  assert.deepEqual(titles(), [{ title: "First prompt", sdk_title: 1 }]);
+  const titles = () => query(h, "SELECT id, title, sdk_title FROM sessions ORDER BY id");
+  const one = { id: sid(1), title: "First prompt", sdk_title: 1 };
+  assert.deepEqual(titles(), [one]);
+  // A longer copy without the first prompt stands for session 2, which still takes the prompt the shorter copy holds.
+  const later = (m) => [user(`2026-11-02T01:0${m}:00Z`, `Prompt ${m}`, { turnOrigin: "sdk", uuid: `u-two-${m}` }), assistant(`2026-11-02T01:0${m}:30Z`, `m-two-${m}`, {}, { rec: { uuid: `a-two-${m}` } })];
+  writeTranscript(h.first.claude, "alpha", sid(2), later(1));
+  writeTranscript(slot, "alpha", sid(2), [...later(2), ...later(3)]);
+  await h.scan();
+  const both = [one, { id: sid(2), title: "Prompt 1", sdk_title: 1 }];
+  assert.deepEqual(titles(), both);
   rmSync(h.at("data", "usage.db"));
   await h.scan();
-  assert.deepEqual(titles(), [{ title: "First prompt", sdk_title: 1 }]);
+  assert.deepEqual(titles(), both);
 });
 
 test("a label filters usage and the dashboard to the same totals; without one, or once removed, sessions are local", async () => {

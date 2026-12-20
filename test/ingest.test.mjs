@@ -121,14 +121,18 @@ test("an SDK title comes from the session's own first prompt, as plain text", ()
   const home = makeHome();
   const t = (m) => `2026-11-01T03:${String(m).padStart(2, "0")}:00Z`;
   const sdk = (m, text, extra = {}) => user(t(m), text, { turnOrigin: "sdk", ...extra });
-  const [fork, caveat, control] = [sid(35), sid(36), sid(37)];
+  const [fork, caveat, control, continued, typed] = [sid(35), sid(36), sid(37), sid(38), sid(39)];
   // The fork starts with a record of a parent transcript this machine does not hold.
   writeTranscript(home.transcripts, "slug", fork, [sdk(1, "Parent prompt", { sessionId: sid(99) }), sdk(2, "Fork prompt"), assistant(t(3), "m35", {})]);
   writeTranscript(home.transcripts, "slug", caveat, [sdk(1, [{ type: "text", text: "<system-reminder>note</system-reminder>" }, { type: "text", text: "Caveat: review the diff" }]), assistant(t(2), "m36", {})]);
   writeTranscript(home.transcripts, "slug", control, [sdk(1, "Review\u001b[31m this\rOverwrite"), assistant(t(2), "m37", {})]);
+  // A malformed text block is skipped, and only the host's tagged blocks are dropped, not prose that resembles a notice.
+  writeTranscript(home.transcripts, "slug", continued, [sdk(1, [{ type: "text", text: 42 }, null]), sdk(2, "This session is being continued by the migration team"), sdk(3, "Later"), assistant(t(4), "m38", {})]);
+  writeTranscript(home.transcripts, "slug", typed, [user(t(1), "One\tTwo"), assistant(t(2), "m39", {})]);
   home.run("scan");
   assert.deepEqual(rows(home, "SELECT id, title FROM sessions ORDER BY id"), [
     { id: fork, title: "Fork prompt" }, { id: caveat, title: "Caveat: review the diff" }, { id: control, title: "Review [31m this" },
+    { id: continued, title: "This session is being continued by the migration team" }, { id: typed, title: "One\tTwo" },
   ]);
 });
 
