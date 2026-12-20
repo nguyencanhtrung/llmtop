@@ -90,8 +90,8 @@ export function ownerText(rec) {
 
 // The prompt of a turn an SDK call started (`claude -p`), or null: it can name a session, but it is never the owner's.
 // Only text that is a whole host block or slash command is read as one: other markup is the prompt's own.
-const HOST_BLOCK = /^<(system-reminder|task-notification|local-command-(?:caveat|stdout|stderr)|bash-(?:input|stdout|stderr))>[^]*<\/\1>$/;
-const COMMAND_BLOCKS = /^(?:<(command-[a-z]+)>[^<]*<\/\1>\s*)+$/;
+const HOST_BLOCK = /^<(system-reminder|task-notification|local-command-(?:caveat|stdout|stderr)|bash-(?:input|stdout|stderr))>(?:(?!<\/\1>)[^])*<\/\1>$/;
+const COMMAND_BLOCKS = /^(?:<(command-[a-z]+)>(?:(?!<\/\1>)[^])*<\/\1>\s*)+$/;
 export const sdkPrompt = (rec) => (rec.turnOrigin === "sdk" ? promptText(rec, true) : null);
 
 function promptText(rec, sdk = false) {
@@ -255,7 +255,7 @@ export function createIngester(db, timeZone, hasFile = () => false) {
     // Read before repeated records are skipped, as each copy of a transcript holds its own titles.
     // Titles are printed in a terminal too, so control characters become spaces.
     const sdk = file.kind === "main" && !foreign
-      ? firstLine((sdkPrompt(rec) ?? "").replace(/\r/g, "\n").replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]+/g, " "))?.replace(/[\uD800-\uDBFF]$/, "") : null;
+      ? firstLine((sdkPrompt(rec) ?? "").replace(/[\r\u2028\u2029]/g, "\n").replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]+/g, " "))?.replace(/[\uD800-\uDBFF]$/, "") : null;
     if (sdk) q.sdkTitle.run(file.id, line, session, sdk, Date.parse(rec.timestamp) || null, file.id);
     if (rec.type === "api-request") {
       if (!(foreign && hasFile(rec.sessionId)) && typeof rec.id === "string" && rec.id && rec.timestamp) {

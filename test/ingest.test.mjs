@@ -121,7 +121,7 @@ test("an SDK title comes from the session's own first prompt, as plain text", ()
   const home = makeHome();
   const t = (m) => `2026-11-01T03:${String(m).padStart(2, "0")}:00Z`;
   const sdk = (m, text, extra = {}) => user(t(m), text, { turnOrigin: "sdk", ...extra });
-  const [fork, caveat, control, continued, typed, literal, tag, command, about, cut] = [35, 36, 37, 38, 39, 41, 42, 43, 44, 45].map(sid);
+  const [fork, caveat, control, continued, typed, literal, tag, command, about, cut, between] = [35, 36, 37, 38, 39, 41, 42, 43, 44, 45, 46].map(sid);
   // The fork starts with a record of a parent transcript this machine does not hold.
   writeTranscript(home.transcripts, "slug", fork, [sdk(1, "Parent prompt", { sessionId: sid(99) }), sdk(2, "Fork prompt"), assistant(t(3), "m35", {})]);
   writeTranscript(home.transcripts, "slug", caveat, [sdk(1, [{ type: "text", text: "<system-reminder>note</system-reminder>" }, { type: "text", text: "Caveat: review the diff" }]), assistant(t(2), "m36", {})]);
@@ -132,15 +132,17 @@ test("an SDK title comes from the session's own first prompt, as plain text", ()
   // Host markup inside or resembling a prompt stays as written; a whole slash command keeps its name and arguments.
   writeTranscript(home.transcripts, "slug", literal, [sdk(1, "Explain <command-name>/review</command-name> syntax"), assistant(t(2), "m41", {})]);
   writeTranscript(home.transcripts, "slug", tag, [sdk(1, "<system-reminder> is the tag to explain"), sdk(2, "Later"), assistant(t(3), "m42", {})]);
-  writeTranscript(home.transcripts, "slug", command, [sdk(1, "<command-message>review</command-message>\n<command-name>/review</command-name>\n<command-args>the diff</command-args>"), assistant(t(2), "m43", {})]);
+  writeTranscript(home.transcripts, "slug", command, [sdk(1, "<command-message>review</command-message>\n<command-name>/review</command-name>\n<command-args>the <em> diff</command-args>"), assistant(t(2), "m43", {})]);
   writeTranscript(home.transcripts, "slug", about, [sdk(1, "<command-name>/review</command-name> is the tag to document"), assistant(t(2), "m44", {})]);
   writeTranscript(home.transcripts, "slug", cut, [sdk(1, `${"x".repeat(79)}🚀`), assistant(t(2), "m45", {})]);
+  writeTranscript(home.transcripts, "slug", between, [sdk(1, "<system-reminder>a</system-reminder>\u2028Prose\n<system-reminder>b</system-reminder>"), assistant(t(2), "m46", {})]);
   home.run("scan");
   assert.deepEqual(rows(home, "SELECT id, title FROM sessions ORDER BY id"), [
     { id: fork, title: "Fork prompt" }, { id: caveat, title: "Caveat: review the diff" }, { id: control, title: "Review [31m this" },
     { id: continued, title: "This session is being continued by the migration team" }, { id: typed, title: "One\tTwo" },
-    { id: literal, title: "Explain <command-name>/review</command-name> syntax" }, { id: tag, title: "<system-reminder> is the tag to explain" }, { id: command, title: "/review the diff" },
+    { id: literal, title: "Explain <command-name>/review</command-name> syntax" }, { id: tag, title: "<system-reminder> is the tag to explain" }, { id: command, title: "/review the <em> diff" },
     { id: about, title: "<command-name>/review</command-name> is the tag to document" }, { id: cut, title: "x".repeat(79) },
+    { id: between, title: "<system-reminder>a</system-reminder>" },
   ]);
 });
 
