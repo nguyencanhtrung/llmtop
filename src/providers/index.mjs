@@ -8,6 +8,11 @@ export const PROVIDER_ORDER = ["claude", "codex", "agy"];
 
 export const providerLabel = (name) => PROVIDERS[name]?.label ?? name;
 
+// Antigravity stores the compaction alongside its request, with a suffix on the request id.
+export function summaryRequestId(provider, uuid) {
+  return provider === "agy" && uuid?.endsWith(":compaction") ? uuid.slice(0, -":compaction".length) : null;
+}
+
 export function familyOf(model, provider) {
   if (provider && PROVIDERS[provider]?.familyOf) return PROVIDERS[provider].familyOf(model);
   if (model.includes("claude")) return claude.familyOf(model);

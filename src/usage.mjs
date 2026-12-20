@@ -2,7 +2,7 @@
 import { statSync } from "node:fs";
 import { normalizeProjectAliases } from "./config.mjs";
 import { fallbackProjectId } from "./project-identity.mjs";
-import { familyOf, modelName, providerLabel } from "./providers/index.mjs";
+import { familyOf, modelName, providerLabel, summaryRequestId } from "./providers/index.mjs";
 import { zoner } from "./zone.mjs";
 import { cacheSaving, costKinds, priceAt, readPrices, requestCost, usageKinds } from "./prices.mjs";
 import { CAUSES, summaryFilter } from "./rebuilds.mjs";
@@ -99,7 +99,7 @@ function sessionFingerprints(db, sessionRows, fileOf, reverseCopies) {
   db.function("row_hash", { deterministic: true, varargs: true }, rowHash);
   const mapRows = (sql) => new Map(db.prepare(sql).all().map((r) => [r.session_id, [r.n, r.h]]));
   const req = mapRows(`SELECT session_id, COUNT(*) n,
-    CAST(SUM(row_hash(rowid, file_id, line, agent_id, ts, day, hour, model, family, effort, is_sub, input, output, thinking, cache_read, cache_write, cache_write_1h, rebuild, rebuild_gap, rebuild_extra)) AS TEXT) h
+    CAST(SUM(row_hash(rowid, message_id, file_id, line, agent_id, ts, day, hour, model, family, effort, is_sub, input, output, thinking, cache_read, cache_write, cache_write_1h, rebuild, rebuild_gap, rebuild_extra)) AS TEXT) h
     FROM requests GROUP BY session_id`);
   const tc = mapRows(`SELECT session_id, COUNT(*) n,
     CAST(SUM(row_hash(rowid, file_id, line, name, model, is_error)) AS TEXT) h
@@ -108,7 +108,7 @@ function sessionFingerprints(db, sessionRows, fileOf, reverseCopies) {
     CAST(SUM(row_hash(rowid, file_id, line, ts)) AS TEXT) h
     FROM owner_messages GROUP BY session_id`);
   const cp = mapRows(`SELECT session_id, COUNT(*) n,
-    CAST(SUM(row_hash(rowid, file_id, line, agent_id, ts, trigger, pre_tokens, post_tokens, duration_ms)) AS TEXT) h
+    CAST(SUM(row_hash(rowid, uuid, file_id, line, agent_id, ts, trigger, pre_tokens, post_tokens, duration_ms)) AS TEXT) h
     FROM compactions GROUP BY session_id`);
   const fl = mapRows(`SELECT session_id, COUNT(*) n,
     CAST(SUM(row_hash(id, source, provider, root, path, kind, agent_id, generation, offset, lines)) AS TEXT) h
@@ -192,7 +192,7 @@ function attributeByFile(byFile, toolCalls, ownerMsgs, fileOf) {
 }
 
 function fetchBulk(db, fileOf) {
-  const allReqs = db.prepare("SELECT rowid, file_id, line, session_id, agent_id, ts, day, hour, model, family, effort, is_sub, input, output, thinking, cache_read, cache_write, cache_write_1h, rebuild, rebuild_gap, rebuild_extra FROM requests").all();
+  const allReqs = db.prepare("SELECT rowid, message_id, file_id, line, session_id, agent_id, ts, day, hour, model, family, effort, is_sub, input, output, thinking, cache_read, cache_write, cache_write_1h, rebuild, rebuild_gap, rebuild_extra FROM requests").all();
   const allTc = db.prepare("SELECT file_id, line, coalesce(is_error, 0) e FROM tool_calls").all();
   const allOmAttr = db.prepare("SELECT file_id, line FROM owner_messages").all();
   const byFile = new Map();
@@ -208,7 +208,7 @@ function fetchBulk(db, fileOf) {
   const toolCounts = groupBySession(tcGroupRows);
   const omRows = db.prepare("SELECT session_id, ts FROM owner_messages").all();
   const ownerMsgs = groupBySession(omRows);
-  const cpRows = db.prepare("SELECT session_id, agent_id, line, ts, trigger, pre_tokens, post_tokens, duration_ms FROM compactions").all();
+  const cpRows = db.prepare("SELECT uuid, session_id, agent_id, line, ts, trigger, pre_tokens, post_tokens, duration_ms FROM compactions").all();
   const compactions = groupBySession(cpRows);
   const rowsRead = allReqs.length + allTc.length + allOmAttr.length + cpRows.length;
 
@@ -234,10 +234,10 @@ function queryInBatches(db, ids, buildSql) {
 }
 
 function fetchBatched(db, dirtyIds, fileOf, reverseCopies, splitCanonFiles) {
-  const reqRows = queryInBatches(db, dirtyIds, (ph) => `SELECT rowid, file_id, line, session_id, agent_id, ts, day, hour, model, family, effort, is_sub, input, output, thinking, cache_read, cache_write, cache_write_1h, rebuild, rebuild_gap, rebuild_extra FROM requests WHERE session_id IN (${ph})`);
+  const reqRows = queryInBatches(db, dirtyIds, (ph) => `SELECT rowid, message_id, file_id, line, session_id, agent_id, ts, day, hour, model, family, effort, is_sub, input, output, thinking, cache_read, cache_write, cache_write_1h, rebuild, rebuild_gap, rebuild_extra FROM requests WHERE session_id IN (${ph})`);
   const tcGroupRows = queryInBatches(db, dirtyIds, (ph) => `SELECT session_id, name, COUNT(*) n, SUM(coalesce(is_error, 0)) e FROM tool_calls WHERE session_id IN (${ph}) GROUP BY session_id, name`);
   const omRows = queryInBatches(db, dirtyIds, (ph) => `SELECT session_id, ts FROM owner_messages WHERE session_id IN (${ph})`);
-  const cpRows = queryInBatches(db, dirtyIds, (ph) => `SELECT session_id, agent_id, line, ts, trigger, pre_tokens, post_tokens, duration_ms FROM compactions WHERE session_id IN (${ph})`);
+  const cpRows = queryInBatches(db, dirtyIds, (ph) => `SELECT uuid, session_id, agent_id, line, ts, trigger, pre_tokens, post_tokens, duration_ms FROM compactions WHERE session_id IN (${ph})`);
 
   const canonFids = new Set(reqRows.map((r) => fileOf(r.file_id)));
   const allFids = [];
@@ -392,13 +392,19 @@ function buildSessionPart(s, { reqs, toolCounts, ownerMsgs, comps }, prices, zon
   const aroundRows = comps.length ? compactionsOf(reqs, comps, ownerTimes) : [];
   const costs = !s.cost_incomplete && s.model_cost ? JSON.parse(s.model_cost) : null;
   const sumMap = comps.length ? summaryCosts(aroundRows, s.model_tokens ? JSON.parse(s.model_tokens) : null, costs, (key) => spreadTargets(key, reqs), prices, day) : new Map();
+  const requestsById = new Map(comps.length ? reqs.map((r) => [r.message_id, r]) : []);
   const compactions = aroundRows.map((x) => {
-    const at = x.before ?? x.after, family = at?.family ?? (mainOut.size ? mostOf(mainOut) : "unknown"), sum = sumMap.get(x);
+    const summaryId = summaryRequestId(s.provider, x.c.uuid);
+    const summary = summaryId === null ? null : requestsById.get(summaryId);
+    const at = summary ?? x.before ?? x.after, family = at?.family ?? (mainOut.size ? mostOf(mainOut) : "unknown");
+    const price = summary && priceAt(prices, summary.model, summary.day);
+    // Price the recorded call on its own, even when another request leaves the session's cost unknown.
+    const sumCost = summaryId === null ? sumMap.get(x)?.cost ?? null : price ? requestCost(price.p, summary) : null;
     return {
       d: x.c.ts ? zone(x.c.ts).day : day, family, e: at?.effort ?? sessionEffort, sub: x.sub ? 1 : 0,
       auto: x.c.trigger === "auto" ? 1 : x.c.trigger === "manual" ? 0 : null, pre: x.c.pre_tokens, post: x.c.post_tokens, wait: x.c.duration_ms,
       kept: x.after ? contextOf(x.after) : null, nth: x.nth, next: x.next, turns: x.turns, tail: x.tail,
-      sumCost: sum ? sum.cost : null, rb: x.after?.rebuild === "compaction" ? x.after.rebuild_extra ?? 0 : 0,
+      sumCost, estimate: summaryId === null, rb: x.after?.rebuild === "compaction" ? x.after.rebuild_extra ?? 0 : 0,
       beforeRequest: x.adjacent ? contextOf(x.before) : null,
     };
   });
@@ -516,7 +522,7 @@ export function loadRows(db, config, now = new Date(), cache = null) {
   const { levels, fallback } = levelsOf(allAround);
   const levelOf = (family) => levels[family] ?? fallback;
   const constants = constantsOf(allAround, summaries);
-  // A compaction whose summary request cannot be priced from its session takes the average of its family's.
+  // The fallback for host summaries is the average of their family's host estimates.
   const familyCost = new Map();
   for (const [x, v] of summaries) { const a = familyCost.get(x.before.family) ?? familyCost.set(x.before.family, [0, 0]).get(x.before.family); a[0] += v.cost; a[1]++; }
 
@@ -624,7 +630,7 @@ export function loadRows(db, config, now = new Date(), cache = null) {
       });
     }
     for (const c of part.compactions) {
-      const avg = familyCost.get(c.family);
+      const avg = c.estimate && familyCost.get(c.family);
       compactionList.push({
         s: i, d: c.d, m: modelIdx(c.family), e: c.e, sub: c.sub, auto: c.auto, pre: c.pre, post: c.post, wait: c.wait,
         kept: c.kept, nth: c.nth, next: c.next, turns: c.turns, tail: c.tail,

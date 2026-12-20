@@ -364,4 +364,5 @@ test("Codex compaction completion adds measured wait to an indexed marker across
   writeFileSync(file, jsonl([marker, done, done, complete("compact-2", start + 5000, start + 12000)]));
   assert.equal(home.run("scan").code, 0);
   assert.deepEqual(readWaits(), [4000, 7000]);
+  assert.deepEqual(buildUsageRows(loadConfig(home.cfg)).compactions.map((x) => x.slice(14, 16)), [[null, 0], [null, 0]]);
 });
