@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { accessSync, closeSync, constants as fsConstants, createReadStream, existsSync, lstatSync, openSync, readSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { appendChunk, appendIntentPath, archivedRoots, archiveHead, archiveLines, archivePath, hashHead, HEAD_BYTES, hostRead, listArchived, liveHead, MIRROR_LINE_MAX, newChunks, readArchiveVersion, recoverPendingAppend, remoteArchives, rootArchive, rotate, sizeOf, copyOther, checkArchiveVersion } from "./archive.mjs";
-import { FILE_TABLES, openDb, transaction } from "./db.mjs";
+import { COPY_ORDER, FILE_TABLES, openDb, transaction } from "./db.mjs";
 import { derive } from "./derive.mjs";
 import { withLock } from "./lock.mjs";
 import { isMirrorGeneration } from "./mirror-path.mjs";
@@ -135,11 +135,20 @@ async function scanLocked(config, options) {
 }
 
 const workKey = (provider, root, path) => `${provider}:${root}/${path}`;
+const replayPrefix = "replay:";
+const copyKey = (provider, { sessionId, agentId }) => replayPrefix + JSON.stringify([provider, sessionId, agentId]);
+
+// The indexed content, independent of file times, liveness and record ownership.
+const copySignature = (files) => JSON.stringify(files.map((f) => [
+  f.source, f.root, f.path, f.generation, f.offset, f.lines, f.archive_size, f.head_hash,
+  f.mirror_fingerprint?.split(":").at(-1),
+]));
 
 function scanMirrors(remotes, providers) {
   const work = new Map();
   const errors = [];
   const published = new Set();
+  const rewriteFiles = [];
   for (const { machine, root, error } of remotes) {
     try {
       if (error) throw new Error(error);
@@ -148,7 +157,8 @@ function scanMirrors(remotes, providers) {
       for (const key of ["", ...archivedRoots(root)]) {
         for (const p of providers) {
           const base = { source: machine, remote: true, provider: p.name, root: key, dir: join(rootArchive(root, key), p.name), src: null };
-          for (const d of listArchived(base.dir, p.describe, true)) found.push({ ...d, ...base });
+          const remember = (d) => rewriteFiles.push({ ...d, ...base });
+          for (const d of listArchived(base.dir, p.describe, true, remember)) found.push({ ...d, ...base });
         }
       }
       for (const d of found) work.set(`${machine}:${workKey(d.provider, d.root, d.rel)}`, d);
@@ -157,7 +167,7 @@ function scanMirrors(remotes, providers) {
       errors.push({ machine, error: err.message });
     }
   }
-  return { work, errors, published };
+  return { work, errors, published, rewriteFiles };
 }
 
 async function scanInto(db, config, had, { providers, remotes, mirrors }, { onProgress = () => {} }) {
@@ -174,8 +184,17 @@ async function scanInto(db, config, had, { providers, remotes, mirrors }, { onPr
   const resetFile = db.prepare("UPDATE files SET generation = generation + 1, offset = 0, lines = 0, head_hash = NULL, archive_size = 0, first_ts = NULL, own_first = NULL, own_last = NULL, cwd = NULL, ctime_ms = NULL, mirror_fingerprint = NULL WHERE id = ?");
   const stampCtime = db.prepare("UPDATE files SET ctime_ms = ? WHERE id = ?");
   const stampMirror = db.prepare("UPDATE files SET ctime_ms = ?, mirror_fingerprint = ? WHERE id = ?");
-  const setOffline = db.prepare("UPDATE files SET live = 0 WHERE id = ?");
+  const setLive = db.prepare("UPDATE files SET live = ? WHERE id = ?");
   const clear = FILE_TABLES.map((t) => db.prepare(`DELETE FROM ${t} WHERE file_id = ?`));
+  const copies = db.prepare(`SELECT * FROM files WHERE id IN (
+    SELECT f.id FROM json_each(?) AS p CROSS JOIN files AS f
+    WHERE f.source = p.value ->> 0 AND f.provider = ? AND f.root = p.value ->> 1 AND f.path = p.value ->> 2)
+    ORDER BY ${COPY_ORDER}`);
+  const signatures = db.prepare("SELECT key, value FROM meta WHERE key GLOB 'replay:*'");
+  const saveSignature = db.prepare("INSERT OR REPLACE INTO meta(key, value) VALUES (?, ?)");
+  const dropSignature = db.prepare("DELETE FROM meta WHERE key = ?");
+  const saveReplay = db.prepare(`UPDATE files SET kind = ?, session_id = ?, agent_id = ?,
+    first_ts = ?, cwd = ?, own_first = ?, own_last = ?, lines = ?, offset = ?, head_hash = ? WHERE id = ?`);
 
   const rowOf = (d) => getFile.get(d.source, d.provider, d.root, d.rel);
   const fileRow = (d) => rowOf(d) ?? (addFile.run(d.source, d.provider, d.root, d.rel, d.kind, d.sessionId, d.agentId), rowOf(d));
@@ -201,6 +220,9 @@ async function scanInto(db, config, had, { providers, remotes, mirrors }, { onPr
   // Every transcript a provider's host still has or its archive holds, oldest first.
   const hostLists = new Map();
   const work = new Map();
+  // Kept generations describe rewrites even when the index is new or a copy
+  // appears later. Find them during the archive walk without opening them.
+  const rewriteFiles = [...mirrors.rewriteFiles];
   for (const p of providers) {
     for (const root of p.roots) {
       const base = { source: "local", provider: p.name, root: root.key, dir: root.archive, host: root };
@@ -217,7 +239,8 @@ async function scanInto(db, config, had, { providers, remotes, mirrors }, { onPr
         if (!work.has(key)) work.set(key, { ...d, ...base, src });
       };
       for (const d of listed.transcripts) add(d, join(root.path, d.rel));
-      for (const d of listArchived(root.archive, p.describe)) add(d, null);
+      const remember = (d) => rewriteFiles.push({ ...d, ...base });
+      for (const d of listArchived(root.archive, p.describe, false, remember)) add(d, null);
     }
   }
   // Then what each machine's mirror holds for the providers configured here: read like transcripts the host deleted.
@@ -271,7 +294,7 @@ async function scanInto(db, config, had, { providers, remotes, mirrors }, { onPr
   const dirtyFiles = new Set();
   const dirtySessions = new Set();
   const ctimeUpdates = [];
-  const offlineUpdates = [];
+  const liveUpdates = [];
   const nowMs = Date.now();
   const safeCtime = (ms, refNow = Date.now()) => (ms !== null && (refNow - ms) > 2000 ? ms : null);
 
@@ -281,6 +304,7 @@ async function scanInto(db, config, had, { providers, remotes, mirrors }, { onPr
 
     // Racy-clean fast-path: skip liveHead and newChunks for quiescent live files whose size and ctime match.
     if (row && arcSize === row.archive_size && d.src && row.offset > 0 && stat.size === row.offset && row.ctime_ms !== null && row.ctime_ms === stat.ctimeMs && (nowMs - stat.ctimeMs) > 2000) {
+      if (!row.live) liveUpdates.push([1, row.id]);
       if (done % 256 === 0) {
         report(done);
         await yieldToLoop();
@@ -292,7 +316,7 @@ async function scanInto(db, config, had, { providers, remotes, mirrors }, { onPr
     const mirrorId = d.remote ? `${stat.dev}:${stat.ino}:` : null;
     const sameMirror = d.remote && row?.ctime_ms === stat.mtimeMs && row.mirror_fingerprint?.startsWith(mirrorId);
     if (row && arcSize === row.archive_size && !d.src && (!d.remote || sameMirror)) {
-      if (row.live) offlineUpdates.push(row.id);
+      if (row.live) liveUpdates.push([0, row.id]);
       if (done % 256 === 0) {
         report(done);
         await yieldToLoop();
@@ -400,7 +424,7 @@ async function scanInto(db, config, had, { providers, remotes, mirrors }, { onPr
     }
 
     if (!d.src) {
-      if (file.live) offlineUpdates.push(file.id);
+      if (file.live) liveUpdates.push([0, file.id]);
       return;
     }
     let curStat;
@@ -414,7 +438,10 @@ async function scanInto(db, config, had, { providers, remotes, mirrors }, { onPr
 
     // A file that shrank or whose consumed head changed was rewritten: keep the old copy as a generation.
     if (file.offset > 0 && (size < file.offset || liveHead(d.src, file.offset) !== file.head_hash)) {
-      if (existsSync(arc)) rotate(arc);
+      if (existsSync(arc)) {
+        rotate(arc);
+        rewriteFiles.push(d);
+      }
       restart();
     }
 
@@ -444,9 +471,12 @@ async function scanInto(db, config, had, { providers, remotes, mirrors }, { onPr
     }
     if (offset > file.offset) {
       totals.files++;
-    } else if (offset === file.offset && file.offset > 0 && file.ctime_ms !== ctimeMs) {
-      const stamped = safeCtime(ctimeMs);
-      if (stamped !== null) ctimeUpdates.push([stamped, file.id]);
+    } else if (file.offset > 0) {
+      if (!file.live) liveUpdates.push([1, file.id]);
+      if (file.ctime_ms !== ctimeMs) {
+        const stamped = safeCtime(ctimeMs);
+        if (stamped !== null) ctimeUpdates.push([stamped, file.id]);
+      }
     }
   };
   for (const [done, job] of jobs.entries()) {
@@ -460,11 +490,130 @@ async function scanInto(db, config, had, { providers, remotes, mirrors }, { onPr
       else fail(job.d.source, err, job.d);
     }
   }
-  if (ctimeUpdates.length || offlineUpdates.length) {
+  if (ctimeUpdates.length || liveUpdates.length) {
     transaction(db, () => {
       for (const [ms, id] of ctimeUpdates) stampCtime.run(ms, id);
-      for (const id of offlineUpdates) setOffline.run(id);
+      for (const args of liveUpdates) setLive.run(...args);
     });
+  }
+
+  // Compare the finished cursors before replay, and commit the signature
+  // only after derive succeeds. A crash leaves the same work to do next time.
+  const stored = new Map(signatures.all().map(({ key, value }) => [key, value]));
+  const updates = new Map();
+  const rewritten = new Set(rewriteFiles.map((d) => copyKey(d.provider, d)));
+  const groups = new Map([...stored.keys(), ...rewritten].map((key) => [key, new Map()]));
+  if (groups.size) {
+    const jobKey = (source, provider, root, path) => JSON.stringify([source, provider, root, path]);
+    const byFile = new Map();
+    const addCopy = (key, source, provider, root, path) => {
+      const group = groups.get(key);
+      if (group) group.set(jobKey(source, provider, root, path), [source, root, path]);
+    };
+    // An emptied copy may have a kept generation but no current job.
+    for (const d of rewriteFiles) addCopy(copyKey(d.provider, d), d.source, d.provider, d.root, d.rel);
+    for (const job of jobs) {
+      const { d } = job;
+      const key = copyKey(d.provider, d);
+      if (!groups.has(key)) continue;
+      byFile.set(jobKey(d.source, d.provider, d.root, d.rel), job);
+      addCopy(key, d.source, d.provider, d.root, d.rel);
+    }
+    // Failed mirrors did not necessarily contribute jobs. Use the original
+    // transcript identity from the path, even for a file reclassified as a subagent.
+    const filesOfSource = db.prepare("SELECT provider, root, path FROM files WHERE source = ?");
+    for (const source of failed) {
+      for (const { provider, root, path } of filesOfSource.all(source)) {
+        const d = PROVIDERS[provider]?.describe(path);
+        if (d) addCopy(copyKey(provider, d), source, provider, root, path);
+      }
+    }
+    for (const [key, paths] of groups) {
+      const [provider] = JSON.parse(key.slice(replayPrefix.length));
+      if (!ingesters.has(provider)) {
+        updates.set(key, null);
+        continue;
+      }
+      const previous = stored.get(key);
+      // Include previous copies so an omitted or unavailable archive is not
+      // mistaken for a deletion of its indexed rows.
+      if (previous) {
+        for (const [source, root, path] of JSON.parse(previous)) addCopy(key, source, provider, root, path);
+      }
+      const addresses = JSON.stringify([...paths.values()]);
+      const group = copies.all(addresses, provider);
+      if (group.some((file) => failed.has(file.source))) continue;
+      const entries = group.filter((file) => file.lines)
+        .map((file) => ({ file, job: byFile.get(jobKey(file.source, file.provider, file.root, file.path)) }));
+      if (!rewritten.has(key) || group.length < 2 || !entries.length) {
+        if (stored.has(key)) updates.set(key, null);
+        continue;
+      }
+      if (copySignature(group) === previous) continue;
+      // A published omission is handled by scanLocked's reconciliation.
+      if (entries.some(({ job }) => !job)) continue;
+      let current;
+      const readCopy = async ({ file, job: { d, arc } }, probe) => {
+        current = d;
+        const ingest = ingesters.get(d.provider);
+        ingest.reset?.(file.id);
+        const input = { ...file, kind: d.kind, session_id: d.sessionId, agent_id: d.agentId, cwd: null, lines: 0 };
+        let firstTs = null, cwd = null, ownFirst = null, ownLast = null;
+        let lines = 0, offset = 0, newest = -Infinity;
+        const head = [];
+        if (sizeOf(arc) !== file.archive_size) throw new Error("archive size differs from the recorded cursor");
+        for await (const { line, text, bytes } of archiveLines(arc, 1, d.remote ? MIRROR_LINE_MAX : 0)) {
+          const r = ingest(input, line, text);
+          if (probe) {
+            if (r.own && r.ts) {
+              const ts = Date.parse(r.ts);
+              if (ts > newest) newest = ts;
+            }
+            continue;
+          }
+          if (offset < HEAD_BYTES) head.push(Buffer.from(`${text}\n`).subarray(0, bytes));
+          firstTs ??= r.ts ?? null;
+          cwd ??= r.cwd ?? null;
+          if (r.own && r.ts) {
+            if (!ownFirst || r.ts < ownFirst) ownFirst = r.ts;
+            if (!ownLast || r.ts > ownLast) ownLast = r.ts;
+          }
+          lines = line;
+          offset += bytes;
+        }
+        if (probe) return newest;
+        ingest.flush?.(file.id);
+        saveReplay.run(d.kind, d.sessionId, d.agentId, firstTs, cwd, ownFirst, ownLast, lines, offset, hashHead(Buffer.concat(head)), file.id);
+      };
+      db.exec("BEGIN");
+      try {
+        for (const { file } of entries) for (const c of clear) c.run(file.id);
+        // Measure each copy's newest own record before any sibling can claim it.
+        // Stable sorting preserves COPY_ORDER for ties.
+        if (entries.length > 1) {
+          for (const entry of entries) {
+            db.exec("SAVEPOINT copy_order");
+            entry.newest = await readCopy(entry, true);
+            db.exec("ROLLBACK TO copy_order; RELEASE copy_order");
+          }
+          entries.sort((a, b) => b.newest - a.newest);
+        }
+        for (const entry of entries) await readCopy(entry, false);
+        db.exec("COMMIT");
+      } catch (err) {
+        db.exec("ROLLBACK");
+        if (!current) throw err;
+        if (current.remote) fail(current.source, err, current);
+        else failRoot(current.provider, current.host, err);
+        continue;
+      }
+      for (const { file, job: { d } } of entries) {
+        dirtyFiles.add(file.id);
+        dirtySessions.add(file.session_id);
+        dirtySessions.add(d.sessionId);
+      }
+      updates.set(key, copySignature(copies.all(addresses, provider)));
+    }
   }
   onProgress({ reason, step: "finish", done: jobs.length, total: jobs.length, bytes: totalBytes, totalBytes });
   await yieldToLoop();
@@ -527,6 +676,12 @@ async function scanInto(db, config, had, { providers, remotes, mirrors }, { onPr
   }
 
   derive(db, config, { dirtySessions, full: reason !== "update", failedSources: failed });
+  if (updates.size) transaction(db, () => {
+    for (const [key, value] of updates) {
+      if (value === null) dropSignature.run(key);
+      else saveSignature.run(key, value);
+    }
+  });
   const sessionsAfter = db.prepare("SELECT COUNT(DISTINCT session_id) n FROM files WHERE kind = 'main' AND lines > 0").get().n;
   totals.sessions = sessionsAfter - sessionsBefore;
   totals.prices = { report: priceReport(db), errors: readPrices(config).errors };

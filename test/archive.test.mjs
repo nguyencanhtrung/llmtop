@@ -208,3 +208,19 @@ test("a side file is copied whole with its mode and time, and copied again only 
   writeFileSync(src, "again");
   assert.throws(() => copyOther(src, join(dest, "under-a-file")), (err) => err.hostRead === undefined);
 });
+
+test("archive line numbers and byte lengths use LF across decoded chunks and frames", async () => {
+  const path = join(mkdtempSync(join(tmpdir(), "llmtop-arc-")), "t.jsonl.zst");
+  const first = "x".repeat(16383) + "\u2028\u2029\r";
+  const last = "last\u2028line";
+  appendChunk(path, Buffer.from(first + "\n"));
+  appendChunk(path, Buffer.from("next\n" + last));
+  const read = [];
+  for await (const line of archiveLines(path)) read.push(line);
+  assert.deepEqual(read, [
+    { line: 1, text: first, bytes: Buffer.byteLength(first) + 1 },
+    { line: 2, text: "next", bytes: 5 },
+    { line: 3, text: last, bytes: Buffer.byteLength(last) },
+  ]);
+  assert.equal(await readLine(path, 2), "next");
+});
