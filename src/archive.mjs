@@ -3,7 +3,6 @@
 import { createHash } from "node:crypto";
 import { appendFileSync, closeSync, constants as fsConstants, createReadStream, existsSync, fchmodSync, fstatSync, ftruncateSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, unlinkSync, utimesSync, writeFileSync, writeSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { createInterface } from "node:readline";
 import { Transform } from "node:stream";
 import { constants, createZstdDecompress, zstdCompressSync } from "node:zlib";
 import { mirrorArchiveRoot } from "./mirror-path.mjs";
@@ -87,7 +86,7 @@ const list = (p) => (isDir(p) ? readdirSync(p, { withFileTypes: true }) : []);
 // Current-generation transcripts present in a provider's archive folder, including ones the host has deleted;
 // `describe` is the provider's reading of a relative path. In a machine's mirror only real folders and regular files
 // are listed, and an unreadable folder throws instead of passing for an empty one.
-export function listArchived(archiveRoot, describe, mirror = false) {
+export function listArchived(archiveRoot, describe, mirror = false, onGeneration) {
   const out = [];
   if (mirror && !lstatSync(archiveRoot, { throwIfNoEntry: false })?.isDirectory()) return out;
   const walk = (dir) => {
@@ -95,9 +94,16 @@ export function listArchived(archiveRoot, describe, mirror = false) {
       const abs = join(dir, e.name);
       if (e.isDirectory()) walk(abs);
       else if (mirror && !e.isFile()) continue;
-      else if (e.name.endsWith(".jsonl.zst") && !/\.g\d+\.jsonl\.zst$/.test(e.name)) {
-        const d = describe(relative(archiveRoot, abs).slice(0, -".zst".length));
-        if (d) out.push(d);
+      else if (e.name.endsWith(".jsonl.zst")) {
+        if (/\.g\d+\.jsonl\.zst$/.test(e.name)) {
+          if (onGeneration && e.isFile()) {
+            const d = describe(relative(archiveRoot, abs).replace(/\.g\d+\.jsonl\.zst$/, ".jsonl"));
+            if (d) onGeneration(d);
+          }
+        } else {
+          const d = describe(relative(archiveRoot, abs).slice(0, -".zst".length));
+          if (d) out.push(d);
+        }
       }
     }
   };
@@ -290,7 +296,7 @@ export function rotate(path) {
   return n;
 }
 
-// Lines of an archive file, numbered from 1, as { line, text, bytes } where bytes counts the newline.
+// Lines of an archive file, numbered from 1, as { line, text, bytes } including the LF in bytes when present.
 // Node's decoder stops at the end of a frame, so each frame is read from where the one before it ended.
 // `maxLine` (0: no limit) stops at a line of more bytes before it is held in memory, give or take one decoded chunk.
 export async function* archiveLines(path, from = 1, maxLine = 0) {
@@ -318,9 +324,28 @@ export async function* archiveLines(path, from = 1, maxLine = 0) {
       unzip.pipe(lines);
     }
     try {
-      for await (const text of createInterface({ input: lines ?? unzip, crlfDelay: Infinity })) {
-        n++;
-        if (n >= from) yield { line: n, text, bytes: Buffer.byteLength(text) + 1 };
+      // Split on the same byte as the host reader. Decode whole lines so
+      // UTF-8 characters split across chunks stay intact.
+      const parts = [];
+      for await (const chunk of lines ?? unzip) {
+        let begin = 0;
+        for (let end = chunk.indexOf(10); end !== -1; end = chunk.indexOf(10, begin)) {
+          if (++n >= from) {
+            let line = chunk.subarray(begin, end);
+            if (parts.length) {
+              parts.push(line);
+              line = Buffer.concat(parts);
+              parts.length = 0;
+            }
+            yield { line: n, text: line.toString("utf8"), bytes: line.length + 1 };
+          }
+          begin = end + 1;
+        }
+        if (begin < chunk.length && n + 1 >= from) parts.push(chunk.subarray(begin));
+      }
+      if (parts.length) {
+        const line = Buffer.concat(parts);
+        yield { line: ++n, text: line.toString("utf8"), bytes: line.length };
       }
     } finally {
       input.destroy();

@@ -861,3 +861,129 @@ test("mirror metadata-only updates refresh only changed sessions across rename, 
     syncBuiltinESMExports();
   }
 });
+
+for (const first of ["mirror", "local"]) {
+  test(`rewriting the ${first} copy recovers Claude and Codex figures from the other archive`, async () => {
+    const { remote, a, mainId } = await richRemote();
+    const client = richClient();
+    const config = richConfig(client, ["box"]);
+    const copyHere = () => {
+      cpSync(join(remote.transcripts, "zeta"), join(client.transcripts, "other"), { recursive: true });
+      cpSync(codexDir(remote), codexDir(client), { recursive: true });
+    };
+    const steps = [() => mirror(remote, client, "box"), copyHere];
+    if (first === "local") steps.reverse();
+    for (const step of steps) {
+      step();
+      await scan(config);
+    }
+    assert.deepEqual(query(client, "SELECT DISTINCT source FROM requests JOIN files ON file_id = files.id WHERE requests.session_id IN (?, ?) ORDER BY source", a, mainId),
+      [{ source: first === "mirror" ? "box" : "local" }]);
+
+    const host = first === "mirror" ? remote : client;
+    const claude = join(host.transcripts, first === "mirror" ? "zeta" : "other", `${a}.jsonl`);
+    const codex = join(codexDir(host), "sessions", "2026", "11", "10", `rollout-2026-11-10T09-00-00-${mainId}.jsonl`);
+    for (const [path, n] of [[claude, 2], [codex, 4]]) {
+      writeFileSync(path, readFileSync(path, "utf8").split("\n").slice(0, n).join("\n") + "\n");
+    }
+    if (first === "mirror") {
+      await scan(richConfig(remote));
+      mirror(remote, client, "box");
+      rmSync(client.transcripts, { recursive: true });
+      rmSync(codexDir(client), { recursive: true });
+    }
+
+    const figures = () => query(client, `SELECT id, cost, api_ms, tool_ms,
+      (SELECT count(*) FROM requests WHERE session_id = id) requests,
+      (SELECT sum(input + output + thinking + cache_read + cache_write) FROM requests WHERE session_id = id) tokens,
+      (SELECT count(*) FROM tool_calls WHERE session_id = sessions.id) tools,
+      (SELECT count(*) FROM owner_messages WHERE session_id = id) owners
+      FROM sessions WHERE id IN (?, ?) ORDER BY id`, a, mainId);
+    const beforeMirror = tree(mirrorDir(client, "box"));
+    const update = await scan(config);
+    assert.deepEqual(update.machineErrors, []);
+    assert.equal(update.generations, 2);
+    assert.equal(update.files, first === "mirror" ? 0 : 2);
+    assert.deepEqual(tree(mirrorDir(client, "box")), beforeMirror);
+    const incremental = figures();
+    rmSync(config.database);
+    await scan({ ...config, providers: Object.fromEntries(Object.entries(config.providers)
+      .map(([name, p]) => [name, { ...p, transcripts: join(client.dir, "absent", name) }])) });
+    const fresh = figures();
+    assert.deepEqual(fresh.map((r) => r.requests), [4, 2]);
+    assert.deepEqual(incremental, fresh);
+  });
+}
+
+for (const change of ["the next publication omits its damaged copy", "the machine is removed"]) {
+  test(`a pending replay allows reconciliation when ${change}`, async () => {
+    const { remote, s } = await remoteHome();
+    const client = makeHome();
+    const config = configOf(client, ["box"]);
+    cpSync(join(remote.transcripts, "zeta"), join(client.transcripts, "zeta"), { recursive: true });
+    await scan(config);
+    mirror(remote, client, "box");
+    await scan(config);
+    assert.deepEqual(tokens(client), { q: 2, o: 280, i: 8 });
+
+    const mirrored = join(mirrorDir(client, "box"), "claude", "zeta", `${s}.jsonl.zst`);
+    writeFileSync(mirrored, "damaged frame\n");
+    const live = join(client.transcripts, "zeta", `${s}.jsonl`);
+    writeFileSync(live, readFileSync(live, "utf8").split("\n").slice(0, 2).join("\n") + "\n");
+    assert.deepEqual((await scan(config)).machineErrors.map((e) => e.machine), ["box"]);
+
+    if (change === "the machine is removed") {
+      delete config.machines.box;
+    } else {
+      const parent = dirname(mirrorDir(client, "box"));
+      mkdirSync(join(parent, "mirror-123456"));
+      writeFileSync(join(parent, "archive.current"), "mirror-123456\n");
+    }
+    assert.deepEqual((await scan(config)).machineErrors, []);
+    assert.deepEqual(query(client, "SELECT source FROM files"), [{ source: "local" }]);
+    assert.deepEqual(tokens(client), { q: 1, o: 250, i: 7 });
+    assert.deepEqual((await scan(config)).machineErrors, []);
+  });
+}
+
+test("a Claude copy with Unicode separators can be rewritten and scanned twice", async () => {
+  const client = makeHome();
+  const remote = makeHome();
+  const id = sid(97);
+  const text = "first\u2028second\u2029third";
+  const records = [
+    user("2026-11-02T01:00:00Z", text),
+    assistant("2026-11-02T01:00:01Z", "a", { output_tokens: 20 }),
+    assistant("2026-11-02T01:00:02Z", "b", { output_tokens: 30 }),
+  ];
+  const live = writeTranscript(client.transcripts, "one", id, records);
+  writeTranscript(remote.transcripts, "two", id, records);
+  await scan(configOf(client));
+  await scan(configOf(remote));
+  mirror(remote, client, "box");
+  const config = configOf(client, ["box"]);
+  await scan(config);
+
+  const shorter = jsonl(records.slice(0, 2));
+  writeFileSync(live, shorter);
+  await scan(config);
+  await scan(config);
+  const figures = () => ({
+    requests: tokens(client),
+    records: query(client, "SELECT uuid, line FROM records ORDER BY uuid"),
+    files: query(client, "SELECT source, lines, offset FROM files ORDER BY source"),
+    owners: query(client, "SELECT text FROM owner_messages"),
+  });
+  const incremental = figures();
+  assert.deepEqual(incremental.requests, { q: 2, o: 50, i: 2 });
+  assert.deepEqual(incremental.records.map((r) => r.line), [1, 2, 3]);
+  assert.deepEqual(incremental.files, [
+    { source: "box", lines: 3, offset: Buffer.byteLength(jsonl(records)) },
+    { source: "local", lines: 2, offset: Buffer.byteLength(shorter) },
+  ]);
+  assert.deepEqual(incremental.owners, [{ text }]);
+  assert.equal(JSON.parse(client.run("show", `${id.slice(0, 8)}:2`).stdout).message.id, "a");
+  rmSync(config.database);
+  await scan(config);
+  assert.deepEqual(figures(), incremental);
+});

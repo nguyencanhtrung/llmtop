@@ -1,12 +1,13 @@
 // Extra folders of a provider on this machine: `providers.<name>.roots`, each read like `transcripts`.
 import assert from "node:assert/strict";
-import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { createApi } from "../src/api.mjs";
+import { appendChunk } from "../src/archive.mjs";
 import { loadConfig } from "../src/config.mjs";
 import { buildUsageRows } from "../src/dashboard.mjs";
 import { scan, scanReport } from "../src/scan.mjs";
@@ -441,3 +442,463 @@ test("a session in a labelled and an unlabelled folder takes the label, whicheve
     assert.deepEqual((await usage(h, { by: "machine" })).groups[0].rows.map((r) => [r.key, r.o]), [["slot", 50]], name);
   }
 });
+
+for (const first of ["primary", "extra"]) {
+  test(`rewriting the ${first} root and a second copy preserves figures from the third archive`, async () => {
+    const h = makeRoots();
+    const id = "conv-x";
+    const steps = Array.from({ length: 4 }, (_, i) => [
+      { step_index: i * 2, source: "USER_EXPLICIT", type: "USER_INPUT", status: "DONE", created_at: `2026-11-05T02:00:0${i * 2}Z`, content: `go ${i}` },
+      { step_index: i * 2 + 1, source: "MODEL", type: "PLANNER_RESPONSE", status: "DONE", created_at: `2026-11-05T02:00:0${i * 2 + 1}Z`, input_tokens: 10, output_tokens: 7, tool_calls: [{ name: "run_command", args: {} }] },
+    ]).flat();
+    const put = (root, n) => {
+      const path = agyFile(root, id);
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, jsonl(steps.slice(0, n)));
+    };
+    const extra = h.at("extra"), third = h.at("third");
+    h.set({ agy: [{ path: extra }, { path: third }] });
+    put(first === "primary" ? h.first.agy : extra, 8);
+    await h.scan();
+    put(first === "primary" ? extra : h.first.agy, 8);
+    put(third, 8);
+    await h.scan();
+
+    put(h.first.agy, 2);
+    put(extra, 4);
+    rmSync(third, { recursive: true });
+    if (first === "extra") h.set({ agy: [{ path: extra }] });
+    const update = await h.scan();
+    assert.equal(update.generations, 2);
+    assert.equal(update.files, 2);
+    assert.deepEqual(update.rootErrors.map((e) => e.path), first === "extra" ? [] : [third]);
+    const figures = () => ({
+      requests: query(h, "SELECT count(*) q, sum(input) i, sum(output) o FROM requests"),
+      sessions: query(h, "SELECT cost, api_ms, tool_ms FROM sessions"),
+      tools: query(h, "SELECT count(*) n FROM tool_calls"),
+      owners: query(h, "SELECT count(*) n FROM owner_messages"),
+      files: query(h, `SELECT root, lines, first_ts, cwd, own_first, own_last, api_ms, tool_ms
+        FROM files LEFT JOIN file_meta ON files.id = file_meta.file_id ORDER BY root`),
+    });
+    const incremental = figures();
+    rmSync(h.at("data", "usage.db"));
+    rmSync(h.first.agy, { recursive: true });
+    rmSync(extra, { recursive: true });
+    await h.scan();
+    const fresh = figures();
+    assert.deepEqual(fresh.requests, [{ q: 4, i: 40, o: 28 }]);
+    assert.deepEqual(incremental, fresh);
+  });
+}
+
+for (const mode of ["archive only", "live host", "provider removed and restored"]) {
+  test(`an interrupted agy rewrite recovers with ${mode}`, async () => {
+    const h = makeRoots();
+    const remote = makeRoots();
+    const id = "conv-child";
+    agySession(h.first.agy, "conv-parent", 10);
+    agySession(h.first.agy, id, 20);
+    const child = agyFile(h.first.agy, id);
+    appendFileSync(child, jsonl([
+      { step_index: 2, source: "USER_EXPLICIT", type: "USER_INPUT", status: "DONE", created_at: "2026-11-05T02:00:02Z", content: "again" },
+      { step_index: 3, source: "MODEL", type: "PLANNER_RESPONSE", status: "DONE", created_at: "2026-11-05T02:00:04Z", input_tokens: 10, output_tokens: 30 },
+    ]));
+    mkdirSync(dirname(agyFile(remote.first.agy, id)), { recursive: true });
+    cpSync(child, agyFile(remote.first.agy, id));
+    agySummaries(h.first.agy, [[id, "Child", h.dir, "conv-parent", "helper"]]).close();
+    await h.scan();
+    await remote.scan();
+    cpSync(remote.at("data", "archive"), h.at("data", "remotes", "box", "archive"), { recursive: true });
+    h.set({}, { machines: { box: { host: "box" } } });
+    await h.scan();
+    const classification = () => query(h, "SELECT source, kind FROM files WHERE session_id = ? OR agent_id = ? ORDER BY source", id, id);
+    assert.deepEqual(classification(), [{ source: "box", kind: "main" }, { source: "local", kind: "sub" }]);
+    assert.deepEqual(total(h), { q: 3, o: 60 });
+
+    const shorter = readFileSync(child, "utf8").trimEnd().split("\n").slice(0, 2).map((line) => JSON.parse(line));
+    if (mode !== "archive only") shorter[1].output_tokens = 99;
+    writeFileSync(child, jsonl(shorter));
+    const rotated = h.at("data", "archive", "agy", "brain", id, ".system_generated", "logs", "transcript.g1.jsonl.zst");
+    await assert.rejects(scan(h.config(), { onProgress: ({ step }) => {
+      if (step === "read" && existsSync(rotated)) throw new Error("scan interrupted after rewrite");
+    } }), /scan interrupted after rewrite/);
+
+    if (mode === "provider removed and restored") {
+      const config = h.config();
+      delete config.providers.agy;
+      assert.deepEqual((await scan(config)).machineErrors, []);
+    }
+    if (mode === "archive only") rmSync(h.first.agy, { recursive: true });
+    const recovered = await h.scan();
+    assert.equal(recovered.generations + recovered.files, 0);
+    assert.deepEqual(recovered.machineErrors, []);
+    assert.deepEqual(classification(), [{ source: "box", kind: "main" }, { source: "local", kind: "sub" }]);
+    const figures = () => ({
+      requests: query(h, "SELECT session_id, agent_id, is_sub, input, output FROM requests ORDER BY message_id"),
+      owners: query(h, "SELECT session_id, kind, text FROM owner_messages ORDER BY uuid"),
+      sessions: query(h, "SELECT id, cost, api_ms, tool_ms FROM sessions ORDER BY id"),
+    });
+    const incremental = figures();
+    rmSync(h.at("data", "usage.db"));
+    await h.scan();
+    assert.deepEqual(total(h), { q: 3, o: 60 });
+    assert.deepEqual(incremental, figures());
+  });
+}
+
+for (const growing of ["rewritten copy", "other copy"]) {
+  test(`growth of the ${growing} after a rewrite matches a fresh index`, async () => {
+    const h = makeRoots();
+    const remote = makeRoots();
+    const id = "conv-x";
+    agySession(h.first.agy, id, 20);
+    const live = agyFile(h.first.agy, id);
+    const tail = (step_index, output_tokens) => jsonl([
+      { step_index, source: "MODEL", type: "PLANNER_RESPONSE", status: "DONE", created_at: "2026-11-05T02:00:04Z", input_tokens: 10, output_tokens },
+    ]);
+    const short = readFileSync(live, "utf8");
+    appendFileSync(live, tail(3, 30));
+    await h.scan();
+    const other = agyFile(remote.first.agy, id);
+    mkdirSync(dirname(other), { recursive: true });
+    cpSync(live, other);
+    await remote.scan();
+    const mirror = h.at("data", "remotes", "box", "archive");
+    cpSync(remote.at("data", "archive"), mirror, { recursive: true });
+    h.set({}, { machines: { box: { host: "box" } } });
+    await h.scan();
+
+    const rewrite = short.trimEnd().split("\n").map((line) => JSON.parse(line));
+    if (growing === "other copy") rewrite[1].output_tokens = 99;
+    writeFileSync(live, jsonl(rewrite));
+    await h.scan();
+    assert.deepEqual(total(h), { q: 2, o: 50 });
+    if (growing === "rewritten copy") {
+      appendFileSync(live, tail(3, 77));
+    } else {
+      // The mirror has the newer own record. Changing its mtime does
+      // not affect which records it owns.
+      rmSync(h.first.agy, { recursive: true });
+      appendFileSync(other, tail(4, 9));
+      await remote.scan();
+      cpSync(remote.at("data", "archive"), mirror, { recursive: true });
+      const archived = agyFile(join(mirror, "agy"), id) + ".zst";
+      const older = new Date("2026-11-01T00:00:00Z");
+      utimesSync(archived, older, older);
+    }
+    await h.scan();
+    const incremental = total(h);
+    rmSync(h.at("data", "usage.db"));
+    await h.scan();
+    const fresh = total(h);
+    assert.deepEqual(fresh, growing === "rewritten copy" ? { q: 2, o: 97 } : { q: 3, o: 59 });
+    assert.deepEqual(incremental, fresh);
+  });
+}
+
+test("an unreadable replay archive leaves its repair pending and other sessions advance", async () => {
+  const h = makeRoots();
+  const extra = h.at("extra");
+  const id = sid(98);
+  const rows = [
+    assistant("2026-11-05T02:00:00Z", "a", { output_tokens: 20 }),
+    assistant("2026-11-05T02:00:01Z", "b", { output_tokens: 30 }),
+  ];
+  h.set({ claude: [{ path: extra }] });
+  writeTranscript(h.first.claude, "one", id, rows);
+  await h.scan();
+  writeTranscript(extra, "two", id, rows);
+  await h.scan();
+
+  const [key] = readdirSync(h.at("data", "archive", "roots"));
+  const archived = h.at("data", "archive", "roots", key, "claude", "two", `${id}.jsonl.zst`);
+  const saved = readFileSync(archived);
+  // Leave the cursor size intact so only replay needs to decode this archive.
+  writeFileSync(archived, Buffer.alloc(saved.length));
+  rmSync(extra, { recursive: true });
+  h.set();
+  writeTranscript(h.first.claude, "one", id, rows.slice(0, 1));
+  const blocked = await h.scan();
+  assert.equal(blocked.rootErrors.length, 1);
+  assert.match(blocked.rootErrors[0].error, /zstd|frame|Unknown/i);
+
+  writeTranscript(h.first.claude, "one", sid(99), [
+    assistant("2026-11-05T02:00:02Z", "c", { output_tokens: 7 }),
+  ]);
+  assert.equal((await h.scan()).rootErrors.length, 1);
+  assert.deepEqual(total(h), { q: 2, o: 27 });
+
+  writeFileSync(archived, saved);
+  assert.deepEqual((await h.scan()).rootErrors, []);
+  assert.deepEqual(total(h), { q: 3, o: 57 });
+});
+
+const growthCases = [
+  ["agy", "legacy mirror", "before", "primary", true, 1],
+  ["agy", "legacy mirror", "after", "primary", false, 1],
+  ["agy", "published mirror", "after", "peer", true, 2],
+  ["codex", "extra root", "after", "primary", false, 2],
+  ["claude", "extra root", "after", "peer", true, 1],
+  ["codex", "published mirror", "before", "peer", true, 1],
+  ["claude", "extra root", "before", "primary", true, 1],
+];
+
+for (const [provider, location, arrival, growing, rebuild, rewrites, archiveOnly] of growthCases.flatMap((row) => [[...row, false], [...row, true]])) {
+  test(`${provider} growth of ${growing} after ${rewrites} rewrite(s), ${location} added ${arrival}${rebuild ? ", with rebuilds" : ""}${archiveOnly ? ", archive only" : ""}`, async () => {
+    const h = makeRoots(), remote = makeRoots();
+    const id = sid(96);
+    const at = "2026-11-05T02:00:00Z";
+    const relative = {
+      agy: agyFile("", id),
+      codex: `rollout-${id}.jsonl`,
+      claude: join("one", `${id}.jsonl`),
+    }[provider];
+    const head = {
+      agy: [{ step_index: 0, source: "USER_EXPLICIT", type: "USER_INPUT", status: "DONE", created_at: at, content: "task" }],
+      codex: [{ type: "session_meta", timestamp: at, payload: { id } }],
+      claude: [user(at, "task", { sessionId: id })],
+    }[provider];
+    const request = (n, output, ts = at) => ({
+      agy: { step_index: n, source: "MODEL", type: "PLANNER_RESPONSE", status: "DONE", created_at: ts, input_tokens: 10, output_tokens: output },
+      codex: { type: "token_usage_record", timestamp: ts, payload: { response_id: `record-${n}`, usage: { input_tokens: 10, output_tokens: output } } },
+      claude: assistant(ts, `record-${n}`, { input_tokens: 10, output_tokens: output }, { rec: { sessionId: id, uuid: `record-${n}` } }),
+    })[provider];
+    const old = [...head, request(1, 20), request(2, 30)];
+    const short = old.slice(0, -1);
+    const mirror = location !== "extra root";
+    const peerRoot = mirror ? remote.first[provider] : h.at("extra");
+    const primary = join(h.first[provider], relative), peer = join(peerRoot, relative);
+    const put = (path, rows) => {
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, jsonl(rows));
+    };
+    const figures = (home) => query(home, `SELECT files.source, files.root, requests.line, input, output
+      FROM requests JOIN files ON files.id = requests.file_id ORDER BY message_id`);
+    const verify = async (config = h.config()) => {
+      const current = figures(h);
+      for (const archive of [false, true]) {
+        const fresh = h.config();
+        fresh.database = h.at("data", "fresh.db");
+        if (archive) {
+          fresh.providers[provider].transcripts = h.at("absent");
+          for (const root of fresh.providers[provider].roots ?? []) root.path = null;
+        }
+        await scan(fresh);
+        const snapshot = figures({ at: () => fresh.database });
+        if (rewritten) assert.deepEqual(current, snapshot);
+        else assert.deepEqual(current.map((r) => r.output), snapshot.map((r) => r.output));
+        rmSync(fresh.database);
+      }
+      if (rebuild) {
+        rmSync(config.database);
+        await scan(config);
+      }
+    };
+    let rewritten = false;
+    const advance = async () => {
+      await h.scan();
+      await verify();
+    };
+    // For peer growth, the primary holds the old tail and the peer is the one
+    // that rewrites. A machine's own rotate() supplies the mirror generation.
+    const writer = growing === "primary" ? primary : peer;
+    const other = writer === primary ? peer : primary;
+    const parent = h.at("data", "remotes", "box");
+    const name = location === "published mirror" ? "mirror-123456" : "archive";
+    const publish = async () => {
+      if (!mirror) return;
+      await remote.scan();
+      cpSync(remote.at("data", "archive"), join(parent, name), { recursive: true });
+      if (location === "published mirror") writeFileSync(join(parent, "archive.current"), name + "\n");
+    };
+    const configurePeer = async () => {
+      if (mirror) {
+        await publish();
+        h.set({}, { machines: { box: { host: "box" } } });
+      } else {
+        h.set({ [provider]: [{ path: peerRoot }] });
+      }
+      await advance();
+    };
+    put(writer, old);
+    if (arrival === "before") put(other, old);
+    if (writer === peer || arrival === "before") await configurePeer();
+    else await advance();
+    if (rewrites === 2) {
+      put(writer, [...short, request(2, 31), request(3, 5)]);
+      if (writer === peer) await publish();
+      rewritten = true;
+      await advance();
+    }
+    put(writer, short);
+    if (writer === peer) await publish();
+    rewritten = true;
+    await advance();
+    if (arrival === "after") {
+      put(other, old);
+      await configurePeer();
+    }
+
+    const config = h.config();
+    const root = config.providers[provider].roots?.[0];
+    const peerArchive = mirror ? join(parent, name) : h.at("data", "archive", "roots", root.key);
+    const writerArchive = join(writer === peer ? peerArchive : config.archive, provider, relative + ".zst");
+    // This timestamp sorts earlier as text and is later as an instant.
+    const newer = provider === "codex" && !mirror;
+    const growth = jsonl([request(2, 77, newer ? "2026-11-05T01:02:00-01:00" : at)]);
+    appendFileSync(writer, growth);
+    if (archiveOnly) {
+      config.providers[provider].transcripts = h.at("absent");
+      if (root) root.path = null;
+      appendChunk(writerArchive, Buffer.from(growth));
+    } else if (writer === peer) await publish();
+    // Set the mtime tiebreaker when both copies are live or both are archived.
+    const older = new Date("2026-11-01T00:00:00Z");
+    if (archiveOnly) utimesSync(writerArchive, older, older);
+    if (!mirror && !archiveOnly) utimesSync(writer, older, older);
+    await scan(config);
+    const winner = newer || (mirror ? writer === primary : writer === peer);
+    assert.deepEqual(figures(h).map((r) => r.output), [20, winner ? 77 : 30]);
+    await verify(config);
+  });
+}
+
+for (const scenario of ["host disappears", "mirror is temporarily unreadable", "mirror gains only a kept generation"]) {
+  test(`rewritten agy ownership stays consistent when the ${scenario}`, async () => {
+    const h = makeRoots(), remote = makeRoots();
+    const id = "conv-x";
+    const live = agyFile(h.first.agy, id), other = agyFile(remote.first.agy, id);
+    const row = (step_index, output_tokens, second = step_index) => jsonl([
+      { step_index, source: "MODEL", type: "PLANNER_RESPONSE", status: "DONE", created_at: `2026-11-05T02:00:0${second}Z`, input_tokens: 10, output_tokens },
+    ]);
+    agySession(h.first.agy, id, 20);
+    const head = readFileSync(live, "utf8");
+    appendFileSync(live, row(2, 30));
+    mkdirSync(dirname(other), { recursive: true });
+    if (scenario === "mirror gains only a kept generation") writeFileSync(other, head + row(2, 77, 3));
+    else cpSync(live, other);
+    await remote.scan();
+    const mirror = h.at("data", "remotes", "box", "archive");
+    const publish = () => cpSync(remote.at("data", "archive"), mirror, { recursive: true });
+    publish();
+    h.set({}, { machines: { box: { host: "box" } } });
+    await h.scan();
+
+    if (scenario === "host disappears") {
+      writeFileSync(live, head);
+      await h.scan();
+      appendFileSync(live, row(2, 77));
+      await h.scan();
+      const grown = readFileSync(live);
+      const state = () => query(h, "SELECT live FROM files WHERE source = 'local'")[0].live;
+      const check = async (expectedLive) => {
+        assert.equal((await h.scan()).records, 0);
+        assert.equal(state(), expectedLive);
+        assert.deepEqual(total(h), { q: 2, o: 97 });
+      };
+      rmSync(live);
+      await check(0);
+      writeFileSync(live, grown);
+      await check(1);
+      const time = new Date(0);
+      utimesSync(live, time, time);
+      await check(1);
+      utimesSync(join(mirror, "agy", agyFile("", id)) + ".zst", time, time);
+      await check(1);
+    } else if (scenario === "mirror gains only a kept generation") {
+      assert.deepEqual(total(h), { q: 2, o: 50 });
+      const archived = agyFile(join(mirror, "agy"), id) + ".zst";
+      const unchanged = statSync(archived);
+      writeFileSync(other, "");
+      assert.equal((await remote.scan()).generations, 1);
+      publish();
+      assert.equal(statSync(archived).ino, unchanged.ino);
+      assert.equal(statSync(archived).mtimeMs, unchanged.mtimeMs);
+      assert.ok(existsSync(archived.replace(/\.jsonl\.zst$/, ".g1.jsonl.zst")));
+      assert.equal((await h.scan()).records, 0);
+    } else {
+      writeFileSync(other, head + row(2, 77) + row(3, 5));
+      await remote.scan();
+      publish();
+      await h.scan();
+      const version = join(mirror, "VERSION");
+      writeFileSync(version, "99\n");
+      appendFileSync(live, row(3, 40));
+      assert.equal((await h.scan()).machineErrors.length, 1);
+      publish();
+      assert.deepEqual((await h.scan()).machineErrors, []);
+    }
+    const incremental = total(h);
+    rmSync(h.at("data", "usage.db"));
+    await h.scan();
+    assert.deepEqual(incremental, total(h));
+    rmSync(h.at("data", "usage.db"));
+    const archiveOnly = h.config();
+    archiveOnly.providers.agy.transcripts = h.at("absent");
+    await scan(archiveOnly);
+    assert.deepEqual(incremental, total(h));
+    assert.deepEqual(incremental, scenario === "mirror is temporarily unreadable" ? { q: 3, o: 90 } : { q: 2, o: 97 });
+
+    if (scenario !== "host disappears") return;
+    writeFileSync(live, "");
+    await h.scan();
+    assert.deepEqual(total(h), { q: 2, o: 50 });
+    rmSync(h.at("data", "usage.db"));
+    await h.scan();
+    assert.deepEqual(total(h), { q: 2, o: 50 });
+  });
+}
+
+for (const [name, mirror, remainder, unavailable] of [
+  ["an empty first root", false, "", false],
+  ["an unfinished line in the first root", false, "{", false],
+  ["an empty host copy beside a mirror", true, "", false],
+  ["an empty host copy while its mirror is unreadable", true, "", true],
+]) {
+  test(`a first rewrite to ${name} recovers the other copy's requests`, async () => {
+    const h = makeRoots();
+    const id = sid(100);
+    const rows = [
+      assistant("2026-11-05T02:00:00Z", "first", { output_tokens: 20 }),
+      assistant("2026-11-05T02:00:01Z", "second", { output_tokens: 30 }),
+    ];
+    const local = writeTranscript(h.first.claude, "one", id, rows);
+    await h.scan();
+    const version = h.at("data", "remotes", "box", "archive", "VERSION");
+    if (mirror) {
+      const remote = makeRoots();
+      writeTranscript(remote.first.claude, "two", id, rows);
+      await remote.scan();
+      cpSync(remote.at("data", "archive"), dirname(version), { recursive: true });
+      h.set({}, { machines: { box: { host: "box" } } });
+    } else {
+      writeTranscript(h.at("extra"), "two", id, rows);
+      h.set({ claude: [{ path: "extra" }] });
+    }
+    await h.scan();
+    assert.deepEqual(total(h), { q: 2, o: 50 });
+    assert.deepEqual(query(h, "SELECT DISTINCT path FROM requests JOIN files ON files.id = file_id"),
+      [{ path: join("one", `${id}.jsonl`) }]);
+
+    const savedVersion = unavailable ? readFileSync(version) : null;
+    if (unavailable) writeFileSync(version, "99\n");
+    writeFileSync(local, remainder);
+    const rewrite = await h.scan();
+    assert.equal(rewrite.generations, 1);
+    assert.equal(rewrite.files, 0);
+    if (unavailable) {
+      assert.deepEqual(rewrite.machineErrors.map((e) => e.machine), ["box"]);
+      rmSync(local);
+      writeFileSync(version, savedVersion);
+    } else assert.deepEqual(total(h), { q: 2, o: 50 });
+    const recovered = await h.scan();
+    assert.deepEqual(recovered.machineErrors, []);
+    assert.equal(recovered.records + recovered.generations + recovered.files, 0);
+    const incremental = total(h);
+    rmSync(h.at("data", "usage.db"));
+    await h.scan();
+    const fresh = total(h);
+    assert.deepEqual(fresh, { q: 2, o: 50 });
+    assert.deepEqual(incremental, fresh);
+  });
+}
