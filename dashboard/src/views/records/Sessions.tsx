@@ -57,10 +57,10 @@ export function Sessions({ F, variant }: { F: Fact[]; variant: "console" | "donu
           <tbody>{rows.map((r) => {
             const name = M.projects[r.x.p];
             const metadata = [
+              r.x.sdk ? "SDK" : "",
               M.providers.length > 1 ? M.providers[r.x.pr ?? 0] : "",
               M.machines.length > 1 ? M.machines[r.x.mc ?? 0] : "",
               r.x.subs.length ? L.nSubs(r.x.subs.length) : "",
-              r.x.sdk ? "SDK" : "",
               r.lapses ? L.nLapses(r.lapses) : "",
             ].filter(Boolean).join(" · ");
             return (

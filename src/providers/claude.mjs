@@ -255,7 +255,7 @@ export function createIngester(db, timeZone, hasFile = () => false) {
     // Read before repeated records are skipped, as each copy of a transcript holds its own titles.
     // Titles are printed in a terminal too, so control characters become spaces.
     const sdk = file.kind === "main" && !foreign
-      ? firstLine((sdkPrompt(rec) ?? "").replace(/[\r\u2028\u2029]/g, "\n").replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]+/g, " "))?.replace(/[\uD800-\uDBFF]$/, "") : null;
+      ? firstLine((sdkPrompt(rec) ?? "").replace(/[\r\v\f\x85\u2028\u2029]/g, "\n").replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]+/g, " "))?.replace(/[\uD800-\uDBFF]$/, "") : null;
     if (sdk) q.sdkTitle.run(file.id, line, session, sdk, Date.parse(rec.timestamp) || null, file.id);
     if (rec.type === "api-request") {
       if (!(foreign && hasFile(rec.sessionId)) && typeof rec.id === "string" && rec.id && rec.timestamp) {

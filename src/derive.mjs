@@ -587,9 +587,10 @@ export function derive(db, config, { dirtySessions = null, full = false, failedS
   for (const s of db.prepare("SELECT id, project_id FROM sessions WHERE project_id IS NOT NULL").all()) existingIds.set(s.id, s.project_id);
   const titles = db.prepare("SELECT kind, title FROM titles WHERE file_id = ? ORDER BY line DESC");
   const firstOwner = db.prepare("SELECT text FROM owner_messages WHERE session_id = ? AND kind = 'typed' ORDER BY ts, line LIMIT 1");
-  // The first SDK prompt of a session, over all its copies: the copy standing for it may lack the start.
-  const firstSdk = db.prepare(`SELECT t.title FROM files f JOIN titles t ON t.file_id = f.id AND t.kind = 'sdk'
-    WHERE f.session_id = ? AND f.kind = 'main' ORDER BY t.ts_ms IS NULL, t.ts_ms, ${COPY_ORDER} LIMIT 1`);
+  // For a session its standing copy gives no name: a name any copy holds, else the first SDK prompt over all copies.
+  const otherTitle = db.prepare(`SELECT t.kind, t.title FROM files f JOIN titles t ON t.file_id = f.id
+    WHERE f.session_id = ? AND f.kind = 'main'
+    ORDER BY CASE t.kind WHEN 'custom' THEN 0 WHEN 'ai' THEN 1 ELSE 2 END, t.ts_ms IS NULL, t.ts_ms, ${COPY_ORDER}, t.line DESC LIMIT 1`);
   // The host's latest cost record of a session: the one furthest into any copy of its transcript.
   const lastCost = db.prepare(`SELECT c.* FROM cost_states c JOIN files f ON f.id = c.file_id AND f.kind = 'main'
     WHERE f.session_id = ? ORDER BY c.line DESC, ${COPY_ORDER} LIMIT 1`);
@@ -733,9 +734,9 @@ export function derive(db, config, { dirtySessions = null, full = false, failedS
 
       const t = titles.all(f.id);
       const named = t.find((x) => x.kind === "custom")?.title ?? t.find((x) => x.kind === "ai")?.title ?? (firstOwner.get(f.session_id)?.text ? firstLine(firstOwner.get(f.session_id).text) : null);
-      // With no name and no words of the owner's, the prompt an SDK call started the session with; marked, as the owner did not type it.
-      const sdkTitle = named === null ? firstSdk.get(f.session_id)?.title ?? null : null;
-      const title = named ?? sdkTitle;
+      // An SDK prompt is marked, as the owner did not type it.
+      const other = named === null ? otherTitle.get(f.session_id) : undefined;
+      const title = named ?? other?.title ?? null;
 
       const c = rawOf(f.session_id);
       let cost = null;
@@ -799,7 +800,7 @@ export function derive(db, config, { dirtySessions = null, full = false, failedS
           estimated = 1;
         }
       }
-      upsert.run(f.session_id, f.source, f.root, f.provider, f.path.split(sep)[0], f.cwd, project, resolved.id, title, sdkTitle === null ? 0 : 1, f.first_ts, f.last_ts, cost,
+      upsert.run(f.session_id, f.source, f.root, f.provider, f.path.split(sep)[0], f.cwd, project, resolved.id, title, other?.kind === "sdk" ? 1 : 0, f.first_ts, f.last_ts, cost,
         c ? (c.incomplete ? 1 : 0) : null, estimated, check ? JSON.stringify(check) : null, api, tool, added, removed, carriedFrom, models ? JSON.stringify(models) : null, tokens ? JSON.stringify(tokens) : null);
     }
     putMeta.run("derive_key", deriveKey);

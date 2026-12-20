@@ -135,7 +135,7 @@ test("an SDK title comes from the session's own first prompt, as plain text", ()
   writeTranscript(home.transcripts, "slug", command, [sdk(1, "<command-message>review</command-message>\n<command-name>/review</command-name>\n<command-args>the <em> diff</command-args>"), assistant(t(2), "m43", {})]);
   writeTranscript(home.transcripts, "slug", about, [sdk(1, "<command-name>/review</command-name> is the tag to document"), assistant(t(2), "m44", {})]);
   writeTranscript(home.transcripts, "slug", cut, [sdk(1, `${"x".repeat(79)}🚀`), assistant(t(2), "m45", {})]);
-  writeTranscript(home.transcripts, "slug", between, [sdk(1, "<system-reminder>a</system-reminder>\u2028Prose\n<system-reminder>b</system-reminder>"), assistant(t(2), "m46", {})]);
+  writeTranscript(home.transcripts, "slug", between, [sdk(1, "<system-reminder>a</system-reminder>\u0085Prose\n<system-reminder>b</system-reminder>"), assistant(t(2), "m46", {})]);
   home.run("scan");
   assert.deepEqual(rows(home, "SELECT id, title FROM sessions ORDER BY id"), [
     { id: fork, title: "Fork prompt" }, { id: caveat, title: "Caveat: review the diff" }, { id: control, title: "Review [31m this" },

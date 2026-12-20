@@ -215,7 +215,12 @@ test("an SDK title does not depend on which copy of a session was read first", a
   await h.scan();
   writeTranscript(h.first.claude, "alpha", sid(3), [{ ...early }, ...three(1)]);
   await h.scan();
-  const both = [one, { id: sid(2), title: "Prompt 1", sdk_title: 1 }, { id: sid(3), title: "Prompt 1", sdk_title: 1 }];
+  // Session 4's name is only in its shorter copy.
+  const four = (m) => later(m).map((r) => ({ ...r, uuid: `${r.uuid}-4`, message: { ...r.message, ...(r.message.id ? { id: `${r.message.id}-4` } : {}) } }));
+  writeTranscript(h.first.claude, "alpha", sid(4), [...four(1), { type: "custom-title", customTitle: "Named" }]);
+  writeTranscript(slot, "alpha", sid(4), [...four(1), ...four(2)]);
+  await h.scan();
+  const both = [one, { id: sid(2), title: "Prompt 1", sdk_title: 1 }, { id: sid(3), title: "Prompt 1", sdk_title: 1 }, { id: sid(4), title: "Named", sdk_title: 0 }];
   assert.deepEqual(titles(), both);
   rmSync(h.at("data", "usage.db"));
   await h.scan();
