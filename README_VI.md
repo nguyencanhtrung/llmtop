@@ -63,6 +63,7 @@ llmtop sao chép bản ghi mới vào kho cục bộ chỉ ghi thêm và lập c
 ## Tính năng
 
 - **Mức sử dụng và chi phí.** Theo dõi token, chi phí, cache tiết kiệm và tốc độ theo provider.
+- **Nhìn lại phiên.** Dùng `llmtop digest` để xem tin nhắn của người dùng trước khi nén context và tìm kiếm qua nhiều phiên. [Hướng dẫn lệnh](docs/command.md#session-digest).
 - **Nhiều server.** Đồng bộ qua SSH/rsync, lọc theo máy và xem trạng thái đồng bộ. [Thiết lập](docs/multiple-servers-vi.md).
 - **Xu hướng dự án.** So sánh token đầu ra và chi phí theo ngày, dự án hoặc model.
 - **Định danh repository.** Tách riêng các repository trùng tên thư mục theo định danh Git remote trên một máy và nhiều máy, khôi phục định danh cho các phiên `git worktree` đã xóa qua path ledger cục bộ, con trỏ worktree và metadata push/PR, đồng thời gộp mirror hoặc repo đổi tên bằng `projectAliases`. [Chi tiết](docs/multiple-servers-vi.md#c%C3%A1ch-t%C3%ADnh).
