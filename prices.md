@@ -27,5 +27,6 @@ When `scan` reports that a model misses this table, run `node bin/llmtop.mjs pri
 | gemini-4-carbon | 2026-11-01 | 2 | 10 | 0.10 | 2 | 2 |
 | gemini-4-carbon | 2026-12-01 | 4 | 20 | 0.20 | 4 | 4 |
 | gemini-4-hydrogen | 2026-10-01 | 1.50 | 7.50 | 0.075 | 1.50 | 1.50 |
+| gemini-4-hydrogen-tiered | 2026-10-01 | 1.50 | 7.50 | 0.075 | 1.50 | 1.50 |
 | gemini-helium | 2026-12-01 | 1.50 | 7.50 | 0.075 | 1.50 | 1.50 |
 | gemini-4-argon | 2026-12-01 | 4 | 20 | 0.20 | 4 | 4 |
