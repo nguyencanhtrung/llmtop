@@ -105,7 +105,8 @@
   grid-area: 1 / 1 / 2 / 2;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
-  padding: var(--space-2) var(--space-4);
+  /* The bar spans the window; its content lines up with .wrap. */
+  padding: var(--space-2) max(var(--gutter), calc((100% - var(--content-max)) / 2));
   background: var(--panel);
   border-bottom: 1px solid var(--line);
 }
