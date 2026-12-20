@@ -210,7 +210,7 @@ test("an SDK title does not depend on which copy of a session was read first", a
   await h.scan();
   // For session 3 the longer copy is read first, with an earlier record both copies hold.
   const early = { type: "system", subtype: "note", uuid: "u-three-0", timestamp: "2026-11-03T00:59:00Z" };
-  const three = (m) => later(m).map((r) => ({ ...r, uuid: `${r.uuid}-3`, timestamp: r.timestamp.replace("11-02", "11-03"), message: { ...r.message, ...(r.message.id ? { id: `${r.message.id}-3` } : {}) } }));
+  const three = (m) => later(m).map((r) => ({ ...r, uuid: `${r.uuid}-3`, timestamp: r.timestamp.replace(/T01:0(\d):00Z/, (_, n) => `T01:01:00${n === "1" ? "" : `.${n}00`}Z`).replace("11-02", "11-03"), message: { ...r.message, ...(r.message.id ? { id: `${r.message.id}-3` } : {}) } }));
   writeTranscript(slot, "alpha", sid(3), [{ ...early }, ...three(2), ...three(3)]);
   await h.scan();
   writeTranscript(h.first.claude, "alpha", sid(3), [{ ...early }, ...three(1)]);

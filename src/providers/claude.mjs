@@ -89,8 +89,9 @@ export function ownerText(rec) {
 }
 
 // The prompt of a turn an SDK call started (`claude -p`), or null: it can name a session, but it is never the owner's.
-// Only the host's own tagged blocks are dropped: prose or markup that resembles them is the prompt's.
-const HOST_BLOCK = /^<(system-reminder|task-notification|local-command-(caveat|stdout|stderr)|bash-(input|stdout|stderr))>/;
+// Only text that is a whole host block or slash command is read as one: other markup is the prompt's own.
+const HOST_BLOCK = /^<(system-reminder|task-notification|local-command-(?:caveat|stdout|stderr)|bash-(?:input|stdout|stderr))>[^]*<\/\1>$/;
+const COMMAND_BLOCKS = /^(?:<(command-[a-z]+)>[^<]*<\/\1>\s*)+$/;
 export const sdkPrompt = (rec) => (rec.turnOrigin === "sdk" ? promptText(rec, true) : null);
 
 function promptText(rec, sdk = false) {
@@ -103,13 +104,13 @@ function promptText(rec, sdk = false) {
   for (const raw of blocks) {
     const text = raw.trim();
     if (!text) continue;
-    const command = (!sdk || text.startsWith("<command-")) && text.match(/<command-name>([^<]*)<\/command-name>/);
+    const command = (!sdk || COMMAND_BLOCKS.test(text)) && text.match(/<command-name>([^<]*)<\/command-name>/);
     if (command) {
       const args = text.match(/<command-args>([\s\S]*?)<\/command-args>/)?.[1].trim();
       kept.push(args ? `${command[1]} ${args}` : command[1]);
       continue;
     }
-    if (text.startsWith("<command-message>") || (sdk ? HOST_BLOCK.test(text) : NOT_OWNER.some((p) => text.startsWith(p)))) continue;
+    if (sdk ? HOST_BLOCK.test(text) : text.startsWith("<command-message>") || NOT_OWNER.some((p) => text.startsWith(p))) continue;
     kept.push(text);
   }
   return kept.length ? kept.join("\n\n") : null;
@@ -159,7 +160,7 @@ export function createIngester(db, timeZone, hasFile = () => false) {
       lines_added, lines_removed, model_usage) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
     title: db.prepare("INSERT OR REPLACE INTO titles(file_id, line, session_id, kind, title) VALUES (?, ?, ?, ?, ?)"),
     // Only the first SDK prompt of a transcript names it.
-    sdkTitle: db.prepare(`INSERT INTO titles(file_id, line, session_id, kind, title, ts) SELECT ?, ?, ?, 'sdk', ?, ?
+    sdkTitle: db.prepare(`INSERT INTO titles(file_id, line, session_id, kind, title, ts_ms) SELECT ?, ?, ?, 'sdk', ?, ?
       WHERE NOT EXISTS (SELECT 1 FROM titles WHERE file_id = ? AND kind = 'sdk')`),
     getFileMeta: db.prepare("SELECT api_ms, target_paths, repo_url, parser_state FROM file_meta WHERE file_id = ?"),
     upsertFileMeta: db.prepare(`INSERT INTO file_meta(file_id, api_ms, target_paths, repo_url, parser_state) VALUES (?, ?, ?, ?, ?)
@@ -254,8 +255,8 @@ export function createIngester(db, timeZone, hasFile = () => false) {
     // Read before repeated records are skipped, as each copy of a transcript holds its own titles.
     // Titles are printed in a terminal too, so control characters become spaces.
     const sdk = file.kind === "main" && !foreign
-      ? firstLine((sdkPrompt(rec) ?? "").replace(/\r/g, "\n").replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]+/g, " ")) : null;
-    if (sdk) q.sdkTitle.run(file.id, line, session, sdk, rec.timestamp ?? null, file.id);
+      ? firstLine((sdkPrompt(rec) ?? "").replace(/\r/g, "\n").replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]+/g, " "))?.replace(/[\uD800-\uDBFF]$/, "") : null;
+    if (sdk) q.sdkTitle.run(file.id, line, session, sdk, Date.parse(rec.timestamp) || null, file.id);
     if (rec.type === "api-request") {
       if (!(foreign && hasFile(rec.sessionId)) && typeof rec.id === "string" && rec.id && rec.timestamp) {
         const tsMs = Date.parse(rec.timestamp);
