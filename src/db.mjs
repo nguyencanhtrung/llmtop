@@ -52,7 +52,7 @@ CREATE INDEX compactions_file ON compactions(file_id);
 CREATE TABLE cost_states(file_id INTEGER, line INTEGER, session_id TEXT, start_ms INTEGER, cost REAL,
   incomplete INTEGER, api_ms INTEGER, tool_ms INTEGER, lines_added INTEGER, lines_removed INTEGER,
   model_usage TEXT, PRIMARY KEY(file_id, line));
-CREATE TABLE titles(file_id INTEGER, line INTEGER, session_id TEXT, kind TEXT, title TEXT, PRIMARY KEY(file_id, line));
+CREATE TABLE titles(file_id INTEGER, line INTEGER, session_id TEXT, kind TEXT, title TEXT, ts TEXT, PRIMARY KEY(file_id, line));
 CREATE TABLE sessions(id TEXT PRIMARY KEY, source TEXT NOT NULL DEFAULT 'local', root TEXT NOT NULL DEFAULT '', provider TEXT, slug TEXT, cwd TEXT, project TEXT, project_id TEXT, title TEXT, sdk_title INTEGER, first_ts TEXT,
   last_ts TEXT, cost REAL, cost_incomplete INTEGER, cost_estimated INTEGER, price_check TEXT, api_ms INTEGER, tool_ms INTEGER,
   lines_added INTEGER, lines_removed INTEGER, carried_from TEXT,

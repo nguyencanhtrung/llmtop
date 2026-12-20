@@ -587,9 +587,9 @@ export function derive(db, config, { dirtySessions = null, full = false, failedS
   for (const s of db.prepare("SELECT id, project_id FROM sessions WHERE project_id IS NOT NULL").all()) existingIds.set(s.id, s.project_id);
   const titles = db.prepare("SELECT kind, title FROM titles WHERE file_id = ? ORDER BY line DESC");
   const firstOwner = db.prepare("SELECT text FROM owner_messages WHERE session_id = ? AND kind = 'typed' ORDER BY ts, line LIMIT 1");
-  // The first SDK prompt of a session, from the copy that reaches furthest back: the copy standing for it may lack the start.
+  // The first SDK prompt of a session, over all its copies: the copy standing for it may lack the start.
   const firstSdk = db.prepare(`SELECT t.title FROM files f JOIN titles t ON t.file_id = f.id AND t.kind = 'sdk'
-    WHERE f.session_id = ? AND f.kind = 'main' ORDER BY f.own_first IS NULL, f.own_first, ${COPY_ORDER} LIMIT 1`);
+    WHERE f.session_id = ? AND f.kind = 'main' ORDER BY t.ts IS NULL, t.ts, ${COPY_ORDER} LIMIT 1`);
   // The host's latest cost record of a session: the one furthest into any copy of its transcript.
   const lastCost = db.prepare(`SELECT c.* FROM cost_states c JOIN files f ON f.id = c.file_id AND f.kind = 'main'
     WHERE f.session_id = ? ORDER BY c.line DESC, ${COPY_ORDER} LIMIT 1`);
