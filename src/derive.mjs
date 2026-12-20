@@ -589,8 +589,8 @@ export function derive(db, config, { dirtySessions = null, full = false, failedS
   const firstOwner = db.prepare("SELECT text FROM owner_messages WHERE session_id = ? AND kind = 'typed' ORDER BY ts, line LIMIT 1");
   // For a session with an SDK prompt and no name in its standing copy: a name another copy holds, else the first such prompt.
   const otherTitle = db.prepare(`SELECT t.kind, t.title FROM files f JOIN titles t ON t.file_id = f.id
-    WHERE f.session_id = ?1 AND f.kind = 'main'
-      AND EXISTS (SELECT 1 FROM files p JOIN titles s ON s.file_id = p.id WHERE p.session_id = ?1 AND p.kind = 'main' AND s.kind = 'sdk')
+    WHERE f.session_id = ? AND f.kind = 'main'
+      AND EXISTS (SELECT 1 FROM files p JOIN titles s ON s.file_id = p.id WHERE p.session_id = f.session_id AND p.kind = 'main' AND s.kind = 'sdk')
     ORDER BY CASE t.kind WHEN 'custom' THEN 0 WHEN 'ai' THEN 1 ELSE 2 END, t.ts_ms IS NULL, t.ts_ms, ${COPY_ORDER}, t.line DESC LIMIT 1`);
   // The host's latest cost record of a session: the one furthest into any copy of its transcript.
   const lastCost = db.prepare(`SELECT c.* FROM cost_states c JOIN files f ON f.id = c.file_id AND f.kind = 'main'
