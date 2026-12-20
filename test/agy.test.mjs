@@ -201,6 +201,71 @@ test("agy extracts working time, line diffs, content error markers, skills, and 
   assert.equal(u.total.rebuild.idle.tokens, 25000);
 });
 
+test("agy scan cuts preserve timing, tool and skill errors, and models through archive rebuilds", (t) => {
+  const at = (s) => `2026-11-26T02:00:${s}Z`;
+  const rows = [
+    { step_index: 0, type: "USER_INPUT", created_at: at("00"), content: "Run tool" },
+    { step_index: 1, type: "PLANNER_RESPONSE", created_at: at("04"), tool_calls: [
+      { name: "read_file", args: { Path: "skills/example/SKILL.md" } },
+    ] },
+    { step_index: 2, type: "GENERIC", created_at: at("06"), status: "ERROR" },
+    { step_index: 3, type: "PLANNER_RESPONSE", model: "example-a" },
+    { step_index: 4, type: "CHECKPOINT", created_at: at("08"), input_tokens: 100 },
+    { step_index: 5, type: "PLANNER_RESPONSE", created_at: at("11"), model: "example-b", input_tokens: 200 },
+  ];
+  const scan = (home) => {
+    const result = home.run("scan");
+    assert.equal(result.code, 0, result.stderr);
+  };
+  const dbPath = (home) => join(home.dir, "data", "usage.db");
+  const figures = (home) => {
+    const db = new DatabaseSync(dbPath(home), { readOnly: true });
+    try {
+      const values = (sql) => db.prepare(sql).all().map(Object.values);
+      return {
+        time: values("SELECT api_ms, tool_ms FROM sessions"),
+        tools: values("SELECT name, is_error FROM tool_calls ORDER BY line, id"),
+        skills: values("SELECT name, is_error FROM skills ORDER BY line, id"),
+        models: values("SELECT model FROM requests ORDER BY line"),
+      };
+    } finally {
+      db.close();
+    }
+  };
+  const ingest = (cut) => {
+    const home = makeAgyHome();
+    t.after(() => rmSync(home.dir, { recursive: true }));
+    const logs = join(home.agyHome, "brain", "conv-cut", ".system_generated", "logs");
+    mkdirSync(logs, { recursive: true });
+    const file = join(logs, "transcript.jsonl");
+    writeFileSync(file, jsonl(rows.slice(0, cut)));
+    scan(home);
+    if (cut < rows.length) {
+      appendFileSync(file, jsonl(rows.slice(cut)));
+      scan(home);
+    }
+    return home;
+  };
+
+  const single = figures(ingest(rows.length));
+  assert.deepEqual(single, {
+    time: [[7000, 2000]],
+    tools: [["read_file", 1]],
+    skills: [["example", 1]],
+    models: [["example-a"], ["example-b"]],
+  });
+  const results = [];
+  for (let cut = 1; cut < rows.length; cut++) {
+    const home = ingest(cut);
+    const incremental = figures(home);
+    rmSync(home.agyHome, { recursive: true });
+    rmSync(dbPath(home));
+    scan(home);
+    results.push({ cut, incremental, rebuilt: figures(home) });
+  }
+  assert.deepEqual(results, results.map(({ cut }) => ({ cut, incremental: single, rebuilt: single })));
+});
+
 test("agy launched from a non-git folder resolves to the target git repo it edits", () => {
   const home = makeAgyHome();
   const parent = join(home.dir, "umbrella");
@@ -248,7 +313,7 @@ test("agy counts the tokens of the call that wrote a compaction's summary, once,
   ]));
   assert.equal(home.run("scan").code, 0);
 
-  // The scan resumes between the two lines: the model must come from the stored request.
+  // The model must survive the scan cut between the response and the checkpoint.
   appendFileSync(file, jsonl([
     { step_index: 2, source: "SYSTEM", type: "CHECKPOINT", status: "DONE", created_at: at("20"), content: "# Resuming from a compaction\nSynthetic summary.", input_tokens: 5000, cache_read_tokens: 510000, output_tokens: 4000 },
     { step_index: 3, source: "MODEL", type: "PLANNER_RESPONSE", status: "DONE", created_at: at("30"), model: "gemini-4-neon-high", input_tokens: 25000, cache_read_tokens: 0, output_tokens: 100 },
