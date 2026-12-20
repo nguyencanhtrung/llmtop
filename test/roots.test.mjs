@@ -189,6 +189,24 @@ test("a session also copied into the first root is counted once, before or after
   }
 });
 
+test("an SDK title does not depend on which copy of a session was read first", async () => {
+  const h = makeRoots();
+  const slot = h.at("slot");
+  const sdk = (m, text) => user(`2026-11-01T01:0${m}:00Z`, text, { turnOrigin: "sdk", uuid: `u-sdk-${m}` });
+  const reply = (m) => assistant(`2026-11-01T01:0${m}:30Z`, `m-sdk-${m}`, {}, { rec: { uuid: `a-sdk-${m}` } });
+  writeTranscript(h.first.claude, "alpha", sid(1), [sdk(1, "First prompt"), reply(1)]);
+  await h.scan();
+  // The longer copy now stands for the session; its first prompt was already read from the shorter one.
+  writeTranscript(slot, "alpha", sid(1), [sdk(1, "First prompt"), reply(1), sdk(2, "Later prompt"), reply(2)]);
+  h.set({ claude: [{ path: slot }] });
+  await h.scan();
+  const titles = () => query(h, "SELECT title, sdk_title FROM sessions");
+  assert.deepEqual(titles(), [{ title: "First prompt", sdk_title: 1 }]);
+  rmSync(h.at("data", "usage.db"));
+  await h.scan();
+  assert.deepEqual(titles(), [{ title: "First prompt", sdk_title: 1 }]);
+});
+
 test("a label filters usage and the dashboard to the same totals; without one, or once removed, sessions are local", async () => {
   const h = makeRoots();
   const [work, plain] = [h.at("work"), h.at("plain")];

@@ -117,6 +117,21 @@ test("an SDK prompt titles a session only when nothing else does, and never coun
   assert.equal(bySession.find((r) => r.key === only).owner, 0);
 });
 
+test("an SDK title comes from the session's own first prompt, as plain text", () => {
+  const home = makeHome();
+  const t = (m) => `2026-11-01T03:${String(m).padStart(2, "0")}:00Z`;
+  const sdk = (m, text, extra = {}) => user(t(m), text, { turnOrigin: "sdk", ...extra });
+  const [fork, caveat, control] = [sid(35), sid(36), sid(37)];
+  // The fork starts with a record of a parent transcript this machine does not hold.
+  writeTranscript(home.transcripts, "slug", fork, [sdk(1, "Parent prompt", { sessionId: sid(99) }), sdk(2, "Fork prompt"), assistant(t(3), "m35", {})]);
+  writeTranscript(home.transcripts, "slug", caveat, [sdk(1, [{ type: "text", text: "<system-reminder>note</system-reminder>" }, { type: "text", text: "Caveat: review the diff" }]), assistant(t(2), "m36", {})]);
+  writeTranscript(home.transcripts, "slug", control, [sdk(1, "Review\u001b[31m this\rOverwrite"), assistant(t(2), "m37", {})]);
+  home.run("scan");
+  assert.deepEqual(rows(home, "SELECT id, title FROM sessions ORDER BY id"), [
+    { id: fork, title: "Fork prompt" }, { id: caveat, title: "Caveat: review the diff" }, { id: control, title: "Review [31m this" },
+  ]);
+});
+
 test("costs, titles, tool calls and subagents", () => {
   const home = makeHome();
   const noCost = sid(40);

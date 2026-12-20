@@ -485,7 +485,8 @@ function worktreeLookup(dir, gitCache, remoteCache, ledger) {
   return null;
 }
 
-export const firstLine = (text) => text.split("\n").find((l) => l.trim())?.trim().slice(0, 80) ?? null;
+// Printed in a terminal as well as on the page, so control characters become spaces.
+export const firstLine = (text) => text.split(/[\r\n]/).map((l) => l.replace(/[\x00-\x1f\x7f-\x9f]+/g, " ").trim()).find(Boolean)?.slice(0, 80) ?? null;
 const sha256 = (text) => createHash("sha256").update(text).digest("hex");
 
 function expandDirtySessions(db, dirtySessions) {

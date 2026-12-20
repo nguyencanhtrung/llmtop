@@ -89,9 +89,11 @@ export function ownerText(rec) {
 }
 
 // The prompt of a turn an SDK call started (`claude -p`), or null: it can name a session, but it is never the owner's.
-export const sdkPrompt = (rec) => (rec.turnOrigin === "sdk" ? promptText(rec) : null);
+// The host's "Caveat:" note goes with commands typed in a terminal, so here the word is the prompt's own.
+const NOT_PROMPT = NOT_OWNER.filter((p) => p !== "Caveat:");
+export const sdkPrompt = (rec) => (rec.turnOrigin === "sdk" ? promptText(rec, NOT_PROMPT) : null);
 
-function promptText(rec) {
+function promptText(rec, skipped = NOT_OWNER) {
   if (rec.type !== "user" || rec.isMeta || rec.isSidechain || rec.isCompactSummary || rec.toolUseResult) return null;
   if (rec.origin?.kind && rec.origin.kind !== "human") return null;
   const content = rec.message?.content;
@@ -107,7 +109,7 @@ function promptText(rec) {
       kept.push(args ? `${command[1]} ${args}` : command[1]);
       continue;
     }
-    if (text.startsWith("<command-message>") || NOT_OWNER.some((p) => text.startsWith(p))) continue;
+    if (text.startsWith("<command-message>") || skipped.some((p) => text.startsWith(p))) continue;
     kept.push(text);
   }
   return kept.length ? kept.join("\n\n") : null;
@@ -249,6 +251,9 @@ export function createIngester(db, timeZone, hasFile = () => false) {
       q.title.run(file.id, line, session, "ai", rec.aiTitle);
       return { added: 1, ...seen };
     }
+    // Read before repeated records are skipped, as each copy of a transcript holds its own titles.
+    const sdk = file.kind === "main" && !foreign ? firstLine(sdkPrompt(rec) ?? "") : null;
+    if (sdk) q.sdkTitle.run(file.id, line, session, sdk, file.id);
     if (rec.type === "api-request") {
       if (!(foreign && hasFile(rec.sessionId)) && typeof rec.id === "string" && rec.id && rec.timestamp) {
         const tsMs = Date.parse(rec.timestamp);
@@ -379,8 +384,6 @@ export function createIngester(db, timeZone, hasFile = () => false) {
       if (file.kind === "main") {
         const typed = ownerText(rec);
         if (typed) q.owner.run(rec.uuid, file.id, line, session, rec.timestamp ?? null, "typed", typed);
-        const sdk = sdkPrompt(rec);
-        if (sdk) q.sdkTitle.run(file.id, line, session, firstLine(sdk), file.id);
         const answers = rec.toolUseResult?.answers;
         if (answers && typeof answers === "object" && !rec.isSidechain) {
           Object.values(answers).forEach((a, i) => {
