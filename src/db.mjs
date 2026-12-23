@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, renameSync, rmSync, truncateSync } from "node:fs";
+import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, renameSync, rmSync, truncateSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
@@ -200,6 +200,19 @@ function inPlace(path) {
   return { db, finish: () => db.close(), abort: () => db.close() };
 }
 
+// Makes a new database one transaction and each transaction of the scan a savepoint in it, which still rolls back on its
+// own. A commit per transcript wrote the same index pages again each time, over ten times the size of the database.
+function groupSteps(db) {
+  const exec = db.exec.bind(db);
+  const nested = { BEGIN: "SAVEPOINT step", COMMIT: "RELEASE step", ROLLBACK: "ROLLBACK TO step; RELEASE step" };
+  exec("BEGIN");
+  db.exec = (sql) => exec(Object.hasOwn(nested, sql) ? nested[sql] : sql);
+  db.endGroup = () => {
+    delete db.exec;
+    exec("COMMIT");
+  };
+}
+
 // Opens the database for a scan as { db, finish(), abort() }. A database at the current schema opens in place.
 // A missing or older one is built in `<db>.tmp` under the lock: finish() renames it over the database, so readers see
 // the previous file until the scan is done, and abort() drops it. A newer database is refused and left untouched.
@@ -235,7 +248,10 @@ export function openDb(path, { fresh = false } = {}) {
     removeDb(tmp);
     db = new DatabaseSync(tmp);
     configureDb(db);
+    // A crash drops this file (see removeDb above), so nothing in it needs to reach the disk before finish() syncs it once.
+    db.exec("PRAGMA journal_mode = MEMORY; PRAGMA synchronous = OFF");
     createSchema(db);
+    groupSteps(db);
   } catch (err) {
     drop();
     throw err;
@@ -244,8 +260,15 @@ export function openDb(path, { fresh = false } = {}) {
     db,
     finish() {
       try {
-        db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+        db.endGroup();
+        db.exec("PRAGMA journal_mode = WAL");
         close();
+        const fd = openSync(tmp, "r+");
+        try {
+          fsyncSync(fd);
+        } finally {
+          closeSync(fd);
+        }
         for (const f of [`${tmp}-wal`, `${tmp}-shm`, `${path}-wal`, `${path}-shm`]) rmSync(f, { force: true });
         renameSync(tmp, path);
       } catch (err) {

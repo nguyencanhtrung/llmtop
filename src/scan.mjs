@@ -173,6 +173,8 @@ function scanMirrors(remotes, providers) {
 async function scanInto(db, config, had, { providers, remotes, mirrors }, { onProgress = () => {} }) {
   const appendIntent = { intentPath: appendIntentPath(config), archiveRoot: config.archive };
   const reason = db.prepare("SELECT COUNT(*) n FROM files").get().n ? "update" : had ? "rebuild" : "first";
+  // Every request of an empty database gets its day and hour in this time zone, so derive has none to move.
+  if (reason !== "update") db.prepare("INSERT OR REPLACE INTO meta(key, value) VALUES ('bucket_tz', ?)").run(config.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
   const mains = new Set(db.prepare("SELECT session_id FROM files WHERE kind = 'main'").all().map((r) => r.session_id));
   const ingesters = new Map(providers.map((p) => [p.name, p.createIngester(db, config.timeZone, (id) => mains.has(id))]));
   const totals = { files: 0, bytes: 0, sessions: 0, records: 0, generations: 0, copied: 0, machineErrors: [...mirrors.errors], rootErrors: [] };
