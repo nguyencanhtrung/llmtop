@@ -227,6 +227,9 @@ test("an SDK title does not depend on which copy of a session was read first", a
   await h.scan();
   const both = [one, { id: sid(2), title: "Prompt 1", sdk_title: 1 }, { id: sid(3), title: "Prompt 1", sdk_title: 1 }, { id: sid(4), title: "Named", sdk_title: 0 }, { id: sid(5), title: null, sdk_title: 0 }];
   assert.deepEqual(titles(), both);
+  // The dashboard's rows carry the mark for a session titled from its prompt only.
+  const marks = Object.fromEntries(buildUsageRows(h.config()).sessions.map((s) => [s.id, s.sdk]));
+  assert.deepEqual(marks, Object.fromEntries([1, 2, 3, 4, 5].map((n) => [sid(n).slice(0, 8), n < 4])));
   rmSync(h.at("data", "usage.db"));
   await h.scan();
   assert.deepEqual(titles(), both);
