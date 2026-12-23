@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import fs, { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
-import { dirname, join } from "node:path";
+import { tmpdir } from "node:os";
+import { dirname, join, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -273,6 +274,10 @@ test("legacy --project name resolves across multiple checkout folder names for o
 
 test("incremental append reads only dirty repo configs and generic controls, never unchanged repos", async (t) => {
   const scratchBase = join(dirname(fileURLToPath(import.meta.url)), ".scratch");
+  if (scratchBase.startsWith(tmpdir() + sep) || scratchBase.startsWith("/tmp/") || scratchBase.startsWith("/var/tmp/")) {
+    t.skip("checkout is under a temp folder; inTmpDir reads every repo config");
+    return;
+  }
   mkdirSync(scratchBase, { recursive: true });
   const scratch = mkdtempSync(join(scratchBase, "work-"));
   const home = makeHome();
@@ -328,7 +333,6 @@ test("incremental append reads only dirty repo configs and generic controls, nev
     t.mock.restoreAll();
     syncBuiltinESMExports();
     rmSync(scratch, { recursive: true, force: true });
-    rmSync(scratchBase, { recursive: true, force: true });
   }
 });
 
@@ -362,7 +366,6 @@ test("path ledger recovers deleted worktrees and tombstones reused paths", async
     assert.equal(session(home, sid(573)).project_id, null);
   } finally {
     rmSync(scratch, { recursive: true, force: true });
-    rmSync(scratchBase, { recursive: true, force: true });
   }
 });
 
@@ -388,7 +391,6 @@ test("reverse .git/worktrees/*/gitdir recovers rm-rf worktree before first scan 
     assert.equal(session(home, sid(577)).project_id, "git:example.com/team/app");
   } finally {
     rmSync(scratch, { recursive: true, force: true });
-    rmSync(scratchBase, { recursive: true, force: true });
   }
 });
 
@@ -543,6 +545,5 @@ test("incremental scan recovers deleted worktree via relative gitdir and survive
     assert.deepEqual(session(home, sid(599)), inc);
   } finally {
     rmSync(scratch, { recursive: true, force: true });
-    rmSync(scratchBase, { recursive: true, force: true });
   }
 });
