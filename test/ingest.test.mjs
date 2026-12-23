@@ -121,7 +121,7 @@ test("an SDK title comes from the session's own first prompt, as plain text", ()
   const home = makeHome();
   const t = (m) => `2026-11-01T03:${String(m).padStart(2, "0")}:00Z`;
   const sdk = (m, text, extra = {}) => user(t(m), text, { turnOrigin: "sdk", ...extra });
-  const [fork, caveat, control, continued, typed, literal, tag, command, about, cut, between] = [35, 36, 37, 38, 39, 41, 42, 43, 44, 45, 46].map(sid);
+  const [fork, caveat, control, continued, typed, literal, tag, command, about, cut, between, hostOnly] = [35, 36, 37, 38, 39, 41, 42, 43, 44, 45, 46, 47].map(sid);
   // The fork starts with a record of a parent transcript this machine does not hold.
   writeTranscript(home.transcripts, "slug", fork, [sdk(1, "Parent prompt", { sessionId: sid(99) }), sdk(2, "Fork prompt"), assistant(t(3), "m35", {})]);
   writeTranscript(home.transcripts, "slug", caveat, [sdk(1, [{ type: "text", text: "<system-reminder>note</system-reminder>" }, { type: "text", text: "Caveat: review the diff" }]), assistant(t(2), "m36", {})]);
@@ -136,13 +136,15 @@ test("an SDK title comes from the session's own first prompt, as plain text", ()
   writeTranscript(home.transcripts, "slug", about, [sdk(1, "<command-name>/review</command-name> is the tag to document"), assistant(t(2), "m44", {})]);
   writeTranscript(home.transcripts, "slug", cut, [sdk(1, `${"x".repeat(79)}🚀`), assistant(t(2), "m45", {})]);
   writeTranscript(home.transcripts, "slug", between, [sdk(1, "<system-reminder>a</system-reminder>\u0085Prose\n<system-reminder>b</system-reminder>"), assistant(t(2), "m46", {})]);
+  // A prompt that is only one host block cannot be told from the host's own: the next prompt names the session.
+  writeTranscript(home.transcripts, "slug", hostOnly, [sdk(1, "<system-reminder>Read the diff</system-reminder>"), sdk(2, "Next prompt"), assistant(t(3), "m47", {})]);
   home.run("scan");
   assert.deepEqual(rows(home, "SELECT id, title FROM sessions ORDER BY id"), [
     { id: fork, title: "Fork prompt" }, { id: caveat, title: "Caveat: review the diff" }, { id: control, title: "Review [31m this" },
     { id: continued, title: "This session is being continued by the migration team" }, { id: typed, title: "One\tTwo" },
     { id: literal, title: "Explain <command-name>/review</command-name> syntax" }, { id: tag, title: "<system-reminder> is the tag to explain" }, { id: command, title: "/review the <em> diff" },
     { id: about, title: "<command-name>/review</command-name> is the tag to document" }, { id: cut, title: "x".repeat(79) },
-    { id: between, title: "<system-reminder>a</system-reminder>" },
+    { id: between, title: "<system-reminder>a</system-reminder>" }, { id: hostOnly, title: "Next prompt" },
   ]);
 });
 
