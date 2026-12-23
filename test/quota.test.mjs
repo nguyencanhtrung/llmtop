@@ -8,7 +8,7 @@ import { loadConfig } from "../src/config.mjs";
 import { quotaFromUsage } from "../src/providers/agy.mjs";
 import { quotaFromStatusline } from "../src/providers/claude.mjs";
 import { latestQuota, quotaFromEvent } from "../src/providers/codex.mjs";
-import { mergeClaude, readQuota, refreshAgy, statuslineText } from "../src/quota.mjs";
+import { mergeClaude, readQuota, refreshAgy, statuslineCommand, statuslineText } from "../src/quota.mjs";
 import { serve } from "../src/serve.mjs";
 import { makeHome } from "./fixtures/home.mjs";
 
@@ -274,16 +274,73 @@ test("statusline: --then output and input pass through as raw bytes", () => {
   assert.deepEqual([...r.stdout], [0xff, 0x00, 0x6f, 0x6b]);
 });
 
-test("statusline: parallel sessions end on the highest reading of one window", async () => {
+test("statusline: parallel sessions keep a valid reading; highest re-sent wins", async () => {
   const data = tmp();
+  const snapFile = join(data, "quota", "claude.json");
+  const readings = [10, 70, 30, 55, 20, 65, 5, 40];
   const at = (u) => JSON.stringify({ rate_limits: { five_hour: { used_percentage: u, resets_at: 99 } } });
   const spawnOne = (u) => new Promise((resolve) => {
     const c = spawn(process.execPath, [BIN, "statusline"], { env: env(data), stdio: ["pipe", "ignore", "ignore"] });
     c.on("close", resolve);
     c.stdin.end(at(u));
   });
-  await Promise.all([10, 70, 30, 55, 20, 65, 5, 40].map(spawnOne));
-  assert.equal(JSON.parse(readFileSync(join(data, "quota", "claude.json"), "utf8")).groups[0].windows[0].usedPercent, 70);
+  await Promise.all(readings.map(spawnOne));
+  // Contention past the 200 ms lock budget may drop some readings, but at least one writer succeeds.
+  const snap = JSON.parse(readFileSync(snapFile, "utf8"));
+  assert.ok(readings.includes(snap.groups[0].windows[0].usedPercent));
+  // Sending the highest reading without contention ends at 70, and a lower one does not replace it.
+  assert.equal(run(data, at(70)).status, 0);
+  assert.equal(JSON.parse(readFileSync(snapFile, "utf8")).groups[0].windows[0].usedPercent, 70);
+  assert.equal(run(data, at(40)).status, 0);
+  assert.equal(JSON.parse(readFileSync(snapFile, "utf8")).groups[0].windows[0].usedPercent, 70);
+});
+
+test("statusline: a held lock skips saving, prints its own reading, and a later call saves it", async () => {
+  const { withLock } = await import("../src/lock.mjs");
+  const data = tmp();
+  const snapFile = join(data, "quota", "claude.json");
+  const at = (u) => JSON.stringify({ rate_limits: { five_hour: { used_percentage: u, resets_at: 9999999999 } } });
+  assert.equal(run(data, at(40)).status, 0);
+  const before = readFileSync(snapFile, "utf8");
+  await withLock(join(data, "quota", "claude.lock"), async () => {
+    const r = await new Promise((resolve) => {
+      const c = spawn(process.execPath, [BIN, "statusline"], { env: env(data), stdio: ["pipe", "pipe", "ignore"] });
+      let out = "";
+      c.stdout.on("data", (d) => { out += d; });
+      c.on("close", (code) => resolve({ code, out }));
+      c.stdin.end(at(65));
+    });
+    assert.equal(r.code, 0);
+    assert.equal(r.out, "5h 65%\n");
+    assert.equal(readFileSync(snapFile, "utf8"), before);
+  });
+  const after = run(data, at(65));
+  assert.equal(after.status, 0);
+  assert.equal(after.stdout, "5h 65%\n");
+  assert.equal(JSON.parse(readFileSync(snapFile, "utf8")).groups[0].windows[0].usedPercent, 65);
+});
+
+test("statusline: waiting on the lock reads the snapshot written before release", async () => {
+  const { withLock } = await import("../src/lock.mjs");
+  const data = tmp();
+  const snapFile = join(data, "quota", "claude.json");
+  const resetsAt = Math.floor(Date.now() / 1000) + 3600;
+  let call;
+  try {
+    await withLock(join(data, "quota", "claude.lock"), async () => {
+      call = statuslineCommand({
+        config: { data, providers: {} },
+        options: {},
+        input: JSON.stringify({ rate_limits: { five_hour: { used_percentage: 40, resets_at: resetsAt } } }),
+        out: { write() {} },
+      });
+      writeFileSync(snapFile, JSON.stringify(claude(kwin(300, 70, resetsAt))));
+    });
+    assert.equal(await call, 0);
+    assert.equal(JSON.parse(readFileSync(snapFile, "utf8")).groups[0].windows[0].usedPercent, 70);
+  } finally {
+    await call;
+  }
 });
 
 test("statusline: a held lock costs well under a second and still chains", async () => {
