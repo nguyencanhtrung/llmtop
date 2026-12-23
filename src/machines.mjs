@@ -16,7 +16,7 @@ export const VERSION = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8
 
 // BatchMode never prompts: a missing key or unknown host key fails at once. ConnectTimeout bounds an unreachable host,
 // the keep-alive a connection that died; a remote scan that answers nothing is stopped by CHILD_TIMEOUT.
-const SSH_OPTIONS = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=4"];
+const SSH_OPTIONS = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=4"];
 // ponytail: one ssh or rsync is killed after 30 minutes, far above a first scan of a large machine; it becomes a
 // config key when someone's machine needs longer.
 const CHILD_TIMEOUT = 30 * 60 * 1000;

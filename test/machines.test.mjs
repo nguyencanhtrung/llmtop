@@ -140,7 +140,7 @@ test("the remote scan runs with LLMTOP_NO_SYNC=1, every ssh connection is in bat
   assert.deepEqual(w.calls("alpha"), ["NO_SYNC=1 scan"]);
   for (const args of w.ssh()) {
     assert.ok(args.join(" ").includes("-o BatchMode=yes"), args.join(" "));
-    assert.ok(args.join(" ").includes("-o ConnectTimeout=10"), args.join(" "));
+    assert.ok(args.join(" ").includes("-o ConnectTimeout=5"), args.join(" "));
   }
 
   const hostile = world(["alpha"]);
