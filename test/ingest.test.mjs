@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { writeFileSync } from "node:fs";
+import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
@@ -146,6 +146,23 @@ test("an SDK title comes from the session's own first prompt, as plain text", ()
     { id: about, title: "<command-name>/review</command-name> is the tag to document" }, { id: cut, title: "x".repeat(79) },
     { id: between, title: "<system-reminder>a</system-reminder>" }, { id: hostOnly, title: "Next prompt" },
   ]);
+});
+
+test("a rewritten transcript takes the first SDK prompt of its new content, incrementally and after a rebuild", () => {
+  const home = makeHome();
+  const s = sid(48);
+  const t = (m) => `2026-11-01T04:${String(m).padStart(2, "0")}:00Z`;
+  writeTranscript(home.transcripts, "slug", s, [user(t(1), "Old prompt", { turnOrigin: "sdk" }), assistant(t(2), "m48", {})]);
+  home.run("scan");
+  assert.deepEqual(rows(home, "SELECT title FROM sessions"), [{ title: "Old prompt" }]);
+  // The host rewrites the file from the start with other content.
+  writeTranscript(home.transcripts, "slug", s, [user(t(3), "New prompt", { turnOrigin: "sdk" }), assistant(t(4), "m48b", {}), assistant(t(5), "m48c", {})]);
+  home.run("scan");
+  const now = rows(home, "SELECT title, sdk_title FROM sessions");
+  rmSync(join(home.data, "usage.db"));
+  home.run("scan");
+  assert.deepEqual(rows(home, "SELECT title, sdk_title FROM sessions"), now);
+  assert.deepEqual(now, [{ title: "New prompt", sdk_title: 1 }]);
 });
 
 test("costs, titles, tool calls and subagents", () => {
