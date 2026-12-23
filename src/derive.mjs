@@ -1,7 +1,8 @@
 // Per-session values computed after every scan from the ingested rows. Cheap: one pass over sessions.
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, renameSync, statSync, writeFileSync } from "node:fs";
-import { freemem, homedir, tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir, totalmem } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { readRegular, remoteArchives } from "./archive.mjs";
 import { COPY_ORDER } from "./db.mjs";
@@ -546,16 +547,14 @@ function rebucketRequests(db, timeZone) {
 
 // Reads the database file once in order, so that the lookups after it find their pages in the system's cache. Deriving
 // every session looks up all requests, a random read each: minutes on a slow disk against seconds in order.
-// ponytail: skipped when the file would take over half of the free memory; a covering index would serve that case.
-function warmCache(path) {
-  if (statSync(path).size > freemem() / 2) return;
-  const fd = openSync(path, "r");
-  try {
-    const buf = Buffer.allocUnsafe(8 * 1024 * 1024);
-    while (readSync(fd, buf, 0, buf.length, null) > 0);
-  } finally {
-    closeSync(fd);
-  }
+// In a process of its own: closing any descriptor of the file here would drop the locks SQLite holds on it for this whole
+// process, and another program could then delete the WAL in use. A read that fails costs only time.
+// ponytail: skipped for a file over half of the memory; a covering index would serve that case.
+const READ_THROUGH = `const fs = require("node:fs"), fd = fs.openSync(process.argv[1], "r"), buf = Buffer.allocUnsafe(8 << 20);
+while (fs.readSync(fd, buf, 0, buf.length, null) > 0);`;
+export function warmCache(path) {
+  if (statSync(path).size > totalmem() / 2) return;
+  spawnSync(process.execPath, ["-e", READ_THROUGH, path], { stdio: "ignore", timeout: 60_000, windowsHide: true });
 }
 
 export function derive(db, config, { dirtySessions = null, full = false, failedSources = new Set() } = {}) {

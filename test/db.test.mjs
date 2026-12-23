@@ -9,6 +9,7 @@ import { promisify } from "node:util";
 import { loadConfig } from "../src/config.mjs";
 import { buildUsageRows } from "../src/dashboard.mjs";
 import { openDb, SCHEMA_VERSION, transaction } from "../src/db.mjs";
+import { warmCache } from "../src/derive.mjs";
 import { scan } from "../src/scan.mjs";
 import { assistant, sid, user, writeTranscript } from "./fixtures/build.mjs";
 import { makeHome } from "./fixtures/home.mjs";
@@ -304,5 +305,17 @@ test("a new database is one transaction whose steps still roll back alone, and i
   assert.deepEqual(db.prepare("SELECT key FROM meta WHERE value = 'x' ORDER BY key").all().map((r) => r.key), ["after", "kept"]);
   assert.equal(db.prepare("PRAGMA journal_mode").get().journal_mode, "wal");
   assert.equal(db.prepare("PRAGMA integrity_check").get().integrity_check, "ok");
+  db.close();
+});
+
+test("reading the database into the cache keeps the locks SQLite holds on it", { skip: process.platform !== "linux" && "reads /proc/locks" }, () => {
+  const { config } = scanned();
+  const db = new DatabaseSync(config.database);
+  db.prepare("SELECT COUNT(*) FROM files").get();
+  const { ino } = statSync(config.database);
+  const held = () => readFileSync("/proc/locks", "utf8").split("\n").filter((l) => l.includes(` ${process.pid} `) && l.includes(`:${ino} `)).length;
+  assert.ok(held() > 0, "an open WAL database is locked");
+  warmCache(config.database);
+  assert.ok(held() > 0, "and still is after the read");
   db.close();
 });
