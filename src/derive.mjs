@@ -1,7 +1,7 @@
 // Per-session values computed after every scan from the ingested rows. Cheap: one pass over sessions.
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { freemem, homedir, tmpdir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { readRegular, remoteArchives } from "./archive.mjs";
 import { COPY_ORDER } from "./db.mjs";
@@ -544,6 +544,20 @@ function rebucketRequests(db, timeZone) {
   return changed;
 }
 
+// Reads the database file once in order, so that the lookups after it find their pages in the system's cache. Deriving
+// every session looks up all requests, a random read each: minutes on a slow disk against seconds in order.
+// ponytail: skipped when the file would take over half of the free memory; a covering index would serve that case.
+function warmCache(path) {
+  if (statSync(path).size > freemem() / 2) return;
+  const fd = openSync(path, "r");
+  try {
+    const buf = Buffer.allocUnsafe(8 * 1024 * 1024);
+    while (readSync(fd, buf, 0, buf.length, null) > 0);
+  } finally {
+    closeSync(fd);
+  }
+}
+
 export function derive(db, config, { dirtySessions = null, full = false, failedSources = new Set() } = {}) {
   const pricesText = existsSync(config.prices) ? readFileSync(config.prices, "utf8") : "";
   const savedProjects = readProjects(config);
@@ -675,6 +689,7 @@ export function derive(db, config, { dirtySessions = null, full = false, failedS
   const knownReposHash = needLocalDerive ? sha256(sortedKnown.join("\n")) : getMeta.get("known_repos_hash")?.value;
   const prevReposHash = getMeta.get("known_repos_hash")?.value;
   const deriveAll = forceFull || (needLocalDerive && knownReposHash !== prevReposHash);
+  if (deriveAll && !full) warmCache(config.database); // a new database (`full`) was just written, so it is cached
   const targetFiles = deriveAll ? files : files.filter((f) => expandedDirty.has(f.session_id) || metaDirty.has(f.session_id));
   const ledger = readLedger(config);
   const ledgerBefore = ledgerJson(ledger);

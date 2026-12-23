@@ -207,6 +207,7 @@ function skillSourceOf(path) {
 
 function extractSkillPaths(text) {
   const seen = new Map();
+  if (!/\/SKILL\.md/i.test(text)) return []; // SKILL_PATH_RE is slow on long output that names no skill
   SKILL_PATH_RE.lastIndex = 0;
   let m;
   while ((m = SKILL_PATH_RE.exec(text)) !== null) {

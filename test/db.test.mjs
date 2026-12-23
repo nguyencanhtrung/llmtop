@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { loadConfig } from "../src/config.mjs";
 import { buildUsageRows } from "../src/dashboard.mjs";
-import { SCHEMA_VERSION } from "../src/db.mjs";
+import { openDb, SCHEMA_VERSION, transaction } from "../src/db.mjs";
 import { scan } from "../src/scan.mjs";
 import { assistant, sid, user, writeTranscript } from "./fixtures/build.mjs";
 import { makeHome } from "./fixtures/home.mjs";
@@ -289,4 +289,20 @@ test("a database whose meta page is corrupt reads as predating this version and 
   closeSync(fd);
   rebuildsOnRead(home, config, before);
   assert.deepEqual(dbFiles(config), CLEAN);
+});
+
+test("a new database is one transaction whose steps still roll back alone, and is left in WAL mode", () => {
+  const home = makeHome();
+  const { database } = loadConfig(home.config);
+  const store = openDb(database);
+  const put = (key) => store.db.prepare("INSERT INTO meta(key, value) VALUES (?, 'x')").run(key);
+  transaction(store.db, () => put("kept"));
+  assert.throws(() => transaction(store.db, () => { put("dropped"); throw new Error("step failed"); }), /step failed/);
+  put("after");
+  store.finish();
+  const db = new DatabaseSync(database, { readOnly: true });
+  assert.deepEqual(db.prepare("SELECT key FROM meta WHERE value = 'x' ORDER BY key").all().map((r) => r.key), ["after", "kept"]);
+  assert.equal(db.prepare("PRAGMA journal_mode").get().journal_mode, "wal");
+  assert.equal(db.prepare("PRAGMA integrity_check").get().integrity_check, "ok");
+  db.close();
 });
