@@ -11,7 +11,7 @@
 
 export type Run = [effort: number, requests: number];
 export type Session = {
-  id: string; key?: string; pr?: number; mc?: number; p: number; title: string; day: string; hour: number; min: number; dur: number; api: number; tool: number;
+  id: string; key?: string; pr?: number; mc?: number; p: number; title: string; sdk?: boolean; day: string; hour: number; min: number; dur: number; api: number; tool: number;
   owner: number; compact: number; la: number; lr: number; parent: number; subs: unknown[]; cost: number;
   costState: "ok" | "unknown" | "incomplete" | "estimated"; out: number; runs: Run[];
   // Models without a price row, and models whose host cost misses the price table, in this session.

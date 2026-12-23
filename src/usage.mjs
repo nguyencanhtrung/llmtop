@@ -154,7 +154,7 @@ function sessionFingerprints(db, sessionRows, fileOf, reverseCopies) {
       }
     }
     fps.set(s.id, JSON.stringify([
-      s.source, s.root, s.provider, s.project, s.project_id, s.title, s.first_ts, s.last_ts, s.first_req,
+      s.source, s.root, s.provider, s.project, s.project_id, s.title, s.sdk_title, s.first_ts, s.last_ts, s.first_req,
       s.cost, s.cost_incomplete, s.cost_estimated, s.price_check, s.api_ms, s.tool_ms,
       s.lines_added, s.lines_removed, s.model_cost, s.model_tokens,
       req.get(s.id) ?? null, tc.get(s.id) ?? null, om.get(s.id) ?? null, cp.get(s.id) ?? null, fl.get(s.id) ?? null,
@@ -435,7 +435,7 @@ function buildSessionPart(s, { reqs, toolCounts, ownerMsgs, comps }, prices, zon
   return {
     session: {
       id: s.id, provider: s.provider, source: s.source, root: s.root, rawProject: s.project_id ?? fallbackProjectId(s.source, s.project),
-      projectName: s.project ?? "(no project)", title: s.title ?? "", day, hour, min: Number(minute.format(new Date(start))),
+      projectName: s.project ?? "(no project)", title: s.title ?? "", sdk: Boolean(s.sdk_title), day, hour, min: Number(minute.format(new Date(start))),
       dur: s.last_ts && s.first_ts ? (Date.parse(s.last_ts) - Date.parse(s.first_ts)) / 60000 : 0,
       api: (s.api_ms ?? 0) / 1000, tool: (s.tool_ms ?? 0) / 1000, owner: ownerMsgs.length, compact: comps.length,
       la: s.lines_added ?? 0, lr: s.lines_removed ?? 0, parentFamily, effort: sessionEffort,
@@ -613,7 +613,7 @@ export function loadRows(db, config, now = new Date(), cache = null) {
     ownOut.set(s.id, part.ownOut);
     const pid = Object.hasOwn(projectAliases, s.rawProject) ? projectAliases[s.rawProject] : s.rawProject;
     sessions.push({
-      id: s.id, pr: providerKeys.indexOf(s.provider), mc: machineNames.indexOf(placeOf(s)), p: projectIds.indexOf(pid), title: s.title,
+      id: s.id, pr: providerKeys.indexOf(s.provider), mc: machineNames.indexOf(placeOf(s)), p: projectIds.indexOf(pid), title: s.title, sdk: s.sdk,
       day: s.day, hour: s.hour, min: s.min, dur: s.dur, api: s.api, tool: s.tool, owner: s.owner, compact: s.compact,
       la: s.la, lr: s.lr, parent: s.parentFamily ? modelIdx(s.parentFamily) : -1, effort: s.effort,
       subs: [], cost: s.cost, costState: s.costState, out: s.out, unpriced: s.unpriced, priceOff: s.priceOff,

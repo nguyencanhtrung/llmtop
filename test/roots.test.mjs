@@ -189,6 +189,52 @@ test("a session also copied into the first root is counted once, before or after
   }
 });
 
+test("an SDK title does not depend on which copy of a session was read first", async () => {
+  const h = makeRoots();
+  const slot = h.at("slot");
+  const sdk = (m, text) => user(`2026-11-01T01:0${m}:00Z`, text, { turnOrigin: "sdk", uuid: `u-sdk-${m}` });
+  const reply = (m) => assistant(`2026-11-01T01:0${m}:30Z`, `m-sdk-${m}`, {}, { rec: { uuid: `a-sdk-${m}` } });
+  writeTranscript(h.first.claude, "alpha", sid(1), [sdk(1, "First prompt"), reply(1)]);
+  await h.scan();
+  // The longer copy now stands for the session; its first prompt was already read from the shorter one.
+  writeTranscript(slot, "alpha", sid(1), [sdk(1, "First prompt"), reply(1), sdk(2, "Later prompt"), reply(2)]);
+  h.set({ claude: [{ path: slot }] });
+  await h.scan();
+  const titles = () => query(h, "SELECT id, title, sdk_title FROM sessions ORDER BY id");
+  const one = { id: sid(1), title: "First prompt", sdk_title: 1 };
+  assert.deepEqual(titles(), [one]);
+  // A longer copy without the first prompt stands for session 2, which still takes the prompt the shorter copy holds.
+  const later = (m) => [user(`2026-11-02T01:0${m}:00Z`, `Prompt ${m}`, { turnOrigin: "sdk", uuid: `u-two-${m}` }), assistant(`2026-11-02T01:0${m}:30Z`, `m-two-${m}`, {}, { rec: { uuid: `a-two-${m}` } })];
+  writeTranscript(h.first.claude, "alpha", sid(2), later(1));
+  writeTranscript(slot, "alpha", sid(2), [...later(2), ...later(3)]);
+  await h.scan();
+  // For session 3 the longer copy is read first, with an earlier record both copies hold.
+  const early = { type: "system", subtype: "note", uuid: "u-three-0", timestamp: "2026-11-03T00:59:00Z" };
+  const three = (m) => later(m).map((r) => ({ ...r, uuid: `${r.uuid}-3`, timestamp: r.timestamp.replace(/T01:0(\d):00Z/, (_, n) => `T01:01:00${n === "1" ? "" : `.${n}00`}Z`).replace("11-02", "11-03"), message: { ...r.message, ...(r.message.id ? { id: `${r.message.id}-3` } : {}) } }));
+  writeTranscript(slot, "alpha", sid(3), [{ ...early }, ...three(2), ...three(3)]);
+  await h.scan();
+  writeTranscript(h.first.claude, "alpha", sid(3), [{ ...early }, ...three(1)]);
+  await h.scan();
+  // Session 4's name is only in its shorter copy.
+  const four = (m) => later(m).map((r) => ({ ...r, uuid: `${r.uuid}-4`, message: { ...r.message, ...(r.message.id ? { id: `${r.message.id}-4` } : {}) } }));
+  writeTranscript(h.first.claude, "alpha", sid(4), [...four(1), { type: "custom-title", customTitle: "Named" }]);
+  writeTranscript(slot, "alpha", sid(4), [...four(1), ...four(2)]);
+  await h.scan();
+  // Session 5 has a name in its shorter copy but no SDK prompt: it is read as before, from its standing copy alone.
+  const five = (m) => assistant(`2026-11-05T01:0${m}:30Z`, `m-five-${m}`, {}, { rec: { uuid: `a-five-${m}` } });
+  writeTranscript(h.first.claude, "alpha", sid(5), [five(1), { type: "custom-title", customTitle: "Other copy" }]);
+  writeTranscript(slot, "alpha", sid(5), [five(1), five(2), five(3)]);
+  await h.scan();
+  const both = [one, { id: sid(2), title: "Prompt 1", sdk_title: 1 }, { id: sid(3), title: "Prompt 1", sdk_title: 1 }, { id: sid(4), title: "Named", sdk_title: 0 }, { id: sid(5), title: null, sdk_title: 0 }];
+  assert.deepEqual(titles(), both);
+  // The dashboard's rows carry the mark for a session titled from its prompt only.
+  const marks = Object.fromEntries(buildUsageRows(h.config()).sessions.map((s) => [s.id, s.sdk]));
+  assert.deepEqual(marks, Object.fromEntries([1, 2, 3, 4, 5].map((n) => [sid(n).slice(0, 8), n < 4])));
+  rmSync(h.at("data", "usage.db"));
+  await h.scan();
+  assert.deepEqual(titles(), both);
+});
+
 test("a label filters usage and the dashboard to the same totals; without one, or once removed, sessions are local", async () => {
   const h = makeRoots();
   const [work, plain] = [h.at("work"), h.at("plain")];

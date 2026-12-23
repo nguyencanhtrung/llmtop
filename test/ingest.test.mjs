@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { writeFileSync } from "node:fs";
+import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
@@ -91,6 +91,78 @@ test("only the owner's own words are kept as owner messages", () => {
   for (const { name } of db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all()) {
     for (const r of db.prepare(`SELECT * FROM "${name}"`).all()) assert.ok(!JSON.stringify(r).includes("acct"), `${name} holds an account id`);
   }
+});
+
+test("an SDK prompt titles a session only when nothing else does, and never counts as the owner's words", () => {
+  const home = makeHome();
+  const [only, human, ai, meta] = [sid(31), sid(32), sid(33), sid(34)];
+  const t = (m) => `2026-11-01T02:${String(m).padStart(2, "0")}:00Z`;
+  const sdk = (m, text, extra = {}) => user(t(m), text, { turnOrigin: "sdk", ...extra });
+  writeTranscript(home.transcripts, "slug", only, [sdk(1, "\nReview the diff\nwith details"), assistant(t(2), "m31", {})]);
+  writeTranscript(home.transcripts, "slug", human, [sdk(1, "Background"), user(t(2), "Fix the login"), assistant(t(3), "m32", {})]);
+  writeTranscript(home.transcripts, "slug", ai, [sdk(1, "Prompt"), { type: "ai-title", aiTitle: "Named by the host" }, assistant(t(2), "m33", {})]);
+  writeTranscript(home.transcripts, "slug", meta, [sdk(1, "skill body", { isMeta: true }), sdk(1, "done", { origin: { kind: "task-notification" } }), assistant(t(2), "m34", {})]);
+  home.run("scan");
+  // A later scan with another SDK turn keeps the first prompt as the title.
+  writeTranscript(home.transcripts, "slug", only, [sdk(5, "Second prompt"), assistant(t(6), "m31b", {})], { append: true });
+  home.run("scan");
+  assert.deepEqual(rows(home, "SELECT id, title, sdk_title FROM sessions ORDER BY id"), [
+    { id: only, title: "Review the diff", sdk_title: 1 },
+    { id: human, title: "Fix the login", sdk_title: 0 },
+    { id: ai, title: "Named by the host", sdk_title: 0 },
+    { id: meta, title: null, sdk_title: 0 },
+  ]);
+  assert.deepEqual(rows(home, "SELECT session_id, text FROM owner_messages"), [{ session_id: human, text: "Fix the login" }]);
+  const bySession = JSON.parse(home.run("usage", "--since", "2026-11-01", "--until", "2026-11-01", "--by", "session", "--json").stdout ?? "{}").groups?.[0].rows;
+  assert.equal(bySession.find((r) => r.key === only).owner, 0);
+});
+
+test("an SDK title comes from the session's own first prompt, as plain text", () => {
+  const home = makeHome();
+  const t = (m) => `2026-11-01T03:${String(m).padStart(2, "0")}:00Z`;
+  const sdk = (m, text, extra = {}) => user(t(m), text, { turnOrigin: "sdk", ...extra });
+  const [fork, caveat, control, continued, typed, literal, tag, command, about, cut, between, hostOnly] = [35, 36, 37, 38, 39, 41, 42, 43, 44, 45, 46, 47].map(sid);
+  // The fork starts with a record of a parent transcript this machine does not hold.
+  writeTranscript(home.transcripts, "slug", fork, [sdk(1, "Parent prompt", { sessionId: sid(99) }), sdk(2, "Fork prompt"), assistant(t(3), "m35", {})]);
+  writeTranscript(home.transcripts, "slug", caveat, [sdk(1, [{ type: "text", text: "<system-reminder>note</system-reminder>" }, { type: "text", text: "Caveat: review the diff" }]), assistant(t(2), "m36", {})]);
+  writeTranscript(home.transcripts, "slug", control, [sdk(1, "Review\u001b[31m this\rOverwrite"), assistant(t(2), "m37", {})]);
+  // A malformed text block is skipped, and only the host's tagged blocks are dropped, not prose that resembles a notice.
+  writeTranscript(home.transcripts, "slug", continued, [sdk(1, [{ type: "text", text: 42 }, null]), sdk(2, "This session is being continued by the migration team"), sdk(3, "Later"), assistant(t(4), "m38", {})]);
+  writeTranscript(home.transcripts, "slug", typed, [user(t(1), "One\tTwo"), assistant(t(2), "m39", {})]);
+  // Host markup inside or resembling a prompt stays as written; a whole slash command keeps its name and arguments.
+  writeTranscript(home.transcripts, "slug", literal, [sdk(1, "Explain <command-name>/review</command-name> syntax"), assistant(t(2), "m41", {})]);
+  writeTranscript(home.transcripts, "slug", tag, [sdk(1, "<system-reminder> is the tag to explain"), sdk(2, "Later"), assistant(t(3), "m42", {})]);
+  writeTranscript(home.transcripts, "slug", command, [sdk(1, "<command-message>review</command-message>\n<command-name>/review</command-name>\n<command-args>the <em> diff</command-args>"), assistant(t(2), "m43", {})]);
+  writeTranscript(home.transcripts, "slug", about, [sdk(1, "<command-name>/review</command-name> is the tag to document"), assistant(t(2), "m44", {})]);
+  writeTranscript(home.transcripts, "slug", cut, [sdk(1, `${"x".repeat(79)}🚀`), assistant(t(2), "m45", {})]);
+  writeTranscript(home.transcripts, "slug", between, [sdk(1, "<system-reminder>a</system-reminder>\u0085Prose\n<system-reminder>b</system-reminder>"), assistant(t(2), "m46", {})]);
+  // A prompt that is only one host block cannot be told from the host's own: the next prompt names the session.
+  writeTranscript(home.transcripts, "slug", hostOnly, [sdk(1, "<system-reminder>Read the diff</system-reminder>"), sdk(2, "Next prompt"), assistant(t(3), "m47", {})]);
+  home.run("scan");
+  assert.deepEqual(rows(home, "SELECT id, title FROM sessions ORDER BY id"), [
+    { id: fork, title: "Fork prompt" }, { id: caveat, title: "Caveat: review the diff" }, { id: control, title: "Review [31m this" },
+    { id: continued, title: "This session is being continued by the migration team" }, { id: typed, title: "One\tTwo" },
+    { id: literal, title: "Explain <command-name>/review</command-name> syntax" }, { id: tag, title: "<system-reminder> is the tag to explain" }, { id: command, title: "/review the <em> diff" },
+    { id: about, title: "<command-name>/review</command-name> is the tag to document" }, { id: cut, title: "x".repeat(79) },
+    { id: between, title: "<system-reminder>a</system-reminder>" }, { id: hostOnly, title: "Next prompt" },
+  ]);
+});
+
+test("a rewritten transcript takes the first SDK prompt of its new content, incrementally and after a rebuild", () => {
+  const home = makeHome();
+  const s = sid(48);
+  const t = (m) => `2026-11-01T04:${String(m).padStart(2, "0")}:00Z`;
+  writeTranscript(home.transcripts, "slug", s, [user(t(1), "Old prompt", { turnOrigin: "sdk" }), assistant(t(2), "m48", {})]);
+  home.run("scan");
+  assert.deepEqual(rows(home, "SELECT title FROM sessions"), [{ title: "Old prompt" }]);
+  // The host rewrites the file from the start with other content.
+  writeTranscript(home.transcripts, "slug", s, [user(t(3), "New prompt", { turnOrigin: "sdk" }), assistant(t(4), "m48b", {}), assistant(t(5), "m48c", {})]);
+  home.run("scan");
+  const now = rows(home, "SELECT title, sdk_title FROM sessions");
+  rmSync(join(home.data, "usage.db"));
+  home.run("scan");
+  assert.deepEqual(rows(home, "SELECT title, sdk_title FROM sessions"), now);
+  assert.deepEqual(now, [{ title: "New prompt", sdk_title: 1 }]);
 });
 
 test("costs, titles, tool calls and subagents", () => {

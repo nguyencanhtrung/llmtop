@@ -5,6 +5,7 @@ import { readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, relative, resolve, sep } from "node:path";
 import { readRegular } from "../archive.mjs";
+import { firstLine } from "../derive.mjs";
 import { createPathTracker, extractCommandDirs } from "../paths.mjs";
 import { normalizeRepositoryId } from "../project-identity.mjs";
 import { zoner } from "../zone.mjs";
@@ -83,24 +84,33 @@ const NOT_OWNER = ["<system-reminder>", "<task-notification>", "<local-command",
 
 // The owner's typed text in a user record, or null. A slash command keeps its name and arguments.
 export function ownerText(rec) {
-  if (rec.type !== "user" || rec.isMeta || rec.isSidechain || rec.isCompactSummary || rec.toolUseResult) return null;
   // Turns started by another session, an SDK call or a task notification are not typed by the owner.
-  if (rec.turnOrigin && rec.turnOrigin !== "human") return null;
+  return rec.turnOrigin && rec.turnOrigin !== "human" ? null : promptText(rec);
+}
+
+// The prompt of a turn an SDK call started (`claude -p`), or null: it can name a session, but it is never the owner's.
+// Only text that is a whole host block or slash command is read as one: other markup is the prompt's own.
+const HOST_BLOCK = /^<(system-reminder|task-notification|local-command-(?:caveat|stdout|stderr)|bash-(?:input|stdout|stderr))>(?:(?!<\/\1>)[^])*<\/\1>$/;
+const COMMAND_BLOCKS = /^(?:<(command-[a-z]+)>(?:(?!<\/\1>)[^])*<\/\1>\s*)+$/;
+export const sdkPrompt = (rec) => (rec.turnOrigin === "sdk" ? promptText(rec, true) : null);
+
+function promptText(rec, sdk = false) {
+  if (rec.type !== "user" || rec.isMeta || rec.isSidechain || rec.isCompactSummary || rec.toolUseResult) return null;
   if (rec.origin?.kind && rec.origin.kind !== "human") return null;
   const content = rec.message?.content;
-  const blocks = typeof content === "string" ? [content] : Array.isArray(content) ? content.filter((b) => b.type === "text").map((b) => b.text ?? "") : [];
-  if (Array.isArray(content) && content.some((b) => b.type === "tool_result")) return null;
+  const blocks = typeof content === "string" ? [content] : Array.isArray(content) ? content.filter((b) => b?.type === "text" && typeof b.text === "string").map((b) => b.text) : [];
+  if (Array.isArray(content) && content.some((b) => b?.type === "tool_result")) return null;
   const kept = [];
   for (const raw of blocks) {
     const text = raw.trim();
     if (!text) continue;
-    const command = text.match(/<command-name>([^<]*)<\/command-name>/);
+    const command = (!sdk || COMMAND_BLOCKS.test(text)) && text.match(/<command-name>([^<]*)<\/command-name>/);
     if (command) {
       const args = text.match(/<command-args>([\s\S]*?)<\/command-args>/)?.[1].trim();
       kept.push(args ? `${command[1]} ${args}` : command[1]);
       continue;
     }
-    if (text.startsWith("<command-message>") || NOT_OWNER.some((p) => text.startsWith(p))) continue;
+    if (sdk ? HOST_BLOCK.test(text) : text.startsWith("<command-message>") || NOT_OWNER.some((p) => text.startsWith(p))) continue;
     kept.push(text);
   }
   return kept.length ? kept.join("\n\n") : null;
@@ -149,6 +159,9 @@ export function createIngester(db, timeZone, hasFile = () => false) {
     cost: db.prepare(`INSERT OR REPLACE INTO cost_states(file_id, line, session_id, start_ms, cost, incomplete, api_ms, tool_ms,
       lines_added, lines_removed, model_usage) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
     title: db.prepare("INSERT OR REPLACE INTO titles(file_id, line, session_id, kind, title) VALUES (?, ?, ?, ?, ?)"),
+    // Only the first SDK prompt of a transcript names it.
+    sdkTitle: db.prepare(`INSERT INTO titles(file_id, line, session_id, kind, title, ts_ms) SELECT ?, ?, ?, 'sdk', ?, ?
+      WHERE NOT EXISTS (SELECT 1 FROM titles WHERE file_id = ? AND kind = 'sdk')`),
     getFileMeta: db.prepare("SELECT api_ms, target_paths, repo_url, parser_state FROM file_meta WHERE file_id = ?"),
     upsertFileMeta: db.prepare(`INSERT INTO file_meta(file_id, api_ms, target_paths, repo_url, parser_state) VALUES (?, ?, ?, ?, ?)
       ON CONFLICT(file_id) DO UPDATE SET api_ms = excluded.api_ms, target_paths = excluded.target_paths, repo_url = excluded.repo_url, parser_state = excluded.parser_state`),
@@ -239,6 +252,11 @@ export function createIngester(db, timeZone, hasFile = () => false) {
       q.title.run(file.id, line, session, "ai", rec.aiTitle);
       return { added: 1, ...seen };
     }
+    // Read before repeated records are skipped, as each copy of a transcript holds its own titles.
+    // Titles are printed in a terminal too, so control characters become spaces.
+    const sdk = file.kind === "main" && !foreign
+      ? firstLine((sdkPrompt(rec) ?? "").replace(/[\r\v\f\x85\u2028\u2029]/g, "\n").replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]+/g, " "))?.replace(/[\uD800-\uDBFF]$/, "") : null;
+    if (sdk) q.sdkTitle.run(file.id, line, session, sdk, Date.parse(rec.timestamp) || null, file.id);
     if (rec.type === "api-request") {
       if (!(foreign && hasFile(rec.sessionId)) && typeof rec.id === "string" && rec.id && rec.timestamp) {
         const tsMs = Date.parse(rec.timestamp);

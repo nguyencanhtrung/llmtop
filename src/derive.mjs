@@ -485,7 +485,7 @@ function worktreeLookup(dir, gitCache, remoteCache, ledger) {
   return null;
 }
 
-const firstLine = (text) => text.split("\n").find((l) => l.trim())?.trim().slice(0, 80) ?? null;
+export const firstLine = (text) => text.split("\n").find((l) => l.trim())?.trim().slice(0, 80) ?? null;
 const sha256 = (text) => createHash("sha256").update(text).digest("hex");
 
 function expandDirtySessions(db, dirtySessions) {
@@ -587,6 +587,11 @@ export function derive(db, config, { dirtySessions = null, full = false, failedS
   for (const s of db.prepare("SELECT id, project_id FROM sessions WHERE project_id IS NOT NULL").all()) existingIds.set(s.id, s.project_id);
   const titles = db.prepare("SELECT kind, title FROM titles WHERE file_id = ? ORDER BY line DESC");
   const firstOwner = db.prepare("SELECT text FROM owner_messages WHERE session_id = ? AND kind = 'typed' ORDER BY ts, line LIMIT 1");
+  // For a session with an SDK prompt and no name in its standing copy: a name another copy holds, else the first such prompt.
+  const otherTitle = db.prepare(`SELECT t.kind, t.title FROM files f JOIN titles t ON t.file_id = f.id
+    WHERE f.session_id = ? AND f.kind = 'main'
+      AND EXISTS (SELECT 1 FROM files p JOIN titles s ON s.file_id = p.id WHERE p.session_id = f.session_id AND p.kind = 'main' AND s.kind = 'sdk')
+    ORDER BY CASE t.kind WHEN 'custom' THEN 0 WHEN 'ai' THEN 1 ELSE 2 END, t.ts_ms IS NULL, t.ts_ms, ${COPY_ORDER}, t.line DESC LIMIT 1`);
   // The host's latest cost record of a session: the one furthest into any copy of its transcript.
   const lastCost = db.prepare(`SELECT c.* FROM cost_states c JOIN files f ON f.id = c.file_id AND f.kind = 'main'
     WHERE f.session_id = ? ORDER BY c.line DESC, ${COPY_ORDER} LIMIT 1`);
@@ -698,10 +703,10 @@ export function derive(db, config, { dirtySessions = null, full = false, failedS
   const requestsOf = db.prepare("SELECT model, day, input, output, cache_read, cache_write, cache_write_1h FROM requests WHERE session_id = ?");
   const prices = readPrices(config).rows;
   const zone = zoner(config.timeZone);
-  const upsert = db.prepare(`INSERT INTO sessions(id, source, root, provider, slug, cwd, project, project_id, title, first_ts, last_ts, cost, cost_incomplete, cost_estimated, price_check,
+  const upsert = db.prepare(`INSERT INTO sessions(id, source, root, provider, slug, cwd, project, project_id, title, sdk_title, first_ts, last_ts, cost, cost_incomplete, cost_estimated, price_check,
       api_ms, tool_ms, lines_added, lines_removed, carried_from, model_cost, model_tokens)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(id) DO UPDATE SET source = excluded.source, root = excluded.root, provider = excluded.provider, slug = excluded.slug, cwd = excluded.cwd, project = excluded.project, project_id = excluded.project_id, title = excluded.title,
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET source = excluded.source, root = excluded.root, provider = excluded.provider, slug = excluded.slug, cwd = excluded.cwd, project = excluded.project, project_id = excluded.project_id, title = excluded.title, sdk_title = excluded.sdk_title,
       first_ts = excluded.first_ts, last_ts = excluded.last_ts, cost = excluded.cost, cost_incomplete = excluded.cost_incomplete,
       cost_estimated = excluded.cost_estimated, price_check = excluded.price_check,
       api_ms = excluded.api_ms, tool_ms = excluded.tool_ms, lines_added = excluded.lines_added, lines_removed = excluded.lines_removed,
@@ -729,7 +734,10 @@ export function derive(db, config, { dirtySessions = null, full = false, failedS
       const project = resolved.name;
 
       const t = titles.all(f.id);
-      const title = t.find((x) => x.kind === "custom")?.title ?? t.find((x) => x.kind === "ai")?.title ?? (firstOwner.get(f.session_id)?.text ? firstLine(firstOwner.get(f.session_id).text) : null);
+      const named = t.find((x) => x.kind === "custom")?.title ?? t.find((x) => x.kind === "ai")?.title ?? (firstOwner.get(f.session_id)?.text ? firstLine(firstOwner.get(f.session_id).text) : null);
+      // An SDK prompt is marked, as the owner did not type it.
+      const other = named === null ? otherTitle.get(f.session_id) : undefined;
+      const title = named ?? other?.title ?? null;
 
       const c = rawOf(f.session_id);
       let cost = null;
@@ -793,7 +801,7 @@ export function derive(db, config, { dirtySessions = null, full = false, failedS
           estimated = 1;
         }
       }
-      upsert.run(f.session_id, f.source, f.root, f.provider, f.path.split(sep)[0], f.cwd, project, resolved.id, title, f.first_ts, f.last_ts, cost,
+      upsert.run(f.session_id, f.source, f.root, f.provider, f.path.split(sep)[0], f.cwd, project, resolved.id, title, other?.kind === "sdk" ? 1 : 0, f.first_ts, f.last_ts, cost,
         c ? (c.incomplete ? 1 : 0) : null, estimated, check ? JSON.stringify(check) : null, api, tool, added, removed, carriedFrom, models ? JSON.stringify(models) : null, tokens ? JSON.stringify(tokens) : null);
     }
     putMeta.run("derive_key", deriveKey);
