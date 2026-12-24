@@ -638,22 +638,26 @@ async function scanInto(db, config, had, { providers, remotes, mirrors }, { onPr
       if (p.syncMeta && root.path !== null && active.has(`local:${p.name}`)) totals.copied += fromRoot(p.name, root, 0, () => p.syncMeta(root.path, root.archive)) ?? 0;
     }
   }
-  const existingSubs = new Map(db.prepare("SELECT agent_id, session_id, type, tool_use_id FROM subagents").all().map((s) => [s.agent_id, s]));
+  const existingSubs = new Map(db.prepare("SELECT agent_id, type, tool_use_id FROM subagents").all().map((s) => [s.agent_id, s]));
   const putSub = db.prepare("INSERT OR REPLACE INTO subagents(agent_id, session_id, type, tool_use_id) VALUES (?, ?, ?, ?)");
   const subUpdates = [];
   for (const { d, row } of jobs) {
     if (d.kind !== "sub" || failed.has(d.source)) continue;
     const known = existingSubs.get(d.agentId);
     const metaRel = workKey(d.provider, d.root, d.rel.replace(/\.jsonl$/, ".meta.json"));
-    if (known && !(row && dirtyFiles.has(row.id)) && !copiedMeta.has(metaRel)) continue;
+    const changed = !row || dirtyFiles.has(row.id) || copiedMeta.has(metaRel);
+    // Until both values are known, every copy is asked: an earlier scan may have missed the one that has them.
+    if (known?.type && known.tool_use_id && !changed) continue;
     const meta = PROVIDERS[d.provider].subagentMeta?.(d.dir, d);
-    // A copy without its meta file says nothing about the subagent another copy described.
-    if (!meta || (known?.type && !meta.type)) continue;
-    if (!known || known.session_id !== d.sessionId || known.type !== meta.type || known.tool_use_id !== meta.toolUseId) {
-      subUpdates.push([d.agentId, d.sessionId, meta.type, meta.toolUseId]);
-      existingSubs.set(d.agentId, { session_id: d.sessionId, type: meta.type, tool_use_id: meta.toolUseId });
-      dirtySessions.add(d.sessionId);
-    }
+    if (!meta) continue;
+    // A value one copy lacks never clears what another gave, and a copy that did not change only fills in what is missing.
+    const old = { type: known?.type || null, toolUseId: known?.tool_use_id || null };
+    const [first, second] = changed ? [meta, old] : [old, meta];
+    const type = first.type ?? second.type, toolUseId = first.toolUseId ?? second.toolUseId;
+    if (known && type === known.type && toolUseId === known.tool_use_id) continue;
+    subUpdates.push([d.agentId, d.sessionId, type, toolUseId]);
+    existingSubs.set(d.agentId, { type, tool_use_id: toolUseId });
+    dirtySessions.add(d.sessionId);
   }
   if (subUpdates.length) {
     transaction(db, () => {

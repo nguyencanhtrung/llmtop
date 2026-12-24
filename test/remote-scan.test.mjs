@@ -15,7 +15,7 @@ import { scan } from "../src/scan.mjs";
 import { usageCommand } from "../src/usage-command.mjs";
 import { assistant, compaction, cost, jsonl, sid, user, writeTranscript } from "./fixtures/build.mjs";
 import { makeHome } from "./fixtures/home.mjs";
-import { assertCopyOrderParity } from "./fixtures/parity.mjs";
+import { assertCopyOrderParity, assertRebuildParity } from "./fixtures/parity.mjs";
 
 const configOf = (home, machines = []) => ({ ...loadConfig(home.config), machines: Object.fromEntries(machines.map((m) => [m, {}])) });
 const mirrorDir = (client, name) => join(client.data, "remotes", name, "archive");
@@ -296,6 +296,24 @@ test("a session held here and on a machine is counted the same whichever copy wa
     known: ["copy-order-ownership", "copy-order-projects-hash"],
     label: "remote mirror vs shorter copy",
   });
+});
+
+test("a subagent takes its type from a machine's copy when the copy held here lacks the meta file, also after a rebuild", async () => {
+  const { remote, s } = await remoteHome(2);
+  const client = makeHome();
+  for (const home of [remote, client]) {
+    writeTranscript(home.transcripts, "zeta", s, [assistant("2026-11-02T01:00:07Z", "r2-sub", { output_tokens: 11 }, { rec: { uuid: "r2-sub", isSidechain: true } })], { agent: "s1" });
+  }
+  writeFileSync(join(remote.transcripts, "zeta", s, "subagents", "agent-s1.meta.json"), JSON.stringify({ agentType: "Explore", toolUseId: "t9" }));
+  await scan(configOf(remote));
+  const config = configOf(client, ["box"]);
+  const subs = () => query(client, "SELECT type, tool_use_id FROM subagents");
+  await scan(config);
+  assert.deepEqual(subs(), [{ type: null, tool_use_id: null }]);
+  mirror(remote, client, "box");
+  await scan(config);
+  assert.deepEqual(subs(), [{ type: "Explore", tool_use_id: "t9" }]);
+  await assertRebuildParity(config);
 });
 
 test("a mirror file cut short is its machine's error: the rest is scanned, and the whole file is read later with nothing lost or twice", async () => {

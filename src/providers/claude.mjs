@@ -420,7 +420,7 @@ export function createIngester(db, timeZone, hasFile = () => false) {
 // The type and parent tool call of a subagent, from the meta file archived beside its transcript. The file may be
 // another machine's: only a regular file is read, and only strings are taken from it.
 export function subagentMeta(archiveDir, d) {
-  const str = (v) => (typeof v === "string" ? v : null);
+  const str = (v) => (typeof v === "string" && v ? v : null);
   try {
     const m = JSON.parse(readRegular(join(archiveDir, d.rel.replace(/\.jsonl$/, ".meta.json"))));
     return { type: str(m.agentType), toolUseId: str(m.toolUseId) };

@@ -514,12 +514,86 @@ test("a subagent keeps its type when another copy lacks the file that names it",
       }
       return out;
     },
-    known: ["subagent-meta-rebuild", "copy-order-ownership", "copy-order-root-tie"],
+    known: ["copy-order-ownership", "copy-order-root-tie"],
     label: "subagent type copy order",
   });
   writeTranscript(h.at("bare"), "alpha", sid(2), [assistant("2026-11-02T01:00:09Z", "m-sub2", { output_tokens: 3 }, { rec: { isSidechain: true, uuid: "sub-2" } })], { agent: "s1", append: true });
   await h.scan();
   assert.deepEqual(query(h, "SELECT agent_id, type FROM subagents"), [{ agent_id: "s1", type: "Explore" }]);
+});
+
+const subTranscript = (root, k, agent) => writeTranscript(root, "alpha", sid(k), [assistant(`2026-11-0${k}T01:00:07Z`, `m-sub-${k}-${agent}`, { output_tokens: 3 }, { rec: { isSidechain: true, uuid: `sub-${k}-${agent}` } })], { agent });
+const subMeta = (root, agent, meta) => writeFileSync(join(root, "alpha", sid(2), "subagents", `agent-${agent}.meta.json`), JSON.stringify(meta));
+
+test("the next scan gives a subagent back the type an older rebuild lost, and leaves one no copy describes alone", async () => {
+  const h = makeRoots();
+  for (const name of ["bare", "work"]) {
+    claudeSession(h.at(name), 2, 20);
+    subTranscript(h.at(name), 2, "s1");
+    subTranscript(h.at(name), 2, "s2");
+  }
+  // Another session holds the subagent nobody describes: a scan must not move it there and back.
+  claudeSession(h.at("work"), 3, 30);
+  subTranscript(h.at("work"), 3, "s2");
+  subMeta(h.at("work"), "s1", { agentType: "Explore", toolUseId: "t1" });
+  h.set({ claude: [{ path: "bare" }, { path: "work" }] });
+  await h.scan();
+  const subs = () => query(h, "SELECT agent_id, session_id, type, tool_use_id FROM subagents ORDER BY agent_id");
+  const whole = [
+    { agent_id: "s1", session_id: sid(2), type: "Explore", tool_use_id: "t1" },
+    { agent_id: "s2", session_id: sid(2), type: null, tool_use_id: null },
+  ];
+  assert.deepEqual(subs(), whole);
+  for (const lost of ["type = NULL, tool_use_id = NULL", "type = '', tool_use_id = ''", "tool_use_id = NULL"]) {
+    const db = new DatabaseSync(h.at("data", "usage.db"));
+    db.exec(`UPDATE subagents SET ${lost} WHERE agent_id = 's1'`);
+    db.close();
+    await h.scan();
+    assert.deepEqual(subs(), whole, lost);
+  }
+  assert.deepEqual((await usage(h, { by: "subagent" })).groups[0].rows.map((r) => r.key).sort(), ["Explore", "unknown"]);
+});
+
+test("a subagent's type and tool use are kept when they come from different copies", async () => {
+  for (const [bare, work] of [
+    [{ agentType: "Explore" }, { agentType: "Explore", toolUseId: "t1" }],
+    [{ agentType: "Explore" }, { toolUseId: "t1" }],
+    [{ toolUseId: "t1" }, { agentType: "Explore" }],
+    [{ agentType: "" }, { agentType: "Explore", toolUseId: "t1" }],
+    [{ agentType: "Explore", toolUseId: "t1" }, { agentType: "" }],
+  ]) {
+    const h = makeRoots();
+    for (const [name, meta] of [["bare", bare], ["work", work]]) {
+      claudeSession(h.at(name), 2, 20);
+      subTranscript(h.at(name), 2, "s1");
+      subMeta(h.at(name), "s1", meta);
+      h.set({ claude: name === "bare" ? [{ path: "bare" }] : [{ path: "bare" }, { path: "work" }] });
+      await h.scan();
+    }
+    const label = JSON.stringify([bare, work]);
+    assert.deepEqual(query(h, "SELECT type, tool_use_id FROM subagents"), [{ type: "Explore", tool_use_id: "t1" }], label);
+    await assertRebuildParity(h.config(), { label });
+  }
+});
+
+test("copies that describe a subagent differently: the one read last counts, then the one changed last", async () => {
+  const h = makeRoots();
+  const type = () => query(h, "SELECT type FROM subagents")[0].type;
+  for (const [name, agentType] of [["bare", "Explore"], ["work", "Plan"]]) {
+    claudeSession(h.at(name), 2, 20);
+    subTranscript(h.at(name), 2, "s1");
+    subMeta(h.at(name), "s1", { agentType });
+  }
+  h.set({ claude: [{ path: "bare" }, { path: "work" }] });
+  await h.scan();
+  assert.equal(type(), "Plan");
+  await assertRebuildParity(h.config());
+  // A meta file that changed replaces the value, and a scan with nothing new keeps it.
+  subMeta(h.at("bare"), "s1", { agentType: "Review" });
+  for (const step of ["changed", "nothing new"]) {
+    await h.scan();
+    assert.equal(type(), "Review", step);
+  }
 });
 
 test("a labelled folder that moved keeps its label, and names come from the folders still configured", async () => {
