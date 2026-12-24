@@ -9,6 +9,7 @@ import { loadConfig } from "../src/config.mjs";
 import { buildUsageRows } from "../src/dashboard.mjs";
 import { assistant, cost, jsonl, sid, touch, user, writeTranscript } from "./fixtures/build.mjs";
 import { runLlmtop } from "./fixtures/home.mjs";
+import { assertRebuildParity, normDash, snapshotDb } from "./fixtures/parity.mjs";
 
 function makeMultiHome() {
   const dir = mkdtempSync(join(tmpdir(), "llmtop-inc-"));
@@ -46,29 +47,7 @@ function makeMultiHome() {
   return { dir, claudeDir, codexHome, codexDir, agyDir, repoA, repoB, cfg, run: (...a) => runLlmtop(cfg, a) };
 }
 
-function snapshotDb(dbPath) {
-  const db = new DatabaseSync(dbPath, { readOnly: true });
-  const sortBy = (rows, ...keys) => [...rows].sort((a, b) => {
-    for (const k of keys) {
-      const av = String(a[k] ?? "");
-      const bv = String(b[k] ?? "");
-      if (av !== bv) return av < bv ? -1 : 1;
-    }
-    return 0;
-  });
-  const snap = {
-    sessions: sortBy(db.prepare("SELECT * FROM sessions").all(), "id").map((r) => ({ ...r })),
-    requests: sortBy(db.prepare("SELECT message_id, session_id, agent_id, ts, day, hour, model, family, effort, is_sub, input, output, thinking, cache_read, cache_write, rebuild, rebuild_gap, rebuild_extra FROM requests").all(), "message_id").map((r) => ({ ...r })),
-    tool_calls: sortBy(db.prepare("SELECT id, session_id, agent_id, ts, name, model, is_error FROM tool_calls").all(), "id").map((r) => ({ ...r })),
-    subagents: sortBy(db.prepare("SELECT * FROM subagents").all(), "agent_id").map((r) => ({ ...r })),
-    titles: sortBy(db.prepare("SELECT session_id, line, kind, title FROM titles").all(), "session_id", "line", "kind").map((r) => ({ ...r })),
-    file_meta: sortBy(db.prepare("SELECT f.provider, f.path, m.parent_session_id, m.subagent_type, m.api_ms, m.tool_ms, m.lines_added, m.lines_removed, m.repo_url, m.target_paths, m.parser_state FROM file_meta m JOIN files f ON f.id = m.file_id").all(), "provider", "path").map((r) => ({ ...r })),
-  };
-  db.close();
-  return snap;
-}
-
-test("incremental updates across all providers match a full archive rebuild byte-for-byte", () => {
+test("incremental updates across all providers match a full archive rebuild byte-for-byte", async () => {
   const h = makeMultiHome();
   const cMain = sid(1);
   const cFork = sid(2);
@@ -144,17 +123,19 @@ test("incremental updates across all providers match a full archive rebuild byte
   assert.equal(h.run("scan").code, 0);
 
   const dbPath = join(h.dir, "data", "usage.db");
+  const cfg = loadConfig(h.cfg);
   const incSnap = snapshotDb(dbPath);
-  const incDash = buildUsageRows(loadConfig(h.cfg));
+  const incDash = buildUsageRows(cfg);
+  await assertRebuildParity(cfg, { label: "multi-provider incremental" });
 
-  // Force full rebuild from archive and assert byte-for-byte parity.
+  // Force full rebuild from archive and assert parity on DB tables and dashboard rows.
   const db = new DatabaseSync(dbPath);
   db.exec("UPDATE meta SET value = '0' WHERE key = 'schema'; PRAGMA user_version = 0");
   db.close();
   assert.equal(h.run("scan").code, 0);
 
   const fullSnap = snapshotDb(dbPath);
-  const fullDash = buildUsageRows(loadConfig(h.cfg));
+  const fullDash = buildUsageRows(cfg);
   assert.ok(incSnap.requests.every((r) => r.model !== "unknown"));
   const incSubReq = incSnap.requests.find((r) => r.message_id === "codex:xr-sub-inc");
   assert.equal(incSubReq?.model, "gpt-6.2-sol");
@@ -162,29 +143,6 @@ test("incremental updates across all providers match a full archive rebuild byte
   assert.equal(incSnap.tool_calls.find((c) => c.id === "codex:call_sub_inc")?.model, "gpt-6.2-sol");
   assert.equal(incSnap.requests.filter((r) => r.session_id === xParent).length, 3);
   assert.deepEqual(incSnap, fullSnap);
-
-  // Dashboard rows: ignore `scanned` timestamp and SQL rowid ordering of sessions/facts/context.
-  const normDash = (d) => {
-    const sessKey = (i) => d.sessions[i]?.id;
-    const modKey = (i) => d.models[i];
-    const projKey = (i) => d.projects[i];
-    const sortStr = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
-    return {
-      today: d.today,
-      models: [...d.models].sort(),
-      providers: [...d.providers].sort(),
-      projects: [...d.projects].sort(),
-      types: [...d.types].sort(),
-      efforts: d.efforts,
-      transcripts: d.transcripts,
-      sessions: d.sessions.map((s) => ({ ...s, p: projKey(s.p) })).sort((a, b) => sortStr(a.id, b.id)),
-      facts: d.facts.map((f) => [sessKey(f[0]), f[1], f[2], modKey(f[3]), ...f.slice(4)]).sort((a, b) => sortStr(JSON.stringify(a), JSON.stringify(b))),
-      subagents: d.subagents.map((a) => ({ ...a, s: sessKey(a.s), type: d.types[a.type] })).sort((a, b) => sortStr(JSON.stringify(a), JSON.stringify(b))),
-      context: d.context.map((x) => [sessKey(x[0]), x[1], modKey(x[2]), ...x.slice(3)]).sort((a, b) => sortStr(JSON.stringify(a), JSON.stringify(b))),
-      edges: d.edges,
-      points: d.points,
-    };
-  };
   assert.deepEqual(normDash(incDash), normDash(fullDash));
 });
 
@@ -235,7 +193,7 @@ test("v14 databases upgrade in place with ctime_ms, parser_state, and file_id in
   upgraded.close();
 });
 
-test("codex incremental scans preserve switched turn_context state, deduplicate legacy token_count, and reset on rewrite", () => {
+test("codex incremental scans preserve switched turn_context state, deduplicate legacy token_count, and reset on rewrite", async () => {
   const h = makeMultiHome();
   const sidSwitch = "01a2173a-ef3f-7fa1-b51b-ca3045f10011";
   const sidLegacy = "01a2173b-ef3f-7fa1-b51b-ca3045f10012";
@@ -312,6 +270,7 @@ test("codex incremental scans preserve switched turn_context state, deduplicate 
   assert.equal(rwReqs[0].model, "gpt-6-luna");
   assert.equal(rwReqs[0].effort, "low");
 
+  await assertRebuildParity(loadConfig(h.cfg), { label: "codex rewrite parity" });
   const db = new DatabaseSync(dbPath);
   db.exec("UPDATE meta SET value = '0' WHERE key = 'schema'; PRAGMA user_version = 0");
   db.close();
@@ -321,7 +280,7 @@ test("codex incremental scans preserve switched turn_context state, deduplicate 
   assert.deepEqual(incSnap, fullSnap);
 });
 
-test("racy-clean protection catches an immediate same-size rewrite", () => {
+test("racy-clean protection catches an immediate same-size rewrite", async () => {
   const h = makeMultiHome();
   const s = sid(20);
   const p = writeTranscript(h.claudeDir, "alpha", s, [
@@ -347,4 +306,5 @@ test("racy-clean protection catches an immediate same-size rewrite", () => {
   const db = new DatabaseSync(join(h.dir, "data", "usage.db"), { readOnly: true });
   assert.deepEqual(db.prepare("SELECT message_id FROM requests").all().map((r) => r.message_id), ["m20b"]);
   db.close();
+  await assertRebuildParity(loadConfig(h.cfg), { label: "racy-clean rewrite parity" });
 });

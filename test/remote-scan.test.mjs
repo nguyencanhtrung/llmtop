@@ -15,6 +15,7 @@ import { scan } from "../src/scan.mjs";
 import { usageCommand } from "../src/usage-command.mjs";
 import { assistant, compaction, cost, jsonl, sid, user, writeTranscript } from "./fixtures/build.mjs";
 import { makeHome } from "./fixtures/home.mjs";
+import { assertCopyOrderParity } from "./fixtures/parity.mjs";
 
 const configOf = (home, machines = []) => ({ ...loadConfig(home.config), machines: Object.fromEntries(machines.map((m) => [m, {}])) });
 const mirrorDir = (client, name) => join(client.data, "remotes", name, "archive");
@@ -282,6 +283,19 @@ test("a session held here and on a machine is counted the same whichever copy wa
   // Both owner messages are counted on the requests that answered them: the last of a fact row's figures.
   assert.deepEqual(first.page.facts.map((f) => JSON.parse(f).at(-1)), [2]);
   for (const [label, got] of Object.entries(seen)) assert.deepEqual(got, first, label);
+  await assertCopyOrderParity({
+    makeHome,
+    steps: [
+      ["mirror", (client) => mirror(remote, client, "box")],
+      ["shorter", (client) => writeTranscript(client.transcripts, "zeta", s, records.slice(0, 3))],
+    ],
+    scan: (client) => scan(configOf(client, ["box"])),
+    configOf: (client) => configOf(client, ["box"]),
+    since: "2026-11-01",
+    until: "2026-11-30",
+    known: ["copy-order-ownership", "copy-order-projects-hash"],
+    label: "remote mirror vs shorter copy",
+  });
 });
 
 test("a mirror file cut short is its machine's error: the rest is scanned, and the whole file is read later with nothing lost or twice", async () => {

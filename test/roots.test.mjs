@@ -15,6 +15,7 @@ import { collectDataTargets } from "../src/uninstall.mjs";
 import { usageCommand } from "../src/usage-command.mjs";
 import { assistant, jsonl, sid, user, writeTranscript } from "./fixtures/build.mjs";
 import { runLlmtop } from "./fixtures/home.mjs";
+import { assertCopyOrderParity, assertRebuildParity } from "./fixtures/parity.mjs";
 
 // A throwaway home with a first folder per provider and, through `set`, any extra ones.
 function makeRoots() {
@@ -182,6 +183,22 @@ test("a session also copied into the first root is counted once, before or after
     assert.deepEqual(query(h, "SELECT id, title, project FROM sessions"), one, order);
     const u = await usage(h, { by: "machine" });
     assert.deepEqual(u.groups[0].rows.map((r) => [r.key, r.q, r.o]), [["slot-1", 2, 55]], order);
+    if (order === "together") {
+      // Give the archived copies distinct mtimes in scan order so the rebuild reads them in the same order on coarse-timestamp filesystems.
+      const db = new DatabaseSync(h.at("data", "usage.db"), { readOnly: true });
+      const owned = db.prepare("SELECT root, path FROM files WHERE source = 'local' AND provider = 'agy' ORDER BY id").all();
+      db.close();
+      let sec = 1_700_000_000;
+      for (const f of owned) {
+        const arcDir = f.root ? h.at("data", "archive", "roots", f.root, "agy") : h.at("data", "archive", "agy");
+        for (const ext of ["", ".zst"]) {
+          const p = join(arcDir, f.path + ext);
+          if (existsSync(p)) utimesSync(p, sec, sec);
+        }
+        sec += 10;
+      }
+    }
+    await assertRebuildParity(h.config(), { label: `copied root (${order})` });
     rmSync(h.at("data", "usage.db"));
     await h.scan();
     assert.deepEqual(total(h), { q: 2, o: 55 }, order);
@@ -230,6 +247,7 @@ test("an SDK title does not depend on which copy of a session was read first", a
   // The dashboard's rows carry the mark for a session titled from its prompt only.
   const marks = Object.fromEntries(buildUsageRows(h.config()).sessions.map((s) => [s.id, s.sdk]));
   assert.deepEqual(marks, Object.fromEntries([1, 2, 3, 4, 5].map((n) => [sid(n).slice(0, 8), n < 4])));
+  await assertRebuildParity(h.config(), { label: "SDK title parity" });
   rmSync(h.at("data", "usage.db"));
   await h.scan();
   assert.deepEqual(titles(), both);
@@ -438,6 +456,24 @@ test("copies of one session report what the whole copy alone reports, in every f
   put(h.at("b"), 9);
   await h.scan();
   assert.deepEqual(figures(h), figures(one));
+  await assertRebuildParity(h.config(), { label: "copies of one session" });
+});
+
+test("a rewritten session held in two copies matches its archive rebuild despite replay generation", async () => {
+  const h = makeRoots();
+  const extra = h.at("extra");
+  const id = sid(50);
+  const rows = [
+    assistant("2026-11-05T02:00:00Z", "a", { output_tokens: 20 }),
+    assistant("2026-11-05T02:00:01Z", "b", { output_tokens: 30 }),
+  ];
+  h.set({ claude: [{ path: extra }] });
+  writeTranscript(h.first.claude, "one", id, rows);
+  writeTranscript(extra, "one", id, rows);
+  await h.scan();
+  writeTranscript(h.first.claude, "one", id, rows.slice(0, 1));
+  await h.scan();
+  await assertRebuildParity(h.config(), { label: "rewritten multi-copy replay parity" });
 });
 
 test("a subagent keeps its type when another copy lacks the file that names it", async () => {
@@ -453,6 +489,34 @@ test("a subagent keeps its type when another copy lacks the file that names it",
     await h.scan();
     assert.deepEqual(query(h, "SELECT agent_id, type FROM subagents"), [{ agent_id: "s1", type: "Explore" }], order.join());
   }
+  await assertCopyOrderParity({
+    makeHome: makeRoots,
+    steps: [
+      ["work", (g) => {
+        claudeSession(g.at("work"), 2, 20);
+        writeTranscript(g.at("work"), "alpha", sid(2), [assistant("2026-11-02T01:00:07Z", "m-sub", { output_tokens: 3 }, { rec: { isSidechain: true, uuid: "sub-1" } })], { agent: "s1" });
+        writeFileSync(join(g.at("work"), "alpha", sid(2), "subagents", "agent-s1.meta.json"), JSON.stringify({ agentType: "Explore", toolUseId: "t1" }));
+        g.set({ claude: [...(g.config().providers.claude.roots ?? []), { path: "work" }] });
+      }],
+      ["bare", (g) => {
+        claudeSession(g.at("bare"), 2, 20);
+        writeTranscript(g.at("bare"), "alpha", sid(2), [assistant("2026-11-02T01:00:07Z", "m-sub", { output_tokens: 3 }, { rec: { isSidechain: true, uuid: "sub-1" } })], { agent: "s1" });
+        g.set({ claude: [...(g.config().providers.claude.roots ?? []), { path: "bare" }] });
+      }],
+    ],
+    scan: (g) => g.scan(),
+    configOf: (g) => g.config(),
+    normalize: (s, g) => {
+      if (typeof s !== "string" || !g) return s;
+      let out = s;
+      for (const r of g.config().providers.claude.roots ?? []) {
+        out = out.replaceAll(r.key, `<ROOT:${r.path.split("/").at(-1)}>`);
+      }
+      return out;
+    },
+    known: ["subagent-meta-rebuild", "copy-order-ownership", "copy-order-root-tie"],
+    label: "subagent type copy order",
+  });
   writeTranscript(h.at("bare"), "alpha", sid(2), [assistant("2026-11-02T01:00:09Z", "m-sub2", { output_tokens: 3 }, { rec: { isSidechain: true, uuid: "sub-2" } })], { agent: "s1", append: true });
   await h.scan();
   assert.deepEqual(query(h, "SELECT agent_id, type FROM subagents"), [{ agent_id: "s1", type: "Explore" }]);
