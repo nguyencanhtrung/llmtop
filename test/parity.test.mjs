@@ -107,7 +107,7 @@ function makeScannedSubagentHome() {
   return h;
 }
 
-test("assertRebuildParity fails on a changed subagents.type when not opted into subagent-meta-rebuild", async () => {
+test("assertRebuildParity fails on a changed subagents.type", async () => {
   const h = makeScannedSubagentHome();
   try {
     const cfg = loadConfig(h.config);
@@ -126,7 +126,7 @@ test("assertRebuildParity fails on a changed subagents.type when not opted into 
   }
 });
 
-test("assertRebuildParity fails on a changed subagents.tool_use_id when not opted into subagent-meta-rebuild", async () => {
+test("assertRebuildParity fails on a changed subagents.tool_use_id", async () => {
   const h = makeScannedSubagentHome();
   try {
     const cfg = loadConfig(h.config);

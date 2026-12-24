@@ -30,12 +30,6 @@ export const EXCLUDED = {
 // Known src/ differences that a caller must opt into by name (`known: ["..."]`).
 // They are never excluded globally so other tests still catch regressions in those columns.
 export const KNOWN_DIFFS = {
-  "subagent-meta-rebuild": {
-    rebuildOnly: true,
-    columns: ["subagents.type", "subagents.tool_use_id"],
-    usageGroupings: ["subagent"],
-    reason: "copiedMeta in scanInto (src/scan.mjs) is empty on an archive-only rebuild, so a second copy's agent-*.meta.json is skipped when the copy without it was read first and has no prior row",
-  },
   "copy-order-ownership": {
     copyOrderOnly: true,
     columns: ["files.own_first", "files.own_last", "records.file_id", "requests.file_id", "owner_messages.file_id", "repeats.file_id"],
@@ -55,16 +49,13 @@ export const KNOWN_DIFFS = {
 
 function resolveKnown(names = [], { copyOrder = false } = {}) {
   const columns = new Set();
-  const usageGroupings = new Set();
   for (const name of names) {
     const entry = KNOWN_DIFFS[name];
     if (!entry) throw new Error(`unknown parity known diff: ${name}`);
     if (entry.copyOrderOnly && !copyOrder) continue;
-    if (entry.rebuildOnly && copyOrder) continue;
     for (const c of entry.columns ?? []) columns.add(c);
-    for (const g of entry.usageGroupings ?? []) usageGroupings.add(g);
   }
-  return { columns, usageGroupings };
+  return columns;
 }
 
 function normalizeValue(value, normalize) {
@@ -106,7 +97,7 @@ function quoteIdent(name) {
 // Snapshot every non-excluded table in sqlite_master, replacing file_id values with the stable
 // (source, provider, root, path) identity of each file and sorting rows deterministically.
 export function snapshotDb(dbPath, { normalize = (s) => s, known = [], copyOrder = false } = {}) {
-  const { columns: extraExcluded } = resolveKnown(known, { copyOrder });
+  const extraExcluded = resolveKnown(known, { copyOrder });
   const db = new DatabaseSync(dbPath, { readOnly: true });
   try {
     const fileKey = (r) => JSON.stringify([r.source ?? "", r.provider ?? "", normalize(r.root ?? ""), normalize(r.path ?? "")]);
@@ -295,23 +286,9 @@ export async function rebuildFromArchive(configOrPath) {
   }
 }
 
-function stripKnownUsage(usage, excludedGroupings) {
-  if (!excludedGroupings.size) return usage;
-  const out = {};
-  for (const [k, v] of Object.entries(usage)) {
-    if (!excludedGroupings.has(k)) out[k] = v;
-  }
-  return out;
-}
-
-export function compareSnapshots(a, b, label = "parity", { known = [], copyOrder = false } = {}) {
-  const { usageGroupings } = resolveKnown(known, { copyOrder });
+export function compareSnapshots(a, b, label = "parity") {
   assert.deepEqual(a.db, b.db, `${label}: database tables differ`);
-  assert.deepEqual(
-    stripKnownUsage(a.usage, usageGroupings),
-    stripKnownUsage(b.usage, usageGroupings),
-    `${label}: usage --json differs`,
-  );
+  assert.deepEqual(a.usage, b.usage, `${label}: usage --json differs`);
 }
 
 export async function assertRebuildParity(configOrPath, {
@@ -333,7 +310,7 @@ export async function assertRebuildParity(configOrPath, {
       db: snapshotDb(rebuilt.config.database, { normalize, known }),
       usage: await snapshotUsage(rebuilt.config, { since, until, groupings, normalize }),
     };
-    compareSnapshots(inc, full, label, { known });
+    compareSnapshots(inc, full, label);
     return { inc, full };
   } finally {
     rebuilt.cleanup();
@@ -392,6 +369,6 @@ export async function assertCopyOrderParity({
   const reverseNames = reverseSteps.map(([n]) => n).join(" -> ");
   const forward = await runOrder(steps, forwardNames);
   const reverse = await runOrder(reverseSteps, reverseNames);
-  compareSnapshots(forward, reverse, `${label} (${forwardNames} vs ${reverseNames})`, { known, copyOrder: true });
+  compareSnapshots(forward, reverse, `${label} (${forwardNames} vs ${reverseNames})`);
   return { forward, reverse };
 }
