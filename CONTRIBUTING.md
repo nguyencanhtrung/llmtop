@@ -71,11 +71,15 @@ For changes to the dashboard, run `npm run check:browser`. It builds the app and
 
 CI also runs `node scripts/upgrade-check.mjs`: it installs `llmtop@latest` from npm into a temp folder, lets it build archive and database from the synthetic `make demo` transcripts, scans that data with the checkout and requires `usage --json` to equal a fresh build by the checkout. A failure means existing users' data reads differently after upgrading: bump `SCHEMA_VERSION` so the database is rebuilt, or fix the scan. It needs network access to npmjs.
 
+Pull requests and pushes to `main` run the `Test` workflow on Linux only. The macOS `test` (Node 22.18 and 24) and `install` jobs run once a week (Mondays at 03:17 UTC) and when started by hand (`gh workflow run test.yml --ref main`, or from the Actions tab).
+
 ### 5. Merge and clean up
 
 A merge commit is the default; squash only when the branch history is not worth keeping. After merge, delete the branch, update `main` and start the next change on a new branch.
 
 ## Releasing llmtop
+
+Before tagging a release, start the `Test` workflow by hand to run the macOS jobs (`gh workflow run test.yml --ref main`) and wait for it to pass.
 
 Every version must have GitHub release notes before the release tag is pushed for npm publishing. Prepare a draft GitHub Release for the version and include both sections:
 
