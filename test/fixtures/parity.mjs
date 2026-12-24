@@ -240,8 +240,9 @@ export async function snapshotUsage(config, { since, until, groupings = USAGE_GR
 }
 
 // Copy data/ into a throwaway temp dir with timestamps preserved, without usage.db (-wal, -shm,
-// locks) or host transcripts, keeping root keys/labels with path: null and remotes pointing inside
-// the copy, then scan from the archive alone so changed host files cannot hide drift.
+// locks) or host transcripts, then scan from the archive alone so changed host files cannot hide
+// drift. Each extra root gets an empty folder of its own and keeps its key and label: the scan
+// reads the titles of roots without a path in another order. remotes points inside the copy.
 export async function rebuildFromArchive(configOrPath) {
   const config = typeof configOrPath === "string" ? loadConfig(configOrPath) : configOrPath;
   const dir = mkdtempSync(join(tmpdir(), "llmtop-rebuild-"));
@@ -258,7 +259,11 @@ export async function rebuildFromArchive(configOrPath) {
       mkdirSync(empty, { recursive: true });
       providers[name] = {
         transcripts: empty,
-        roots: (p.roots ?? []).map((r) => ({ ...r, path: null })),
+        roots: (p.roots ?? []).map((r) => {
+          const path = join(dir, "empty", "roots", r.key, name);
+          mkdirSync(path, { recursive: true });
+          return { ...r, path };
+        }),
       };
     }
 

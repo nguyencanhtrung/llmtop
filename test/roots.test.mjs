@@ -425,6 +425,24 @@ test("an archive that cannot be written or read stops the scan for an extra root
   await assert.rejects(g.scan(), /EACCES/);
 });
 
+test("a conversation titled differently in two extra roots matches its archive rebuild", async () => {
+  const h = makeRoots();
+  for (const [name, title] of [["one", "Title one"], ["two", "Title two"]]) {
+    agySession(h.at(name), "conv-x", 50);
+    agySummaries(h.at(name), [["conv-x", title, "/work/slot"]]).close();
+  }
+  // The folder configured first names the conversation, so check both orders.
+  for (const order of [["one", "two"], ["two", "one"]]) {
+    rmSync(h.at("data"), { recursive: true, force: true });
+    h.set({ agy: order.map((path) => ({ path })) });
+    // The scan reads the copies in the configured order, as the rebuild does when their archives have the same time.
+    order.forEach((name, i) => utimesSync(agyFile(h.at(name), "conv-x"), i + 1, i + 1));
+    await h.scan();
+    assert.equal(query(h, "SELECT title FROM sessions")[0].title, `Title ${order[0]}`, order.join());
+    await assertRebuildParity(h.config(), { label: `two titles (${order})` });
+  }
+});
+
 test("copies of one session report what the whole copy alone reports, in every figure", async () => {
   const ts = (s) => `2026-11-05T02:00:${String(s).padStart(2, "0")}Z`;
   const steps = [];
