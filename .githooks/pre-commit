@@ -8,5 +8,6 @@ set -eu
   echo "no email set for this clone: git config --local user.email <address>" >&2
   exit 1
 }
-git --no-pager diff --cached --check
+# The scan comes first: --check prints the lines it finds, and one may hold a secret.
 scan_secrets --pre-commit --staged
+git --no-pager diff --cached --check

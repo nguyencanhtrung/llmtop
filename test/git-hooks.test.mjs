@@ -12,10 +12,11 @@ const MARK = "SYNTHETIC-LEAK";
 // Stands in for gitleaks, which CI does not have: it reads the same git output for the same options, exits 1 on MARK in
 // an added line, and like the real one logs a failed git call as ERR and exits 0.
 const GITLEAKS = `#!/bin/sh
-redact=; mode=
+redact=; verbose=; mode=
 for a; do
   case $a in
     --redact) redact=1 ;;
+    --verbose) verbose=1 ;;
     --staged) mode=staged ;;
     --log-opts=*) mode=log; opts=\${a#--log-opts=} ;;
   esac
@@ -26,6 +27,7 @@ case $mode in
   *) exit 2 ;;
 esac || { echo "9:00AM ERR error=\\"stderr is not empty\\""; echo "9:00AM INF no leaks found"; exit 0; }
 echo "$out" | grep -q '^+.*${MARK}' || exit 0
+[ -n "$verbose" ] || { echo "leaks found: 1"; exit 1; }
 [ -n "$redact" ] && echo "Secret: REDACTED" || echo "Secret: ${MARK}"
 exit 1
 `;
@@ -108,6 +110,11 @@ test("pre-commit stops a staged secret and prints it redacted", (t) => {
   const r = git("commit", "-qm", "b");
   blocked(r, /REDACTED/);
   assert.doesNotMatch(r.out, new RegExp(MARK));
+  // The whitespace check would print this line as it is.
+  write("b.txt", `${MARK} \n`);
+  const both = git("commit", "-qm", "b");
+  blocked(both, /REDACTED/);
+  assert.doesNotMatch(both.out, new RegExp(MARK));
   ok("rm", "-qf", "b.txt");
   // commit -a hands the hook an index of its own.
   writeFileSync(join(repo, "a.txt"), `${MARK}\n`);
@@ -236,6 +243,15 @@ test("pre-push leaves alone what the remote already has, and deletions", (t) => 
   ok("push", "-q", "origin", "main", "main:old");
   rmSync(join(bin, "gitleaks"));
   ok("push", "-q", "origin", "--delete", "old");
+});
+
+test("pre-push scans what another remote already has", (t) => {
+  const { dir, run, git, ok, blocked, unchecked } = setup(t);
+  run("git", ["init", "-q", "--bare", "private.git"], dir);
+  ok("remote", "add", "private", "../private.git");
+  unchecked("b.txt", `${MARK}\n`);
+  ok("push", "-q", "--no-verify", "private", "main");
+  blocked(git("push", "origin", "main"), /REDACTED/);
 });
 
 test("both hooks stop when gitleaks is missing or could not scan", (t) => {
