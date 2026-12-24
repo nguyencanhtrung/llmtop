@@ -46,6 +46,13 @@ fix(scan): keep line numbers when a transcript is rewritten
 
 One coherent step per commit, subject at most 72 characters, a body when the reason is not obvious. No `WIP`, `fix stuff` or `address comments` in the final history. Do not add `Co-authored-by` lines for AI models, coding agents or tools, and do not invent co-authors.
 
+`make hooks` turns on the optional git hooks in `.githooks/` for your clone and its worktrees. It copies them into the git folder, so run it again when they change or when you move the clone. They need [gitleaks](https://github.com/gitleaks/gitleaks#installing) (checked with 8.30) and git 2.36 or later, and replace any other hooks of the clone while they are on:
+
+- before a commit: the clone has its own `user.email` (`git config --local user.email <address>`), and the staged change has no whitespace errors, conflict markers or secrets;
+- before a push: no commit the remote lacked at your last fetch holds a secret, even one a later commit removes, and no new commit or annotated tag uses the email of your global git config when the clone has another one or none.
+
+`git config --local --unset core.hooksPath` turns them off.
+
 ### 4. Open a pull request
 
 Target `main`, with a Conventional Commit title and this body:
@@ -65,7 +72,7 @@ make check
 make build
 ```
 
-Without `make`, use `npm test`, `npm run check` and `npm run build`.
+Without `make`, use `npm test`, `npm run check` and `npm run build`. The tests need git 2.36 or later.
 
 For changes to the dashboard, run `npm run check:browser`. It builds the app and checks Overview and Context against synthetic transcripts in headless Chrome or Chromium. Set `CHROME` to select a browser executable. The check and README screenshots launch their own fixture servers on OS-assigned ports. In an isolated test environment that cannot start Chrome's own sandbox, set `CHROME_NO_SANDBOX=1`.
 

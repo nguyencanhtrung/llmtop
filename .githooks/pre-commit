@@ -1,0 +1,13 @@
+#!/bin/sh
+# Enable once per clone: make hooks
+set -eu
+. "$(dirname "$0")/scan.sh"
+
+# The global email may be a private or work address; a commit must use one chosen for this clone.
+[ -n "$(git config --local user.email || :)" ] || {
+  echo "no email set for this clone: git config --local user.email <address>" >&2
+  exit 1
+}
+# The scan comes first: --check prints the lines it finds, and one may hold a secret.
+scan_secrets --pre-commit --staged
+git --no-pager diff --cached --check

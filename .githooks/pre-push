@@ -1,0 +1,35 @@
+#!/bin/sh
+# Enable once per clone: make hooks
+set -eu
+. "$(dirname "$0")/scan.sh"
+
+# Git itself falls back to these emails, and git merge, revert, rebase and tag skip pre-commit, so what they made is
+# checked here. A global author.email or committer.email wins even over the clone's own user.email.
+global=$(git config --show-scope --includes --get-regexp '^(user|author|committer)\.email$' | awk '
+  $1 == "global" || $1 == "system" { global[$3] = 1 }
+  $1 == "local" || $1 == "worktree" { own[$3] = 1 }
+  END { for (e in global) if (!(e in own)) print e }')
+
+# One "<id> <email>" line per author and committer of the commits on no remote yet, and for the tagger of a tag.
+emails() {
+  git log --format='%h %ae%n%h %ce' "$1" --not --remotes
+  [ "$(git cat-file -t "$1")" != tag ] || git cat-file tag "$1" | sed -n -e '/^$/q' -e 's/^tagger .*<\(.*\)> .*/tag \1/p'
+}
+
+# stdin: <local ref> <local sha> <remote ref> <remote sha>, one line per ref; an all-zero local sha deletes the ref.
+while read -r ref sha _ _; do
+  case $sha in *[!0]*) ;; *) continue ;; esac
+  # Through the environment: the awk of macOS refuses a line break in -v.
+  wrong=$(emails "$sha" | list=$global awk '
+    BEGIN { n = split(ENVIRON["list"], a, "\n"); for (i = 1; i <= n; i++) global[a[i]] = 1 }
+    $2 != "" && $2 in global && !seen[$1]++ { print $1 }')
+  [ -z "$wrong" ] || {
+    echo "$ref holds the email of the global git config, not one set for this clone, in:" $wrong >&2
+    echo "Set it with git config --local user.email <address> (author.email and committer.email too, if the global" >&2
+    echo "config has them), then redo them: git commit --amend --no-edit (add --reset-author if you are the author)," >&2
+    echo "git rebase for older commits, git tag -f -a for a tag." >&2
+    exit 1
+  }
+  # Every commit the remote lacked at the last fetch; --remerge-diff (git 2.36) shows what a merge commit itself changed.
+  scan_secrets --log-opts="--remerge-diff $sha --not --remotes=$1"
+done

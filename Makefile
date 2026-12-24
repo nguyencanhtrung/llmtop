@@ -1,4 +1,4 @@
-.PHONY: help install start stop dev build demo screenshots scan usage prices test check
+.PHONY: help install start stop dev build demo screenshots scan usage prices test check hooks
 
 # make usage DAYS=30 BY=model; ARGS passes any other usage option, e.g. ARGS="--project alpha --json".
 DAYS ?= 14
@@ -57,3 +57,8 @@ test: node_modules ## Run the tests
 
 check: node_modules ## Type-check the dashboard
 	npm run check
+
+# A copy, not .githooks itself: a hook in the working tree would let a checked-out pull request run code.
+hooks: ## Check every commit and push of this clone with the hooks in .githooks (needs gitleaks)
+	@d="$$(git rev-parse --path-format=absolute --git-common-dir)/llmtop-hooks" && mkdir -p "$$d" && \
+		cp .githooks/* "$$d/" && git config --local core.hooksPath "$$d" && echo "hooks enabled from $$d"
