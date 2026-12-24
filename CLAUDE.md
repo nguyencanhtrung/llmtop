@@ -15,7 +15,7 @@ A local dashboard and CLI that reads the AI coding agent transcripts on this mac
 | `llmtop digest` | Summarize indexed session compactions and owner messages for retrospectives |
 | `make test`, `make check`, `make build` | Tests (`node --test`), dashboard type-check, dashboard build |
 
-Run `make test` and `make check` after every change; `make build` when the dashboard changed.
+Run `make test` and `make check` after every change; `make build` when the dashboard changed. See [CODING_STANDARDS.md](CODING_STANDARDS.md) for review invariants.
 
 ## Layout
 
