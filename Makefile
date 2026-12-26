@@ -55,6 +55,12 @@ prices: ## Check the price table against Claude Code's own cost records
 test: node_modules ## Run the tests
 	npm test
 
+# npm keeps this Node.js in its cache; the installed one stays as it is. The package for this machine is named here,
+# because the `node` package gets its binary from an install script, which npm 12 blocks.
+.PHONY: test-node22
+test-node22: node_modules ## Run the tests on Node.js 22.18.0, the oldest supported version
+	npm exec --yes --package="$$(node -p '(process.platform + process.arch === "darwinarm64" ? "node-bin-" : "node-") + process.platform + "-" + process.arch')@22.18.0" -- npm test
+
 check: node_modules ## Type-check the dashboard
 	npm run check
 

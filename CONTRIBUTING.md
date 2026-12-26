@@ -76,6 +76,8 @@ After a change to `scripts/install.sh` or `.githooks/`, also run `make lint-sh`:
 
 Without `make`, use `npm test`, `npm run check` and `npm run build`. The tests need git 2.36 or later.
 
+After a change that touches `node:sqlite` or another Node.js API, also run `make test-node22`: the tests on Node.js 22.18.0, the oldest supported version. The first run downloads it from npmjs.
+
 For changes to the dashboard, run `npm run check:browser`. It builds the app and checks Overview and Context against synthetic transcripts in headless Chrome or Chromium. Set `CHROME` to select a browser executable. The check and README screenshots launch their own fixture servers on OS-assigned ports. In an isolated test environment that cannot start Chrome's own sandbox, set `CHROME_NO_SANDBOX=1`.
 
 CI also runs `node scripts/upgrade-check.mjs`: it installs `llmtop@latest` from npm into a temp folder, lets it build archive and database from the synthetic `make demo` transcripts, scans that data with the checkout and requires `usage --json` to equal a fresh build by the checkout. A failure means existing users' data reads differently after upgrading: bump `SCHEMA_VERSION` so the database is rebuilt, or fix the scan. It needs network access to npmjs.
