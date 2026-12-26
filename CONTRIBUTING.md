@@ -72,6 +72,8 @@ make check
 make build
 ```
 
+After a change to `scripts/install.sh` or `.githooks/`, also run `make lint-sh`: `bash -n` and [shellcheck](https://github.com/koalaman/shellcheck#installing), as CI does.
+
 Without `make`, use `npm test`, `npm run check` and `npm run build`. The tests need git 2.36 or later.
 
 For changes to the dashboard, run `npm run check:browser`. It builds the app and checks Overview and Context against synthetic transcripts in headless Chrome or Chromium. Set `CHROME` to select a browser executable. The check and README screenshots launch their own fixture servers on OS-assigned ports. In an isolated test environment that cannot start Chrome's own sandbox, set `CHROME_NO_SANDBOX=1`.

@@ -9,7 +9,7 @@ PID := data/serve.pid
 LOG := data/serve.log
 
 help: ## List the targets
-	@grep -E '^[a-z]+:.*## ' $(MAKEFILE_LIST) | sed -E 's/:.*## /\t/' | expand -t 14
+	@grep -E '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | sed -E 's/:.*## /\t/' | expand -t 14
 
 install: ## Check/install Node.js (and optional ssh/rsync) and install latest llmtop
 	@./scripts/install.sh $(ARGS)
@@ -57,6 +57,12 @@ test: node_modules ## Run the tests
 
 check: node_modules ## Type-check the dashboard
 	npm run check
+
+.PHONY: lint-sh
+lint-sh: ## Check the shell scripts (needs shellcheck)
+	@command -v shellcheck >/dev/null || { echo "shellcheck is not installed: https://github.com/koalaman/shellcheck#installing" >&2; exit 1; }
+	bash -n scripts/install.sh
+	shellcheck -x -P SCRIPTDIR scripts/install.sh .githooks/*
 
 # A copy, not .githooks itself: a hook in the working tree would let a checked-out pull request run code.
 hooks: ## Check every commit and push of this clone with the hooks in .githooks (needs gitleaks)

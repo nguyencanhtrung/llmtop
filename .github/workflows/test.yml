@@ -29,6 +29,15 @@ jobs:
       - run: npm run check
       - run: npm run build
 
+  shell:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+
+      # shellcheck comes with the runner image.
+      - run: make lint-sh
+
   browser:
     runs-on: ubuntu-24.04
     timeout-minutes: 5

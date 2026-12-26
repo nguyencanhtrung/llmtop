@@ -188,7 +188,7 @@ check_node_bin() {
   local rest="${ver#*.}"
   minor="${rest%%.*}"
 
-  if ! printf "%s" "$major" | grep -qE '^[0-9]+$' || ! printf "%s" "$minor" | grep -qE '^[0-9]+$'; then
+  if ! [[ "$major" =~ ^[0-9]+$ && "$minor" =~ ^[0-9]+$ ]]; then
     NODE_CHECK_REASON="could not parse Node.js version '$raw_ver'"
     return 1
   fi
