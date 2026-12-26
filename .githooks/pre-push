@@ -24,6 +24,7 @@ while read -r ref sha _ _; do
     BEGIN { n = split(ENVIRON["list"], a, "\n"); for (i = 1; i <= n; i++) global[a[i]] = 1 }
     $2 != "" && $2 in global && !seen[$1]++ { print $1 }')
   [ -z "$wrong" ] || {
+    # shellcheck disable=SC2086 # unquoted on purpose: puts the ids on one line
     echo "$ref holds the email of the global git config, not one set for this clone, in:" $wrong >&2
     echo "Set it with git config --local user.email <address> (author.email and committer.email too, if the global" >&2
     echo "config has them), then redo them: git commit --amend --no-edit (add --reset-author if you are the author)," >&2

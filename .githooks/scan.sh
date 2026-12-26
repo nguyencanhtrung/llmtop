@@ -1,3 +1,4 @@
+# shellcheck shell=sh
 # Sourced by the hooks: scan_secrets <gitleaks git options> fails on a finding and on a scan that did not run.
 scan_secrets() {
   command -v gitleaks >/dev/null || {
