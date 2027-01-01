@@ -53,6 +53,24 @@ A plugin's script usually lives in a folder named after its version (`…/plugin
 
 **Refresh** runs the official `agy` CLI once. This is the only place the page starts a command that reaches a provider, and only when you click. In a test run it reported no token use. A failed run shows its error and keeps the last figures. Check Google's current Antigravity terms before relying on it: they restrict reusing Antigravity credentials in third-party software, and llmtop never reads agy's credentials.
 
+To show limits for extra agy folders (`providers.agy.roots`), add `quotaCommand` to each entry that has its own account:
+
+```json
+{
+  "path": "~/containers/agent-1/antigravity-cli",
+  "label": "agent-1",
+  "quotaCommand": ["docker", "exec", "agent-1", "agy", "--print", "/usage", "--output-format", "json"]
+}
+```
+
+- The value is a non-empty list of strings (the first item not blank), run directly without a shell, with the same 30-second timeout, 1 MiB output limit and closed stdin as the host command. No `~` or variable expansion is done.
+- The command must print the same JSON as `agy --print "/usage" --output-format json`.
+- It runs only when you press **Refresh** (opening the tab, its 10-second reload and background scans run none).
+- Clicking **Refresh** on any agy card refreshes the host and every root with `quotaCommand` in parallel; each card has its own busy state, error and snapshot (`<data>/quota/agy-<root key>.json`). A failed card keeps its last figures.
+- A root without `quotaCommand` shows no limits card.
+- If two commands report the same account, the tab shows two equal cards; leave `quotaCommand` out of one of them.
+- Restart llmtop after changing the config.
+
 ## Limits
 
 - Codex: the newest event is looked for in the latest 20 rollouts, reading back from each file's end until its limit windows turn up, at most 16 MiB. Older data in a larger file is not seen.

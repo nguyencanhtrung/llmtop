@@ -3,7 +3,8 @@
 //                   what the last scan found wrong in its mirror
 //   POST /api/scan  scans, then answers what it added; with ?machines=1 (an explicit refresh) it first syncs the
 //                   registered machines over ssh. Without it nothing leaves this machine.
-//   GET  /api/quota  plan limits per provider, read from local files; POST /api/quota/agy runs `agy --print /usage` (the one click-only exception to "nothing leaves"; see quota.mjs)
+//   GET  /api/quota  plan limits per provider, read from local files; POST /api/quota/agy runs `agy --print /usage`
+//                    (with ?account=<root key>, that root's quotaCommand; the one click-only exception to "nothing leaves"; see quota.mjs)
 //   GET  /api/scan/progress  the running scan's or sync's progress (see scan in scan.mjs), or null; answered at once, outside the queue
 // Other requests run one at a time, so a read never sees a scan half done and two scans never overlap. The sync of the
 // machines runs before its scan enters that queue: reads are answered while a slow machine is still copying.
@@ -14,7 +15,7 @@ import { readFileSync, statSync } from "node:fs";
 import { buildUsageRows } from "./dashboard.mjs";
 import { normalizeAutoScan, reloadMachines, reloadProjectAliases, reloadTimeZone, saveAutoScan } from "./config.mjs";
 import { machineStatus, syncMachines, VERSION, withScanErrors } from "./machines.mjs";
-import { readQuota, refreshAgy } from "./quota.mjs";
+import { agyQuotaRoots, readQuota, refreshAgy } from "./quota.mjs";
 import { scan, scanErrors } from "./scan.mjs";
 import { zoner } from "./zone.mjs";
 
@@ -125,7 +126,7 @@ export function createApi(config, { onScan = () => {}, routes: extra = {}, build
   let progress = null;
   let syncProgress = null;
   let syncing = null;
-  let agyRefresh = null;
+  const agyRefreshes = new Map();
   let machineErrors = [];
   let cachedKey = null;
   let cachedRows = null;
@@ -191,7 +192,7 @@ export function createApi(config, { onScan = () => {}, routes: extra = {}, build
       return { ...cachedRows, scanned: now.toISOString(), machines: withScanErrors(machineStatus(live), machineErrors), autoScan };
     },
     "GET /api/quota": () => readQuota(config),
-    "POST /api/quota/agy": () => refreshAgy(config), // not reached through the queue, see agyRefresh below
+    "POST /api/quota/agy": () => refreshAgy(config), // not reached through the queue, see agyRefreshes below
     "POST /api/settings": (_url, _machines, next) => {
       saveAutoScan(config, next);
       autoScan = next;
@@ -228,9 +229,20 @@ export function createApi(config, { onScan = () => {}, routes: extra = {}, build
       return Promise.resolve(true);
     }
     if (req.method === "POST" && path === "/api/quota/agy") {
-      // Outside the queue, like the machine sync: a slow agy must not hold up reads. One run at a time.
-      agyRefresh ??= refreshAgy(config).finally(() => { agyRefresh = null; });
-      return agyRefresh.then((p) => res.writeHead(200, JSON_TYPE).end(JSON.stringify(p)), (err) => {
+      // Outside the queue, like the machine sync: a slow agy must not hold up reads.
+      // One run at a time per account; different accounts may run in parallel.
+      const account = url.searchParams.get("account");
+      const refreshKey = account === null ? "" : account;
+      if (account !== null && !agyQuotaRoots(config).some((r) => r.key === account)) {
+        res.writeHead(404, JSON_TYPE).end(JSON.stringify({ error: "unknown agy account" }));
+        return Promise.resolve(true);
+      }
+      let pending = agyRefreshes.get(refreshKey);
+      if (!pending) {
+        pending = refreshAgy(config, account === null ? undefined : { account }).finally(() => { agyRefreshes.delete(refreshKey); });
+        agyRefreshes.set(refreshKey, pending);
+      }
+      return pending.then((p) => res.writeHead(200, JSON_TYPE).end(JSON.stringify(p)), (err) => {
         res.writeHead(err?.status ?? 500, JSON_TYPE).end(JSON.stringify({ error: err.message, ...(err.quotaCode ? { code: err.quotaCode } : {}) }));
       }).then(() => true);
     }

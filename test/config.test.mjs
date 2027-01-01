@@ -170,3 +170,46 @@ test("allowedHosts defaults to none, is lowercased, and a malformed list is a cl
     assert.throws(() => load(bad), /allowedHosts in .*c\.json must be a list of host names/, JSON.stringify(bad));
   }
 });
+
+test("quotaCommand is valid only as a non-empty string list on agy roots and errors never print its contents", () => {
+  const dir = mkdtempSync(join(tmpdir(), "llmtop-test-"));
+  const file = join(dir, "c.json");
+  const rootPath = join(dir, "agent-1");
+  const secret = "SECRET-TOKEN-DO-NOT-PRINT";
+  const load = (providers) => {
+    writeFileSync(file, JSON.stringify({ providers }));
+    return loadConfig(file, {});
+  };
+  const ok = load({ agy: { roots: [{ path: rootPath, label: "agent-1", quotaCommand: ["prog", "--arg", secret] }] } });
+  assert.deepEqual(ok.providers.agy.roots[0].quotaCommand, ["prog", "--arg", secret]);
+  assert.equal(ok.providers.agy.roots[0].path, rootPath);
+
+  for (const bad of [secret, [], ["prog", 42], ["   ", secret], [1], null]) {
+    assert.throws(() => load({ agy: { roots: [{ path: rootPath, quotaCommand: bad }] } }), (err) => {
+      assert.match(err.message, /providers\.agy\.roots/);
+      assert.ok(err.message.includes(rootPath), `expected path in: ${err.message}`);
+      assert.ok(!err.message.includes(secret), `command leaked in: ${err.message}`);
+      return true;
+    }, JSON.stringify(bad));
+  }
+
+  for (const prov of ["claude", "codex"]) {
+    assert.throws(() => load({ [prov]: { roots: [{ path: rootPath, quotaCommand: ["prog", secret] }] } }), (err) => {
+      assert.match(err.message, new RegExp(`providers\\.${prov}\\.roots`));
+      assert.ok(err.message.includes(rootPath), `expected path in: ${err.message}`);
+      assert.ok(!err.message.includes(secret), `command leaked in: ${err.message}`);
+      return true;
+    }, prov);
+  }
+
+  for (const prov of ["agy", "claude", "codex"]) {
+    for (const badPath of [undefined, "", "   ", 123]) {
+      const entry = { quotaCommand: ["prog", secret], ...(badPath !== undefined ? { path: badPath } : {}) };
+      assert.throws(() => load({ [prov]: { roots: [entry] } }), (err) => {
+        assert.match(err.message, /entry 0 needs a path/);
+        assert.ok(!err.message.includes(secret), `command leaked in: ${err.message}`);
+        return true;
+      }, `${prov} path=${JSON.stringify(badPath)}`);
+    }
+  }
+});

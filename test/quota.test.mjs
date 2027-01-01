@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -9,6 +9,7 @@ import { quotaFromUsage } from "../src/providers/agy.mjs";
 import { quotaFromStatusline } from "../src/providers/claude.mjs";
 import { latestQuota, quotaFromEvent } from "../src/providers/codex.mjs";
 import { mergeClaude, readQuota, refreshAgy, statuslineCommand, statuslineText } from "../src/quota.mjs";
+import { scan } from "../src/scan.mjs";
 import { serve } from "../src/serve.mjs";
 import { makeHome } from "./fixtures/home.mjs";
 
@@ -421,4 +422,255 @@ test("API: GET /api/quota works without a database; the agy POST needs the page 
   } finally {
     server.close();
   }
+});
+
+const usageJson = (groupName, remaining) => JSON.stringify({
+  command: { data: { groups: [{ name: groupName, buckets: [{ id: "w", window: "weekly", remaining_fraction: remaining, reset_time: "" }] }] } },
+});
+
+const agyConfigWithRoots = (dir, roots) => {
+  const cfgPath = join(dir, "config.json");
+  writeFileSync(cfgPath, JSON.stringify({
+    data: join(dir, "data"),
+    providers: { agy: { transcripts: join(dir, "host-agy"), roots } },
+  }));
+  return loadConfig(cfgPath, {});
+};
+
+test("agy roots: two with commands, one without; entries, labels, snapshots, and removed root hidden", async () => {
+  const dir = tmp();
+  const r1 = join(dir, "agent-1");
+  const r2 = join(dir, "agent-2");
+  const r3 = join(dir, "agent-3");
+  const log = join(dir, "ran.log");
+  const cmd1 = script(`echo "r1" >> "${log}"\necho '${usageJson("G1", 0.25)}'`);
+  const cmd2 = script(`echo "r2" >> "${log}"\necho '${usageJson("G2", 0.75)}'`);
+  const hostCmd = script(`echo "host" >> "${log}"\necho '${usageJson("GH", 0.5)}'`);
+  const config = agyConfigWithRoots(dir, [
+    { path: r1, label: "agent-1", quotaCommand: [cmd1] },
+    { path: r2, quotaCommand: [cmd2] },
+    { path: r3, label: "agent-3" },
+  ]);
+  const [root1, root2] = config.providers.agy.roots;
+
+  const initial = readQuota(config).providers;
+  assert.equal(initial.length, 5);
+  assert.deepEqual(initial.map((p) => [p.id, p.account, p.label, p.status, p.hint]), [
+    ["claude", undefined, undefined, "empty", "claude-statusline"],
+    ["codex", undefined, undefined, "empty", "codex-none"],
+    ["agy", undefined, undefined, "empty", "agy-refresh"],
+    ["agy", root1.key, "agent-1", "empty", "agy-refresh"],
+    ["agy", root2.key, r2, "empty", "agy-refresh"],
+  ]);
+
+  // GET/readQuota and scan run no command
+  await scan(config);
+  assert.throws(() => readFileSync(log, "utf8"));
+
+  await refreshAgy(config, { command: hostCmd });
+  const p1 = await refreshAgy(config, { account: root1.key });
+  const p2 = await refreshAgy(config, { account: root2.key });
+  assert.deepEqual(readFileSync(log, "utf8").trim().split("\n"), ["host", "r1", "r2"]);
+  assert.equal(p1.account, root1.key);
+  assert.equal(p1.label, "agent-1");
+  assert.equal(p1.groups[0].windows[0].usedPercent, 75);
+  assert.equal(p2.account, root2.key);
+  assert.equal(p2.label, r2);
+  assert.equal(p2.groups[0].windows[0].usedPercent, 25);
+
+  assert.equal(JSON.parse(readFileSync(join(config.data, "quota", "agy.json"), "utf8")).groups[0].name, "GH");
+  assert.equal(JSON.parse(readFileSync(join(config.data, "quota", `agy-${root1.key}.json`), "utf8")).groups[0].name, "G1");
+  assert.equal(JSON.parse(readFileSync(join(config.data, "quota", `agy-${root2.key}.json`), "utf8")).groups[0].name, "G2");
+
+  // Removing a root or removing its quotaCommand hides its old snapshot
+  const shrunk = agyConfigWithRoots(dir, [{ path: r1, label: "agent-1" }]);
+  assert.deepEqual(readQuota(shrunk).providers.map((p) => [p.id, p.account]), [
+    ["claude", undefined],
+    ["codex", undefined],
+    ["agy", undefined],
+  ]);
+});
+
+test("agy roots: failure, timeout, no limits and missing host agy stay isolated and keep old figures", async () => {
+  const dir = tmp();
+  const rOk = join(dir, "ok");
+  const rFail = join(dir, "fail");
+  const rTimeout = join(dir, "timeout");
+  const rEmpty = join(dir, "empty");
+  const rMissing = join(dir, "missing");
+  const secret = "SECRET-ARG-VALUE";
+
+  const seed = (path, label, cmd) => ({ path, label, quotaCommand: cmd });
+  const goodCmd = script(`echo '${usageJson("OK", 0.4)}'`);
+  const oldCmd = script(`echo '${usageJson("OLD", 0.2)}'`);
+  const config0 = agyConfigWithRoots(dir, [
+    seed(rOk, "ok", [goodCmd]),
+    seed(rFail, "fail", [oldCmd]),
+    seed(rTimeout, "timeout", [oldCmd]),
+    seed(rEmpty, "empty", [oldCmd]),
+    seed(rMissing, "missing", [join(dir, "no-such-bin"), secret]),
+  ]);
+  const [kOk, kFail, kTimeout, kEmpty, kMissing] = config0.providers.agy.roots.map((r) => r.key);
+  await refreshAgy(config0, { account: kFail });
+  await refreshAgy(config0, { account: kTimeout });
+  await refreshAgy(config0, { account: kEmpty });
+
+  const config = agyConfigWithRoots(dir, [
+    seed(rOk, "ok", [goodCmd]),
+    seed(rFail, "fail", [script("exit 3"), secret]),
+    seed(rTimeout, "timeout", [script("sleep 5"), secret]),
+    seed(rEmpty, "empty", [script(`echo '{"command":{"data":{"groups":[]}}}'`), secret]),
+    seed(rMissing, "missing", [join(dir, "no-such-bin"), secret]),
+  ]);
+
+  // Host missing does not stop roots
+  await assert.rejects(refreshAgy(config, { command: join(dir, "no-host-agy") }), (e) => e.quotaCode === "agy-missing");
+  const updatedOk = await refreshAgy(config, { account: kOk });
+  assert.equal(updatedOk.groups[0].windows[0].usedPercent, 60);
+
+  await assert.rejects(refreshAgy(config, { account: kFail }), (e) => e.status === 502 && e.quotaCode === "agy-failed" && !e.message.includes(secret));
+  await assert.rejects(refreshAgy(config, { account: kTimeout, timeout: 150 }), (e) => e.status === 502 && e.quotaCode === "agy-failed" && !e.message.includes(secret));
+  await assert.rejects(refreshAgy(config, { account: kEmpty }), (e) => e.status === 502 && e.quotaCode === "agy-no-limits" && !e.message.includes(secret));
+  await assert.rejects(refreshAgy(config, { account: kMissing }), (e) => e.status === 502 && e.quotaCode === "agy-command-missing" && !e.message.includes(secret));
+
+  const after = readQuota(config).providers;
+  const byAccount = Object.fromEntries(after.filter((p) => p.account).map((p) => [p.account, p]));
+  assert.equal(byAccount[kOk].groups[0].windows[0].usedPercent, 60);
+  assert.equal(byAccount[kFail].groups[0].windows[0].usedPercent, 80);
+  assert.equal(byAccount[kTimeout].groups[0].windows[0].usedPercent, 80);
+  assert.equal(byAccount[kEmpty].groups[0].windows[0].usedPercent, 80);
+  assert.equal(byAccount[kMissing].status, "empty");
+});
+
+test("agy roots: arguments with spaces, semicolons and $(...) arrive unchanged without a shell", async () => {
+  const dir = tmp();
+  const out = join(dir, "args.json");
+  const tricky = "hello world; touch " + join(dir, "pwned") + " $(echo nope)";
+  const dump = script(`node -e 'require("node:fs").writeFileSync(process.argv[1], JSON.stringify(process.argv.slice(2)))' "${out}" "$@" >/dev/null\necho '${usageJson("ARGS", 0.5)}'`);
+  const config = agyConfigWithRoots(dir, [{ path: join(dir, "r"), label: "r", quotaCommand: [dump, tricky] }]);
+  const key = config.providers.agy.roots[0].key;
+  await refreshAgy(config, { account: key });
+  assert.deepEqual(JSON.parse(readFileSync(out, "utf8")), [tricky]);
+  assert.throws(() => readFileSync(join(dir, "pwned"), "utf8"));
+});
+
+test("API: agy account query, unknown 404, body/query injection ignored, no command leak, GET runs nothing", async () => {
+  const dir = tmp();
+  const dist = tmp();
+  writeFileSync(join(dist, "index.html"), "<!doctype html><title>app</title>");
+  const secret = "PRIVATE-CMD-MARKER";
+  const log = join(dir, "ran.log");
+  const okCmd = script(`echo "ok" >> "${log}"\necho '${usageJson("OK", 0.3)}'`);
+  const badCmd = script(`echo "bad" >> "${log}"\nexit 3`);
+  const injectCmd = script(`echo "INJECTED" >> "${log}"\necho '${usageJson("INJ", 0.9)}'`);
+  const config = agyConfigWithRoots(dir, [
+    { path: join(dir, "a1"), label: "a1", quotaCommand: [okCmd, secret] },
+    { path: join(dir, "a2"), label: "a2", quotaCommand: [badCmd, secret] },
+    { path: join(dir, "a3"), label: "a3", quotaCommand: [join(dir, "missing-bin"), secret] },
+  ]);
+  const [k1, k2, k3] = config.providers.agy.roots.map((r) => r.key);
+  const server = await serve(config, { port: 0, dist });
+  const url = `http://127.0.0.1:${server.address().port}`;
+  const post = (qs, body) => fetch(`${url}/api/quota/agy${qs}`, {
+    method: "POST",
+    headers: { "x-llmtop": "1", ...(body ? { "content-type": "application/json" } : {}) },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+  try {
+    const getText = await fetch(`${url}/api/quota`).then((r) => r.text());
+    assert.ok(!getText.includes(secret));
+    assert.ok(!getText.includes(okCmd));
+    assert.throws(() => readFileSync(log, "utf8"));
+
+    // Unknown and empty account -> 404, nothing runs
+    assert.equal((await post("?account=unknown")).status, 404);
+    assert.equal((await post("?account=")).status, 404);
+    assert.throws(() => readFileSync(log, "utf8"));
+
+    // Injected quotaCommand in body or query has no effect
+    const rOk = await post(`?account=${k1}&quotaCommand=${encodeURIComponent(injectCmd)}`, { quotaCommand: [injectCmd] });
+    assert.equal(rOk.status, 200);
+    const okText = await rOk.text();
+    assert.equal(JSON.parse(okText).groups[0].name, "OK");
+    assert.ok(!okText.includes(secret));
+    assert.equal(readFileSync(log, "utf8").trim(), "ok");
+
+    // Failures never leak command or arguments
+    const rBad = await post(`?account=${k2}`);
+    assert.equal(rBad.status, 502);
+    const badText = await rBad.text();
+    assert.equal(JSON.parse(badText).code, "agy-failed");
+    assert.ok(!badText.includes(secret));
+    assert.ok(!badText.includes(badCmd));
+
+    const rMiss = await post(`?account=${k3}`);
+    assert.equal(rMiss.status, 502);
+    const missText = await rMiss.text();
+    assert.equal(JSON.parse(missText).code, "agy-command-missing");
+    assert.ok(!missText.includes(secret));
+    assert.ok(!missText.includes("missing-bin"));
+  } finally {
+    server.close();
+  }
+});
+
+const waitForFile = async (p, timeoutMs = 3000) => {
+  const start = Date.now();
+  while (!existsSync(p)) {
+    if (Date.now() - start > timeoutMs) throw new Error(`timed out waiting for ${p}`);
+    await new Promise((r) => setTimeout(r, 15));
+  }
+};
+
+test("API: overlapping POSTs for one account run once and different accounts run in parallel", async () => {
+  const dir = tmp();
+  const dist = tmp();
+  writeFileSync(join(dist, "index.html"), "<!doctype html><title>app</title>");
+  const gate = join(dir, "gate");
+  const started1 = join(dir, "started-1");
+  const started2 = join(dir, "started-2");
+  const log1 = join(dir, "log-1");
+  const log2 = join(dir, "log-2");
+  const cmd1 = script(`echo run >> "${log1}"\ntouch "${started1}"\nwhile [ ! -f "${gate}" ]; do sleep 0.02; done\necho '${usageJson("A1", 0.4)}'`);
+  const cmd2 = script(`echo run >> "${log2}"\ntouch "${started2}"\nwhile [ ! -f "${gate}" ]; do sleep 0.02; done\necho '${usageJson("A2", 0.6)}'`);
+  const config = agyConfigWithRoots(dir, [
+    { path: join(dir, "a1"), label: "a1", quotaCommand: [cmd1] },
+    { path: join(dir, "a2"), label: "a2", quotaCommand: [cmd2] },
+  ]);
+  const [k1, k2] = config.providers.agy.roots.map((r) => r.key);
+  const server = await serve(config, { port: 0, dist });
+  const url = `http://127.0.0.1:${server.address().port}`;
+  const post = (k) => fetch(`${url}/api/quota/agy?account=${k}`, { method: "POST", headers: { "x-llmtop": "1" } });
+  try {
+    const p1a = post(k1);
+    await waitForFile(started1);
+    const p1b = post(k1);
+    const p2 = post(k2);
+    // Both account 1 and account 2 are executing at the same time before gate is created.
+    await waitForFile(started2);
+    writeFileSync(gate, "go");
+    const [r1a, r1b, r2] = await Promise.all([p1a, p1b, p2]);
+    assert.equal(r1a.status, 200);
+    assert.equal(r1b.status, 200);
+    assert.equal(r2.status, 200);
+    assert.equal(readFileSync(log1, "utf8").trim().split("\n").length, 1);
+    assert.equal(readFileSync(log2, "utf8").trim().split("\n").length, 1);
+
+    // A later POST after completion runs account 1 again.
+    const r1c = await post(k1);
+    assert.equal(r1c.status, 200);
+    assert.equal(readFileSync(log1, "utf8").trim().split("\n").length, 2);
+  } finally {
+    writeFileSync(gate, "go");
+    server.close();
+  }
+});
+
+test("agy host: without quotaCommand, fake agy receives exact default arguments", async () => {
+  const dir = tmp();
+  const argsFile = join(dir, "host-args.json");
+  const hostCmd = script(`node -e 'require("node:fs").writeFileSync(process.argv[1], JSON.stringify(process.argv.slice(2)))' "${argsFile}" "$@" >/dev/null\necho '${usageJson("H", 0.5)}'`);
+  const config = agyConfigWithRoots(dir, []);
+  await refreshAgy(config, { command: hostCmd });
+  assert.deepEqual(JSON.parse(readFileSync(argsFile, "utf8")), ["--print", "/usage", "--output-format", "json"]);
 });

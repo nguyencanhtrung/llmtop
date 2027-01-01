@@ -4,6 +4,8 @@ export type QuotaWindow = { windowMinutes: number | null; usedPercent: number; r
 export type QuotaGroup = { name: string | null; windows: QuotaWindow[] };
 export type QuotaProvider = {
   id: "claude" | "codex" | "agy" | (string & {});
+  account?: string;
+  label?: string;
   plan: string | null;
   updatedAt: number | null; // epoch seconds
   status: "ok" | "empty" | "unsupported";
@@ -12,6 +14,48 @@ export type QuotaProvider = {
   extras?: { credits?: string; costUsd?: number }; // credits: "none" | "unlimited" | a balance
 };
 export type QuotaPayload = { providers: QuotaProvider[] };
+
+export const providerKey = (p: Pick<QuotaProvider, "id" | "account">): string =>
+  p.account ? `${p.id}:${p.account}` : p.id;
+
+export const replaceProvider = (list: QuotaProvider[], next: QuotaProvider): QuotaProvider[] => {
+  const key = providerKey(next);
+  return list.map((p) => (providerKey(p) === key ? next : p));
+};
+
+export const agyRefreshUrl = (p: Pick<QuotaProvider, "account">): string =>
+  p.account ? `/api/quota/agy?account=${encodeURIComponent(p.account)}` : "/api/quota/agy";
+
+export type RefreshCallbacks = {
+  onStart: (key: string) => void;
+  onSuccess: (key: string, next: QuotaProvider) => void;
+  onError: (key: string, code: string, raw: string) => void;
+  onDone: (key: string) => void;
+};
+
+export type RefreshFetcher = (url: string, init: { method: "POST" }) => Promise<QuotaProvider | { error: string; code?: string }>;
+
+export async function refreshAgyAccounts(
+  providers: QuotaProvider[],
+  fetcher: RefreshFetcher,
+  cb: RefreshCallbacks,
+): Promise<void> {
+  const targets = providers.filter((p) => p.id === "agy" && p.status !== "unsupported");
+  await Promise.all(targets.map(async (p) => {
+    const key = providerKey(p);
+    cb.onStart(key);
+    try {
+      const r = await fetcher(agyRefreshUrl(p), { method: "POST" });
+      if ("error" in r) cb.onError(key, r.code ?? "", r.error);
+      else cb.onSuccess(key, r);
+    } catch (e) {
+      const err = e as { code?: string; message?: string };
+      cb.onError(key, err?.code ?? "", err?.message ?? "");
+    } finally {
+      cb.onDone(key);
+    }
+  }));
+}
 
 export type Tone = "ok" | "warn" | "danger";
 export type Units = { d: string; h: string; m: string; s: string };

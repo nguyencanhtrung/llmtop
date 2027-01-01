@@ -566,10 +566,13 @@ export function quotaFromUsage(json, now = Date.now() / 1000) {
   return groups.length ? quotaProvider("agy", { updatedAt: Math.floor(now), status: "ok", groups }) : null;
 }
 
-export function readUsage({ command = "agy", run = execFile } = {}) {
+export function readUsage({ command = "agy", args = ["--print", "/usage", "--output-format", "json"], run = execFile, timeout = 30000 } = {}) {
   return new Promise((resolve, reject) => {
-    const child = run(command, ["--print", "/usage", "--output-format", "json"], { timeout: 30000, maxBuffer: 1 << 20 }, (err, stdout) => {
-      if (err) return reject(new Error(err.code === "ENOENT" ? "agy not found" : err.message));
+    const child = run(command, args, { timeout, maxBuffer: 1 << 20 }, (err, stdout) => {
+      if (err) {
+        if (err.code === "ENOENT") return reject(Object.assign(new Error("agy not found"), { code: "ENOENT" }));
+        return reject(new Error(err.message));
+      }
       try {
         resolve(JSON.parse(stdout));
       } catch {

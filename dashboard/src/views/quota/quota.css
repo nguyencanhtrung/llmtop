@@ -16,20 +16,23 @@
 }
 [data-renderer="console"] .quota-card { padding: var(--space-4, 16px); }
 .quota-card > header { display: flex; align-items: center; gap: 10px; }
-.quota-card h2 { margin: 0; font: var(--fw-bold, 700) var(--fs-lg, 16px) / 1.3 var(--font-heading, inherit); }
+.quota-title { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.quota-card h2 { margin: 0; font: var(--fw-bold, 700) var(--fs-lg, 16px) / 1.3 var(--font-heading, inherit); flex: none; }
 [data-renderer="console"] .quota-card h2 { font-weight: 600; font-size: var(--fs-md, 14px); }
+.quota-account { min-width: 0; color: var(--q-ink2); font-size: var(--fs-xs, 11px); font-family: var(--font-mono, inherit); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.quota-account-path { direction: rtl; text-align: left; }
 .quota-group { display: grid; gap: var(--space-4, 16px); }
 .quota-group h3 { margin: 0; color: var(--q-ink2); font-size: var(--fs-sm, 12.5px); font-weight: 600; }
 .quota-dot { width: 10px; height: 10px; border-radius: 3px; background: var(--c); flex: none; }
 [data-renderer="donut"] .quota-dot { border-radius: 50%; }
 .quota-badge {
-  margin-left: auto; padding: 1px 9px; border: 1px solid var(--line-strong, var(--base)); border-radius: var(--radius-pill, 6px);
+  flex: none; margin-left: auto; padding: 1px 9px; border: 1px solid var(--line-strong, var(--base)); border-radius: var(--radius-pill, 6px);
   font: var(--fs-xs, 11px) var(--font-mono, inherit); text-transform: uppercase; letter-spacing: .05em; color: var(--q-ink2);
 }
 [data-renderer="classic"] .quota-badge { border-radius: 6px; }
-.quota-refresh { margin-left: 4px; height: 28px; gap: 6px; display: inline-flex; align-items: center; }
+.quota-refresh { flex: none; white-space: nowrap; margin-left: 4px; height: 28px; gap: 6px; display: inline-flex; align-items: center; }
 .quota-refresh.quota-push { margin-left: auto; }
-.quota-spin { width: 12px; height: 12px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: quota-spin .8s linear infinite; }
+.quota-spin { flex: none; width: 12px; height: 12px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: quota-spin .8s linear infinite; }
 @keyframes quota-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .quota-spin { animation-duration: 3s; } }
 

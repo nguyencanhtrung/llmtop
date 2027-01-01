@@ -1,7 +1,8 @@
 // Plan quota (rate-limit windows) per provider, all from this machine. Claude: the statusline JSON that Claude Code
-// pipes to `llmtop statusline`. Codex: the newest rate_limits events in its rollouts. agy: `agy --print /usage`, run
-// only when the dashboard's Refresh button asks. Nothing here talks to a provider's server. Each provider's format is
-// read in src/providers/<name>.mjs; this file keeps the snapshots and the commands.
+// pipes to `llmtop statusline`. Codex: the newest rate_limits events in its rollouts. agy: `agy --print /usage` (and
+// each `providers.agy.roots` entry's `quotaCommand`), run only when the dashboard's Refresh button asks. Nothing here
+// talks to a provider's server. Each provider's format is read in src/providers/<name>.mjs; this file keeps the
+// snapshots and the commands.
 import { storedOriginal } from "./statusline-setup.mjs";
 import { spawn } from "node:child_process";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -14,9 +15,15 @@ import { quotaProvider } from "./providers/quota-shape.mjs";
 
 const file = (config, id) => join(config.data, "quota", `${id}.json`);
 
-function saveSnapshot(config, p) {
+export function agyQuotaRoots(config) {
+  const roots = config.providers?.agy?.roots;
+  if (!Array.isArray(roots)) return [];
+  return roots.filter((r) => Array.isArray(r?.quotaCommand) && r.quotaCommand.length > 0);
+}
+
+function saveSnapshot(config, p, snapId = p.id) {
   mkdirSync(join(config.data, "quota"), { recursive: true });
-  const to = file(config, p.id);
+  const to = file(config, snapId);
   const tmp = `${to}.${process.pid}.${process.hrtime.bigint()}.tmp`;
   writeFileSync(tmp, JSON.stringify(p));
   renameSync(tmp, to); // atomic: a reader never sees half a file
@@ -142,12 +149,33 @@ export async function statuslineCommand({ config, options, input, out }) {
   return 0;
 }
 
-export async function refreshAgy(config, { command } = {}) {
+export async function refreshAgy(config, { command, account, timeout } = {}) {
   // `code` lets the page word the error in its own language; the message is for logs and the CLI.
-  const fail = (message, code) => Object.assign(new Error(message), { status: 502, quotaCode: code });
+  const fail = (message, code, status = 502) => Object.assign(new Error(message), { status, quotaCode: code });
+  if (account !== undefined) {
+    const root = agyQuotaRoots(config).find((r) => r.key === account);
+    if (!root) throw fail("unknown agy account", undefined, 404);
+    const [prog, ...args] = root.quotaCommand;
+    let json;
+    try {
+      json = await readUsage({ command: prog, args, timeout });
+    } catch (err) {
+      // Never include Node's execFile error message here: it embeds the configured command line.
+      throw fail(err.code === "ENOENT" ? "agy quota command not found" : "agy quota command failed", err.code === "ENOENT" ? "agy-command-missing" : "agy-failed");
+    }
+    const p = quotaFromUsage(json);
+    if (!p) throw fail("agy quota command reported no limits", "agy-no-limits");
+    const entry = { ...p, account: root.key, label: root.label ?? root.path };
+    try {
+      saveSnapshot(config, entry, `agy-${root.key}`);
+    } catch (err) {
+      throw fail(`cannot store the agy limits: ${err.message}`, "agy-store");
+    }
+    return entry;
+  }
   let json;
   try {
-    json = await readUsage({ command });
+    json = await readUsage({ command, timeout });
   } catch (err) {
     throw fail(`agy /usage failed: ${err.message}`, err.message === "agy not found" ? "agy-missing" : "agy-failed");
   }
@@ -168,11 +196,17 @@ export function readQuota(config) {
   try {
     codex = codexDir ? latestQuota(codexDir) : null;
   } catch { /* an unreadable rollout folder is "no data" */ }
+  const hostAgy = loadSnapshot(config, "agy") ?? quotaProvider("agy", { hint: "agy-refresh" });
+  const rootAgy = agyQuotaRoots(config).map((r) => {
+    const snap = loadSnapshot(config, `agy-${r.key}`);
+    return { ...(snap ?? quotaProvider("agy", { hint: "agy-refresh" })), id: "agy", account: r.key, label: r.label ?? r.path };
+  });
   return {
     providers: [
       loadSnapshot(config, "claude") ?? quotaProvider("claude", { hint: "claude-statusline" }),
       codex || quotaProvider("codex", { hint: "codex-none" }),
-      loadSnapshot(config, "agy") ?? quotaProvider("agy", { hint: "agy-refresh" }),
+      hostAgy,
+      ...rootAgy,
     ],
   };
 }

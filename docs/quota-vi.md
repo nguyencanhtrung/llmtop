@@ -53,6 +53,24 @@ Script của plugin thường nằm trong thư mục có số phiên bản (`…
 
 **Làm mới** chạy CLI `agy` chính thức một lần. Đây là chỗ duy nhất trang khởi chạy một lệnh chạm tới nhà cung cấp, và chỉ khi bạn bấm. Khi chạy thử, nó báo không dùng token. Chạy lỗi thì hiện lỗi và giữ số liệu cũ. Hãy xem điều khoản Antigravity hiện hành của Google trước khi dùng: điều khoản hạn chế dùng lại credential Antigravity trong phần mềm bên thứ ba, và llmtop không bao giờ đọc credential của agy.
 
+Để hiện hạn mức cho các thư mục agy thêm (`providers.agy.roots`), thêm `quotaCommand` vào từng mục có tài khoản riêng:
+
+```json
+{
+  "path": "~/containers/agent-1/antigravity-cli",
+  "label": "agent-1",
+  "quotaCommand": ["docker", "exec", "agent-1", "agy", "--print", "/usage", "--output-format", "json"]
+}
+```
+
+- Giá trị là danh sách chuỗi không rỗng (phần tử đầu không để trống), chạy trực tiếp không qua shell, với cùng giới hạn 30 giây, đầu ra 1 MiB và stdin đóng như lệnh trên máy chủ. Không mở rộng `~` hay biến môi trường.
+- Lệnh phải in ra đúng định dạng JSON của `agy --print "/usage" --output-format json`.
+- Lệnh chỉ chạy khi bạn bấm **Làm mới** (mở tab, tải lại mỗi 10 giây và quét nền đều không chạy lệnh nào).
+- Bấm **Làm mới** trên bất kỳ thẻ agy nào sẽ làm mới máy chủ và mọi thư mục có `quotaCommand` song song; mỗi thẻ có trạng thái bận, lỗi và snapshot riêng (`<data>/quota/agy-<root key>.json`). Thẻ lỗi vẫn giữ số liệu cũ.
+- Thư mục không có `quotaCommand` không hiện thẻ hạn mức.
+- Nếu hai lệnh báo cùng một tài khoản, tab hiện hai thẻ giống nhau; hãy bỏ `quotaCommand` ở một trong hai mục.
+- Khởi động lại llmtop sau khi sửa cấu hình.
+
 ## Giới hạn
 
 - Codex: sự kiện mới nhất được tìm trong 20 rollout gần nhất, đọc lùi từ cuối mỗi file cho đến khi gặp các cửa sổ giới hạn, tối đa 16 MiB. Dữ liệu cũ hơn trong file lớn hơn sẽ không thấy.
