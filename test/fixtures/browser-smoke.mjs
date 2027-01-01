@@ -202,3 +202,56 @@ await withFixtureServer(seed, (base) => withChrome(async ({ send, evaluate }) =>
     }
   }
 }));
+
+// A range ending on the 1st puts that month's label under the last column, where it must not widen the page. A range
+// starting the day before a 1st puts two month labels next to each other, where they must not overlap; over 90 days the last label must not move onto the one before.
+// The 1st of the current UTC month is never in the future, whatever day the check runs.
+const first = `${to.slice(0, 7)}-01`;
+const shift = (date, days) => new Date(Date.parse(date) + days * 86_400_000).toISOString().slice(0, 10);
+const back = shift(first, -13), eve = shift(`${back.slice(0, 7)}-01`, -1);
+const ranges = [[back, first], [eve, shift(eve, 13)], [shift(first, -89), first]];
+
+function seedFirst(dir) {
+  writeFileSync(join(dir, "llmtop.config.json"), JSON.stringify({
+    data: "data", timeZone: "UTC", providers: { codex: { transcripts: "codex" } },
+  }));
+  mkdirSync(join(dir, "codex"));
+  writeFileSync(join(dir, "codex/rollout-01a2172a-ef3f-7fa1-b51b-ca3045f18002.jsonl"), [
+    { type: "session_meta", timestamp: stamp(eve, 0), payload: { model: "gpt-6.2-sol" } },
+    ...[eve, back, first].map((date) => ({
+      type: "token_usage_record", timestamp: stamp(date, 1),
+      payload: { response_id: date, usage: { input_tokens: 1000, cached_input_tokens: 0, output_tokens: 100 } },
+    })),
+  ].map((row) => JSON.stringify(row)).join("\n") + "\n");
+}
+
+await withFixtureServer(seedFirst, (base) => withChrome(async ({ send, evaluate }) => {
+  await send("Page.addScriptToEvaluateOnNewDocument", { source: `
+    if (location.origin === ${JSON.stringify(base)}) {
+      localStorage.setItem("llmtop.style", new URLSearchParams(location.search).get("fixture-style"));
+      localStorage.setItem("llmtop.lang", "vi");
+    }
+  ` });
+  for (const width of [320, 390]) {
+    await send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false });
+    for (const style of ["console", "classic", "donut"]) for (const [from, to] of ranges) {
+      const label = `month labels ${style} ${width}px ${from} to ${to}`;
+      const target = `${base}/?${new URLSearchParams({ from, to, "fixture-style": style })}`;
+      await send("Page.navigate", { url: target });
+      const page = await until(label, () => evaluate(`(() => {
+        if (location.href !== ${JSON.stringify(target)} || document.querySelector("[data-renderer]")?.dataset.renderer !== ${JSON.stringify(style)} || document.fonts.status !== "loaded") return null;
+        const months = [...document.querySelectorAll(".plot .x em")].map((el) => {
+          const text = document.createRange();
+          text.selectNodeContents(el);
+          const { left, right } = text.getBoundingClientRect();
+          return { left, right };
+        });
+        return document.querySelectorAll(".plot .col").length === ${(Date.parse(to) - Date.parse(from)) / 86_400_000 + 1} ? { months, width: document.documentElement.scrollWidth } : null;
+      })()`));
+      const { months } = page;
+      assert.ok(months.length > 1 && page.width <= width && months[0].left >= 0 && months.at(-1).right <= width
+        && months.every((m, i) => !i || months[i - 1].right < m.left), `${label}: ${JSON.stringify(page)}`);
+      console.log(`${label}: passed`);
+    }
+  }
+}));
