@@ -23,7 +23,7 @@ llmtop machine list
 An ssh key, without passphrase or loaded in `ssh-agent` (`ssh-keygen` makes one). `rsync` on both machines. Node.js 22.18+ or 24+ and npm on the other machine. The host is an ssh alias or `user@host`; for a port or an IPv6 address, define an alias in `~/.ssh/config`.
 ## Storage
 
-Each machine's mirror lives under `remotes/<name>/` in the data folder (`~/.config/llmtop/data/` by default). A pull stages and validates its copy before publication. A file deleted on the source stays in the mirror. `status.json` records sync status. `machine remove` deletes the copy, and the next scan rebuilds the database without that machine.
+Each machine's mirror lives under `remotes/<name>/` in the data folder (`~/.config/llmtop/data/` by default). A pull stages and validates its copy before publication. A file deleted on the source stays in the mirror. `status.json` records sync status, and `scan-errors.json` in the data folder records errors the last scan found in the mirrors (removed when there are none). `machine list` and the dashboard show both. `machine remove` deletes the copy and drops its stored scan error, and the next scan rebuilds the database without that machine.
 ## Privacy
 
 The copy holds the other machine's raw transcripts: prompts, tool output and file paths. Register only machines you own.
@@ -56,7 +56,7 @@ The machines can run different llmtop versions; only the archive format matters.
 When `SCHEMA_VERSION` increases, the next scan or query performs a one-time rebuild of `usage.db` from the local archive and mirrors. After upgrading a source machine, a sync that brings only `project-ids.json` refreshes the receiver's project identities without requiring new transcript records.
 ## Dashboard
 
-With machines registered, the dashboard filters by machine and shows each machine's last sync status.
+With machines registered, the dashboard filters by machine and shows each machine's last sync status and any error from the last scan.
 ## Machine configuration
 
 

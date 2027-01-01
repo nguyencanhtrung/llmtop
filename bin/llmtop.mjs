@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { defaultConfigDir, defaultConfigPath, loadConfig, ROOT } from "../src/config.mjs";
 import { digestCommand } from "../src/digest-command.mjs";
 import { localTime } from "../src/format.mjs";
-import { machineCommand, machineReport, machineStatus, syncMachines, syncNames, withScanErrors } from "../src/machines.mjs";
+import { machineCommand, machineReport, machineSyncStatus, syncMachines, syncNames, withScanErrors } from "../src/machines.mjs";
 import { pricesCommand } from "../src/prices-command.mjs";
 import { startCommand, stopCommand, writeServerState } from "../src/process.mjs";
 import { readFileSync as readStdin } from "node:fs";
@@ -26,7 +26,7 @@ const USAGE = `usage: llmtop <command> [options]
   machine add <name> <host> [--command <cmd>] [--archive <path>]
                                         register another machine of yours, read over ssh by scan;
                                         without --command, installs or updates llmtop there
-  machine list [--json]                 the registered machines with their last sync
+  machine list [--json]                 the registered machines with their last sync and last scan error
   machine remove <name>                 forget a machine and delete its copied archive
   show <session>:<line>                 print one archived record
   sessions [--cwd path] [--limit n] [--tail] [--no-scan] [--json]
@@ -105,7 +105,7 @@ const COMMANDS = {
       throw err;
     });
     // Each synced machine has a line; without a sync, only a machine whose mirror the scan found a problem with.
-    const machines = names.length ? synced : machineStatus(config).filter((m) => t.machineErrors.some((e) => e.machine === m.name));
+    const machines = names.length ? synced : machineSyncStatus(config).filter((m) => t.machineErrors.some((e) => e.machine === m.name));
     reportMachines(withScanErrors(machines, t.machineErrors), config, out);
     reportScan(t, out);
     return t.prices.errors.length ? 1 : 0;

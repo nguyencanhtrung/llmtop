@@ -397,6 +397,93 @@ test("a mirror the scan cannot read (a newer archive format) is that machine's e
   });
 });
 
+test("a mirror the scan cannot read is saved for machine list and GET /api/data, cleared on recovery, and dropped on remove", async () => {
+  const w = world(["alpha", "beta"]);
+  const scanErrorsFile = join(w.dir, "data", "scan-errors.json");
+  // Before the first scan, machine list only reads the disk and works with no errors file.
+  const initial = JSON.parse(w.run(["machine", "list", "--json"]).stdout);
+  assert.deepEqual(initial.map((m) => [m.name, m.ok, m.error]), [["alpha", false, null], ["beta", false, null]]);
+  assert.equal(existsSync(scanErrorsFile), false);
+
+  // Give alpha a damaged mirror (newer format) and beta a healthy one; also record a sync error for alpha.
+  const alphaMirror = w.mirror("alpha");
+  const betaMirror = w.mirror("beta");
+  mkdirSync(alphaMirror, { recursive: true });
+  mkdirSync(betaMirror, { recursive: true });
+  writeFileSync(join(alphaMirror, "VERSION"), "99\n");
+  writeFileSync(join(betaMirror, "VERSION"), "1\n");
+  writeFileSync(join(w.dir, "data", "remotes", "alpha", "status.json"), JSON.stringify({
+    host: "alpha", lastAttempt: "2026-11-02T03:00:00.000Z", lastSuccess: "2026-11-01T03:00:00.000Z", error: "ssh exited with 255: no route",
+  }));
+  const alphaMirrorBefore = tree(join(w.dir, "data", "remotes", "alpha"));
+
+  const scanned = w.run(["scan"], { LLMTOP_NO_SYNC: "1" });
+  assert.equal(scanned.code, 0, scanned.stderr);
+  assert.equal((scanned.stderr.match(/written by a newer llmtop/g) ?? []).length, 1, scanned.stderr);
+  assert.deepEqual(tree(join(w.dir, "data", "remotes", "alpha")), alphaMirrorBefore);
+
+  // AC 1: machine list shows both the sync error and the scan error for alpha; beta is unaffected.
+  const listed = JSON.parse(w.run(["machine", "list", "--json"]).stdout);
+  assert.equal(listed[0].ok, false);
+  assert.match(listed[0].error, /ssh exited with 255: no route/);
+  assert.match(listed[0].error, /written by a newer llmtop \(format 99/);
+  assert.equal(listed[1].error, null);
+  const text = w.run(["machine", "list"], { TZ: "UTC" }).stdout;
+  assert.match(text, /^alpha +alpha +2026-11-01 \d\d:00 +ssh exited with 255: no route; .*written by a newer llmtop/m);
+  assert.match(text, /^beta +beta +never$/m);
+
+  // AC 3: a newly started server returns the same errors right away, and sees a scan run by another process.
+  await withServer(w, w.config(), async ({ machines }) => {
+    assert.deepEqual(await machines(), listed);
+
+    // Fix alpha's mirror and clear its sync error, then scan in a separate process.
+    writeFileSync(join(alphaMirror, "VERSION"), "1\n");
+    writeFileSync(join(w.dir, "data", "remotes", "alpha", "status.json"), JSON.stringify({
+      host: "alpha", lastAttempt: "2026-11-02T04:00:00.000Z", lastSuccess: "2026-11-02T04:00:00.000Z", error: null,
+    }));
+    const recovered = w.run(["scan"], { LLMTOP_NO_SYNC: "1" });
+    assert.equal(recovered.code, 0, recovered.stderr);
+    const after = await machines();
+    assert.deepEqual(after.map((m) => [m.name, m.ok, m.error]), [["alpha", true, null], ["beta", false, null]]);
+  });
+
+  // AC 2: after a clean scan, machine list no longer shows the error and no scan-errors.json remains.
+  assert.equal(existsSync(scanErrorsFile), false);
+  const clean = JSON.parse(w.run(["machine", "list", "--json"]).stdout);
+  assert.deepEqual(clean.map((m) => [m.name, m.ok, m.error]), [["alpha", true, null], ["beta", false, null]]);
+
+  // AC 4: invalid JSON, wrong shape, and unregistered machine entries are tolerated.
+  for (const content of ["{bad json", "{}", JSON.stringify([{ machine: 123, error: "x" }]), JSON.stringify([{ machine: "ghost", error: "boom" }])]) {
+    writeFileSync(scanErrorsFile, content);
+    const got = JSON.parse(w.run(["machine", "list", "--json"]).stdout);
+    assert.deepEqual(got.map((m) => [m.name, m.ok, m.error]), [["alpha", true, null], ["beta", false, null]], content);
+  }
+  rmSync(scanErrorsFile, { force: true });
+
+  // AC 5: a scan that throws leaves the stored errors file untouched.
+  writeFileSync(join(alphaMirror, "VERSION"), "99\n");
+  assert.equal(w.run(["scan"], { LLMTOP_NO_SYNC: "1" }).code, 0);
+  const savedErrors = readFileSync(scanErrorsFile, "utf8");
+  mkdirSync(join(w.dir, "data", "archive"), { recursive: true });
+  writeFileSync(join(w.dir, "data", "archive", "VERSION"), "99\n");
+  assert.equal(w.run(["scan"], { LLMTOP_NO_SYNC: "1" }).code, 1);
+  assert.equal(readFileSync(scanErrorsFile, "utf8"), savedErrors);
+  writeFileSync(join(w.dir, "data", "archive", "VERSION"), "1\n");
+
+  // AC 4: removing one machine keeps another's stored error; re-adding under the same name does not show the old error.
+  writeFileSync(join(alphaMirror, "VERSION"), "99\n");
+  writeFileSync(join(betaMirror, "VERSION"), "99\n");
+  assert.equal(w.run(["scan"], { LLMTOP_NO_SYNC: "1" }).code, 0);
+  assert.equal(w.run(["machine", "remove", "alpha"]).code, 0);
+  assert.deepEqual(JSON.parse(readFileSync(scanErrorsFile, "utf8")).map((e) => e.machine), ["beta"]);
+  assert.equal(w.run(["machine", "add", "alpha", "alpha", "--command", "./llmtop"]).code, 0);
+  const readded = JSON.parse(w.run(["machine", "list", "--json"]).stdout);
+  assert.deepEqual(readded.find((m) => m.name === "alpha"), { name: "alpha", host: "alpha", ok: false, error: null, lastAttempt: null, lastSuccess: null });
+  assert.match(readded.find((m) => m.name === "beta").error, /written by a newer llmtop \(format 99/);
+  assert.equal(w.run(["machine", "remove", "beta"]).code, 0);
+  assert.equal(existsSync(scanErrorsFile), false);
+});
+
 test("LLMTOP_NO_SYNC=1 skips every machine, and a machine never synced has a status without dates", async () => {
   const w = world(["alpha"]);
   assert.deepEqual(await syncMachines(w.config(), { env: { ...w.env, LLMTOP_NO_SYNC: "1" } }), []);
