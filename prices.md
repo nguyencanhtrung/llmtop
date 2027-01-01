@@ -6,6 +6,8 @@ When `scan` reports that a model misses this table, run `node bin/llmtop.mjs pri
 
 | model | from | input | output | cache read | cache write 5m | cache write 1h |
 | --- | --- | --- | --- | --- | --- | --- |
+| claude-opus-5-6 | 2026-12-01 | 4 | 20 | 0.20 | 5 | 8 |
+| claude-sonnet-5-6 | 2026-12-01 | 2 | 10 | 0.10 | 2.50 | 4 |
 | claude-opus-5-5 | 2026-10-01 | 4 | 20 | 0.20 | 5 | 8 |
 | claude-sonnet-5-5 | 2026-10-01 | 2 | 10 | 0.10 | 2.50 | 4 |
 | claude-haiku-5-5 | 2026-10-01 | 0.10 | 0.50 | 0.01 | 0.125 | 0.20 |
