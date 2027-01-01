@@ -5,6 +5,7 @@ import { appendChunk, appendIntentPath, archivedRoots, archiveHead, archiveLines
 import { COPY_ORDER, FILE_TABLES, openDb, transaction } from "./db.mjs";
 import { derive } from "./derive.mjs";
 import { withLock } from "./lock.mjs";
+import { writeScanErrors } from "./machines.mjs";
 import { isMirrorGeneration } from "./mirror-path.mjs";
 import { priceReport, readPrices } from "./prices.mjs";
 import { PROVIDERS } from "./providers/index.mjs";
@@ -61,7 +62,11 @@ async function mirrorHashes(path, prefixLength) {
 // and the scan goes on with what its archive holds. The archive of a root no longer configured is still ingested.
 export function scan(config, options = {}) {
   // Lock before listing work or reading offsets. Remote transfers run before this phase.
-  return withLock(join(config.data, "write.lock"), () => scanLocked(config, options));
+  return withLock(join(config.data, "write.lock"), async () => {
+    const totals = await scanLocked(config, options);
+    writeScanErrors(config, totals.machineErrors);
+    return totals;
+  });
 }
 
 async function scanLocked(config, options) {

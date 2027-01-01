@@ -23,7 +23,7 @@ llmtop machine list
 Một khóa ssh không có passphrase hoặc đã nạp vào `ssh-agent` (tạo bằng `ssh-keygen`). `rsync` trên cả hai máy. Node.js 22.18+ hoặc 24+ và npm trên máy kia. Host là bí danh ssh hoặc `user@host`; nếu cần cổng hay địa chỉ IPv6, khai báo bí danh trong `~/.ssh/config`.
 ## Lưu trữ
 
-Bản sao mỗi máy nằm trong `remotes/<name>/` dưới thư mục dữ liệu (mặc định `~/.config/llmtop/data/`). llmtop tải vào vùng tạm, kiểm tra rồi mới đưa vào sử dụng. Tệp đã xóa ở nguồn vẫn còn trong bản sao. `status.json` ghi trạng thái đồng bộ. `machine remove` xóa bản sao, và lần quét kế tiếp dựng lại cơ sở dữ liệu không có máy đó.
+Bản sao mỗi máy nằm trong `remotes/<name>/` dưới thư mục dữ liệu (mặc định `~/.config/llmtop/data/`). llmtop tải vào vùng tạm, kiểm tra rồi mới đưa vào sử dụng. Tệp đã xóa ở nguồn vẫn còn trong bản sao. `status.json` ghi trạng thái đồng bộ, còn `scan-errors.json` trong thư mục dữ liệu ghi lỗi mà lần quét cuối tìm thấy trong bản sao (tự xóa khi không còn lỗi). `machine list` và dashboard hiển thị cả hai. `machine remove` xóa bản sao và bỏ lỗi quét đã lưu của máy đó, và lần quét kế tiếp dựng lại cơ sở dữ liệu không có máy đó.
 ## Quyền riêng tư
 
 Bản sao chứa transcript gốc của máy kia: prompt, kết quả công cụ và đường dẫn tệp. Chỉ đăng ký máy của chính bạn.
@@ -56,7 +56,7 @@ Các máy có thể chạy phiên bản llmtop khác nhau; chỉ định dạng 
 Khi `SCHEMA_VERSION` tăng, lần quét hoặc truy vấn kế tiếp dựng lại `usage.db` một lần từ kho lưu trữ cục bộ và các bản sao. Sau khi nâng cấp máy nguồn, một lượt đồng bộ chỉ mang theo `project-ids.json` sẽ làm mới định danh dự án trên máy nhận mà không cần bản ghi transcript mới.
 ## Dashboard
 
-Khi có máy đã đăng ký, dashboard lọc theo máy và hiển thị trạng thái đồng bộ cuối của từng máy.
+Khi có máy đã đăng ký, dashboard lọc theo máy và hiển thị trạng thái đồng bộ cuối và lỗi của lần quét cuối (nếu có) của từng máy.
 ## Cấu hình máy
 
 

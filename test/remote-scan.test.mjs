@@ -11,6 +11,7 @@ import { zstdCompressSync } from "node:zlib";
 import { MIRROR_LINE_MAX } from "../src/archive.mjs";
 import { loadConfig } from "../src/config.mjs";
 import { buildUsageRows } from "../src/dashboard.mjs";
+import { machineStatus } from "../src/machines.mjs";
 import { scan } from "../src/scan.mjs";
 import { usageCommand } from "../src/usage-command.mjs";
 import { assistant, compaction, cost, jsonl, sid, user, writeTranscript } from "./fixtures/build.mjs";
@@ -408,12 +409,16 @@ test("local usage advances while a damaged mirror delays migration reconciliatio
   const blocked = await scan(config, { onProgress: ({ reason }) => reasons.add(reason) });
   assert.deepEqual(blocked.machineErrors.map((r) => r.machine).sort(), ["box", "other"]);
   assert.match(blocked.machineErrors.find((r) => r.machine === "box").error, /index reconciliation is pending \(other:/);
+  const blockedStatus = Object.fromEntries(machineStatus(config).map((m) => [m.name, m]));
+  assert.match(blockedStatus.box.error, /index reconciliation is pending \(other:/);
+  assert.ok(blockedStatus.other.error);
   assert.deepEqual([...reasons], ["update"]);
   assert.equal(tokens(client).o, 667);
 
   writeFileSync(otherFile, complete);
   const refreshed = await scan(config);
   assert.deepEqual(refreshed.machineErrors, []);
+  assert.deepEqual(machineStatus(config).map((m) => [m.name, m.error]), [["box", null], ["other", null]]);
   assert.equal(tokens(client).o, 387);
   assert.equal(existsSync(mirrorDir(client, "box")), true);
 });

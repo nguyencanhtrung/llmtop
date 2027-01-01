@@ -127,7 +127,6 @@ export function createApi(config, { onScan = () => {}, routes: extra = {}, build
   let syncProgress = null;
   let syncing = null;
   const agyRefreshes = new Map();
-  let machineErrors = [];
   let cachedKey = null;
   let cachedRows = null;
   const rowsCache = {};
@@ -144,7 +143,6 @@ export function createApi(config, { onScan = () => {}, routes: extra = {}, build
     const done = queue.then(async () => {
       try {
         const t = await scan(currentConfig(), { onProgress: (p) => { progress = p; } });
-        machineErrors = t.machineErrors;
         const hasDataChanges = (t.files + t.records + t.copied + t.generations) > 0;
         const errors = scanErrors(t);
         const errSig = errors.length ? JSON.stringify({ errors }) : "";
@@ -189,7 +187,7 @@ export function createApi(config, { onScan = () => {}, routes: extra = {}, build
         cachedRows = buildRows(live, now, rowsCache);
         cachedKey = key;
       }
-      return { ...cachedRows, scanned: now.toISOString(), machines: withScanErrors(machineStatus(live), machineErrors), autoScan };
+      return { ...cachedRows, scanned: now.toISOString(), machines: machineStatus(live), autoScan };
     },
     "GET /api/quota": () => readQuota(config),
     "POST /api/quota/agy": () => refreshAgy(config), // not reached through the queue, see agyRefreshes below
@@ -203,8 +201,7 @@ export function createApi(config, { onScan = () => {}, routes: extra = {}, build
     "POST /api/scan": async (url, machines) => {
       try {
         const t = await scan(currentConfig(), { onProgress: (p) => { progress = p; } });
-        machineErrors = t.machineErrors;
-        onScan(t, withScanErrors(machines, machineErrors));
+        onScan(t, withScanErrors(machines, t.machineErrors));
         return { files: t.files, sessions: t.sessions, records: t.records, errors: scanErrors(t) };
       } finally {
         progress = null;

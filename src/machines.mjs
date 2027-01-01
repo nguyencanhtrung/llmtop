@@ -74,10 +74,34 @@ function result(name, host, s) {
   return { name, host, ok: Boolean(s.lastAttempt) && !error, error, lastAttempt: s.lastAttempt ?? null, lastSuccess: s.lastSuccess ?? null };
 }
 
+const scanErrorsFile = (config) => join(config.data, "scan-errors.json");
+
+export function readScanErrors(config) {
+  try {
+    const raw = JSON.parse(readFileSync(scanErrorsFile(config), "utf8"));
+    if (!Array.isArray(raw) || !raw.every((e) => e && typeof e === "object" && typeof e.machine === "string" && typeof e.error === "string")) return [];
+    return raw;
+  } catch {
+    return [];
+  }
+}
+
+// Replaces scan-errors.json in one rename, or deletes it when there are no errors.
+export function writeScanErrors(config, machineErrors) {
+  const file = scanErrorsFile(config);
+  if (machineErrors.length) writeAtomic(file, `${JSON.stringify(machineErrors, null, 2)}\n`);
+  else rmSync(file, { force: true });
+}
+
 // Each registered machine's last sync as status.json holds it; reads the disk only. ok is false before the first sync.
 // An entry the config could not validate (kept only for the machine command, see normalizeMachines) shows that error.
-export function machineStatus(config) {
+export function machineSyncStatus(config) {
   return Object.entries(config.machines ?? {}).map(([name, m]) => (m.invalid ? result(name, m.host, { error: m.invalid }) : result(name, m.host, readStatus(join(config.remotes, name)))));
+}
+
+// Each registered machine's last sync status with what the last scan found wrong in its mirror added; reads the disk only.
+export function machineStatus(config) {
+  return withScanErrors(machineSyncStatus(config), readScanErrors(config));
 }
 
 // Sync results or statuses with what a scan found wrong in the mirrors (its totals.machineErrors) added: such a machine
@@ -365,6 +389,9 @@ export async function machineCommand({ config, positional, options = {}, out, er
         });
       }
       if (mirrored) rmSync(dir, { recursive: true, force: true });
+      const stored = readScanErrors(config);
+      const kept = stored.filter((e) => e.machine !== name);
+      if (kept.length !== stored.length) writeScanErrors(config, kept);
     });
     if (mirrored) await withLock(pullLock(config, basename(dir)), remove);
     else await remove();
