@@ -61,21 +61,27 @@ function normalizeMachine(name, m, where) {
   return { ...m, host, command, archive };
 }
 
-// A provider's extra folders on this machine, `roots`: [{ path, label? }], each read like `transcripts`, the first root.
+// A provider's extra folders on this machine, `roots`: [{ path, label?, quotaCommand? }], each read like `transcripts`, the first root.
 // A label is a value of the machine filter, so it follows the same rules as a machine's name and never repeats one.
 function normalizeRoots(raw, name, transcripts, machines, base, where) {
   if (raw === undefined) return [];
   const bad = (what) => new Error(`providers.${name}.roots in ${where}: ${what}`);
-  if (!Array.isArray(raw)) throw bad("must be a list of { path, label? }");
+  if (!Array.isArray(raw)) throw bad("must be a list of { path, label?, quotaCommand? }");
   const seen = new Set([transcripts]);
-  return raw.map((r) => {
-    if (!r || typeof r !== "object" || typeof r.path !== "string" || !r.path.trim()) throw bad(`each entry needs a path, got ${JSON.stringify(r)}`);
-    const { label } = r;
+  return raw.map((r, i) => {
+    if (!r || typeof r !== "object" || typeof r.path !== "string" || !r.path.trim()) throw bad(`entry ${i} needs a path`);
+    const { label, quotaCommand } = r;
     if (label !== undefined && (typeof label !== "string" || !MACHINE_NAME.test(label))) throw bad(`label must be lowercase letters, digits, dot, underscore or dash, starting with a letter or digit, got ${JSON.stringify(label)}`);
     if (label === "local") throw bad('"local" names this machine; leave the label out instead');
     if (label !== undefined && Object.hasOwn(machines, label)) throw bad(`label "${label}" is the name of a registered machine`);
     const path = expand(r.path, base);
     if (seen.has(path)) throw bad(`${path} is listed twice`);
+    if (quotaCommand !== undefined) {
+      if (name !== "agy") throw bad(`quotaCommand for ${path} is supported only on agy roots`);
+      if (!Array.isArray(quotaCommand) || quotaCommand.length === 0 || !quotaCommand.every((s) => typeof s === "string") || !quotaCommand[0].trim()) {
+        throw bad(`quotaCommand for ${path} must be a non-empty list of strings with a non-blank first item`);
+      }
+    }
     seen.add(path);
     return { ...r, path, key: rootKey(path) };
   });

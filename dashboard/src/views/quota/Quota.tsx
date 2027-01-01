@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ApiError, getJson } from "../../api.ts";
+import { getJson } from "../../api.ts";
 import { useDash } from "../../dash.ts";
-import { buildProviderVM, clampPercent, formatAge, formatDuration, windowLabel, type QuotaPayload, type QuotaProvider, type WindowVM } from "../../vm/quota.ts";
+import { buildProviderVM, clampPercent, formatAge, formatDuration, providerKey, refreshAgyAccounts, replaceProvider, windowLabel, type QuotaPayload, type QuotaProvider, type WindowVM } from "../../vm/quota.ts";
 import "./quota.css";
 
 const POLL_MS = 10_000;
@@ -9,12 +9,21 @@ const COLOR: Record<string, string> = { claude: "--prov-claude", codex: "--prov-
 const NAME: Record<string, string> = { claude: "Claude", codex: "Codex", agy: "agy" };
 const nowSeconds = () => Date.now() / 1000;
 
+type RefreshFailure = { code: string; raw: string };
+
 // The Quota view of every theme. Mounted only while its tab is open, so the 10 s poll of the local file read stops with it.
 export function Quota() {
   const { L, t } = useDash();
   const [providers, setProviders] = useState<QuotaProvider[] | null>(null);
   const [error, setError] = useState("");
   const [now, setNow] = useState(nowSeconds);
+  const [busyKeys, setBusyKeys] = useState<Record<string, boolean>>({});
+  const [failures, setFailures] = useState<Record<string, RefreshFailure>>({});
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => { alive.current = false; };
+  }, []);
 
   const load = useCallback(() => {
     getJson<QuotaPayload>("/api/quota").then((d) => { setProviders(d.providers); setError(""); }, (e: Error) => setError(e.message));
@@ -28,52 +37,77 @@ export function Quota() {
     const id = setInterval(() => { if (!document.hidden) setNow(nowSeconds()); }, 1000);
     return () => clearInterval(id);
   }, []);
-  const replace = (next: QuotaProvider) => setProviders((cur) => cur ? cur.map((p) => p.id === next.id ? next : p) : cur);
+
+  const refreshAllAgy = () => {
+    if (!providers) return;
+    void refreshAgyAccounts(
+      providers,
+      (url, init) => getJson<QuotaProvider | { error: string; code?: string }>(url, init),
+      {
+        onStart: (key) => {
+          if (!alive.current) return;
+          setBusyKeys((cur) => ({ ...cur, [key]: true }));
+          setFailures((cur) => {
+            if (!Object.hasOwn(cur, key)) return cur;
+            const next = { ...cur };
+            delete next[key];
+            return next;
+          });
+        },
+        onSuccess: (_key, next) => {
+          if (!alive.current) return;
+          setProviders((cur) => (cur ? replaceProvider(cur, next) : cur));
+        },
+        onError: (key, code, raw) => {
+          // Only the code picks the sentence; the raw server text stays out of the page (see the title below)
+          if (!alive.current) return;
+          setFailures((cur) => ({ ...cur, [key]: { code, raw } }));
+        },
+        onDone: (key) => {
+          if (!alive.current) return;
+          setBusyKeys((cur) => ({ ...cur, [key]: false }));
+        },
+      },
+    );
+  };
+
+  const multiAgy = (providers?.filter((p) => p.id === "agy").length ?? 0) > 1;
 
   return (
     <div className="quota">
       <p className="quota-sub">{t("quotaSub")}</p>
       {error && <p className="quota-error" role="alert">{L.quotaLoadError(error)}</p>}
       {providers == null ? (!error && <p className="quota-sub">{t("quotaLoading")}</p>)
-        : providers.length ? <div className="quota-grid">{providers.map((p) => <ProviderCard key={p.id} p={p} now={now} replace={replace} />)}</div>
+        : providers.length ? <div className="quota-grid">{providers.map((p) => {
+          const key = providerKey(p);
+          return <ProviderCard key={key} p={p} now={now} multiAgy={multiAgy} busy={!!busyKeys[key]} failure={failures[key]} onRefresh={refreshAllAgy} />;
+        })}</div>
         : <p className="quota-sub">{t("quotaNone")}</p>}
       <p className="quota-foot">{t("quotaFoot")}</p>
     </div>
   );
 }
 
-function ProviderCard({ p, now, replace }: { p: QuotaProvider; now: number; replace: (p: QuotaProvider) => void }) {
+function ProviderCard({ p, now, multiAgy, busy, failure, onRefresh }: {
+  p: QuotaProvider; now: number; multiAgy: boolean; busy: boolean; failure?: RefreshFailure; onRefresh: () => void;
+}) {
   const { L, t, f } = useDash();
   const vm = buildProviderVM(p, now);
-  const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<string | null>(null); // a failure code, "" when unknown
-  const [failureRaw, setFailureRaw] = useState("");
-  const alive = useRef(true);
-  useEffect(() => () => { alive.current = false; }, []);
-  const refresh = async () => {
-    setBusy(true); setFailure(null); setFailureRaw("");
-    try {
-      const r = await getJson<QuotaProvider | { error: string; code?: string }>("/api/quota/agy", { method: "POST" });
-      if (!alive.current) return;
-      if ("error" in r) setFailure(r.code ?? "");
-      else replace(r);
-    } catch (e) {
-      // Only the code picks the sentence; the raw server text stays out of the page (see the title below)
-      if (alive.current) { setFailure((e as ApiError).code ?? ""); setFailureRaw((e as Error).message); }
-    } finally {
-      if (alive.current) setBusy(false);
-    }
-  };
   const stale = vm.kind === "meters" && vm.fresh?.stale;
   const units = L.quotaUnits;
+  const accountLabel = p.id === "agy" && multiAgy ? (p.account ? (p.label ?? p.account) : t("quotaHostAccount")) : null;
+  const isPathLabel = !!accountLabel && !!p.account && accountLabel.includes("/");
   return (
     <section className={`quota-card${vm.kind !== "meters" ? " quota-muted" : ""}${stale ? " quota-stale" : ""}`} style={{ "--c": `var(${COLOR[p.id] ?? "--prov-unknown"})` } as React.CSSProperties}>
       <header>
         <i className="quota-dot" aria-hidden="true" />
-        <h2>{NAME[p.id] ?? p.id}</h2>
+        <div className="quota-title">
+          <h2>{NAME[p.id] ?? p.id}</h2>
+          {accountLabel && <span className={`quota-account${isPathLabel ? " quota-account-path" : ""}`} title={accountLabel}>{isPathLabel ? <bdi>{accountLabel}</bdi> : accountLabel}</span>}
+        </div>
         {vm.plan && <span className="quota-badge">{vm.plan}</span>}
         {p.id === "agy" && vm.kind !== "unsupported" && (
-          <button type="button" className={`shell-button quota-refresh${vm.plan ? "" : " quota-push"}`} onClick={refresh} disabled={busy} aria-busy={busy}>
+          <button type="button" className={`shell-button quota-refresh${vm.plan ? "" : " quota-push"}`} onClick={onRefresh} disabled={busy} aria-busy={busy}>
             {busy && <span className="quota-spin" aria-hidden="true" />}{t(busy ? "quotaRefreshing" : "quotaRefresh")}
           </button>
         )}
@@ -91,7 +125,7 @@ function ProviderCard({ p, now, replace }: { p: QuotaProvider; now: number; repl
         {vm.extras.credits != null && <div><span>{t("quotaCredits")}</span><b>{L.quotaCreditsValue(vm.extras.credits)}</b></div>}
         {vm.extras.costUsd != null && <div><span>{t("quotaCost")}</span><b>{f.usd(vm.extras.costUsd)}</b></div>}
       </div>}
-      {failure != null && <p className="quota-error" role="alert" title={failureRaw || undefined}>{L.quotaRefreshError(failure)}</p>}
+      {failure != null && <p className="quota-error" role="alert" title={failure.raw || undefined}>{L.quotaRefreshError(failure.code)}</p>}
       {vm.fresh && <div className="quota-fresh">
         <i className="quota-fdot" aria-hidden="true" />
         <span>{L.quotaUpdated(formatAge(vm.fresh.age, units))}</span>

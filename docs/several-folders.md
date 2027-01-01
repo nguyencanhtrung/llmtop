@@ -28,6 +28,6 @@ When `providers` is present, only the tools listed in it are read. Keep an entry
 - **Missing folders.** A scan reports a folder that is missing or cannot be read, and scans everything else. If a folder inside it cannot be read, new data from that extra folder waits until it can.
 - **Removed folders.** Data already archived from a folder you take off the list stays, and counts as `local`.
 - **Changes.** Restart a running dashboard after editing the list.
-- **Quota.** Plan limits are read from the first folder only.
+- **Quota.** Plan limits for Claude and Codex are read from the first folder only. For agy, a root shows a limits card only when it sets `quotaCommand`, a list of strings that prints the JSON of `agy --print "/usage" --output-format json` (for example `["docker", "exec", "agent-1", "agy", "--print", "/usage", "--output-format", "json"]`); a root without it shows no limits. It runs only on **Refresh**. Two commands for the same account give two equal cards. Restart llmtop after changing the config; see [Quota](quota.md#agy).
 
 Each extra folder has its own archive under `archive/roots/`. This is archive format 3. An llmtop from before this feature refuses it, so update llmtop on every machine that [reads this one](multiple-servers.md).

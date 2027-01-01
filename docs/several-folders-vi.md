@@ -28,6 +28,6 @@ Khi có khóa `providers`, llmtop chỉ đọc các công cụ có trong đó. G
 - **Thiếu thư mục.** Khi quét, llmtop báo thư mục bị thiếu hoặc không đọc được và vẫn quét phần còn lại. Nếu một thư mục con bên trong không đọc được, dữ liệu mới của cả thư mục thêm đó phải chờ tới khi đọc được.
 - **Bỏ thư mục.** Dữ liệu đã lưu từ thư mục bạn bỏ khỏi danh sách vẫn còn và tính là `local`.
 - **Thay đổi.** Khởi động lại dashboard đang chạy sau khi sửa danh sách.
-- **Hạn mức.** Hạn mức gói chỉ đọc từ thư mục đầu tiên.
+- **Hạn mức.** Hạn mức gói của Claude và Codex chỉ đọc từ thư mục đầu tiên. Với agy, thư mục thêm chỉ hiện thẻ hạn mức khi khai báo `quotaCommand` — danh sách chuỗi in ra JSON của `agy --print "/usage" --output-format json` (ví dụ `["docker", "exec", "agent-1", "agy", "--print", "/usage", "--output-format", "json"]`); thư mục không có thì không hiện hạn mức. Lệnh chỉ chạy khi bấm **Làm mới**. Hai lệnh cho cùng một tài khoản sẽ hiện hai thẻ giống nhau. Khởi động lại llmtop sau khi sửa cấu hình; xem [Hạn mức](quota-vi.md#agy).
 
 Mỗi thư mục thêm có kho riêng trong `archive/roots/`. Đây là định dạng kho 3. llmtop bản trước tính năng này sẽ từ chối đọc, nên hãy cập nhật llmtop trên mọi máy [đọc dữ liệu từ máy này](multiple-servers-vi.md).

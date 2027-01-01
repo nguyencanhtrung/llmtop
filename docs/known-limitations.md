@@ -54,7 +54,7 @@ Only `machine add` installs or updates llmtop there, never a scan. If npm there 
 
 ## Quota sources
 
-Quota shows only what each provider exposes locally ([guide](quota.md)). Claude's per-model weekly bar (for example Fable) and Codex's available usage-limit resets have no local source. Claude and Codex numbers stand still while no session runs. agy updates only when you press Refresh.
+Quota shows only what each provider exposes locally ([guide](quota.md)). Claude's per-model weekly bar (for example Fable) and Codex's available usage-limit resets have no local source. Claude and Codex numbers stand still while no session runs. agy updates only when you press Refresh; extra `providers.agy.roots` folders show no limits unless they set `quotaCommand`, which runs only on Refresh (restart llmtop after changing the config). Two commands for one account produce two equal cards.
 
 <a id="windows"></a>
 

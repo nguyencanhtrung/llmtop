@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildProviderVM, elapsedFraction, formatAge, formatDuration, freshness, leftPercent, STALE_SECONDS, toneOf, windowLabel, type QuotaProvider } from "./vm/quota.ts";
+import { agyRefreshUrl, buildProviderVM, elapsedFraction, formatAge, formatDuration, freshness, leftPercent, providerKey, refreshAgyAccounts, replaceProvider, STALE_SECONDS, toneOf, windowLabel, type QuotaProvider } from "./vm/quota.ts";
 
 const now = 1_000_000;
 
@@ -100,4 +100,66 @@ test("left percent: rounded, clamped, none for an expired window", () => {
   assert.equal(leftPercent(-5), 100);
   assert.equal(leftPercent(NaN), 100);
   assert.equal(leftPercent(40, true), null);
+});
+
+test("providerKey, replaceProvider and agyRefreshUrl distinguish host and root agy accounts", () => {
+  const host: QuotaProvider = { id: "agy", plan: null, updatedAt: 1, status: "ok", groups: [{ name: "H", windows: [{ windowMinutes: 300, usedPercent: 10, resetsAt: null }] }] };
+  const root1: QuotaProvider = { id: "agy", account: "abc123", label: "agent-1", plan: null, updatedAt: 1, status: "ok", groups: [{ name: "R1", windows: [{ windowMinutes: 300, usedPercent: 20, resetsAt: null }] }] };
+  const root2: QuotaProvider = { id: "agy", account: "def456", label: "agent-2", plan: null, updatedAt: 1, status: "empty", hint: "agy-refresh", groups: [] };
+  assert.equal(providerKey(host), "agy");
+  assert.equal(providerKey(root1), "agy:abc123");
+  assert.equal(agyRefreshUrl(host), "/api/quota/agy");
+  assert.equal(agyRefreshUrl(root1), "/api/quota/agy?account=abc123");
+  assert.equal(agyRefreshUrl({ account: "a b" }), "/api/quota/agy?account=a%20b");
+
+  const updated = replaceProvider([claude, host, root1, root2], { ...root1, updatedAt: 99 });
+  assert.equal(updated[1].updatedAt, 1);
+  assert.equal(updated[2].updatedAt, 99);
+  assert.equal(updated[3].status, "empty");
+});
+
+test("refreshAgyAccounts refreshes all agy accounts in parallel with independent state and errors", async () => {
+  const host: QuotaProvider = { id: "agy", plan: null, updatedAt: 1, status: "ok", groups: [] };
+  const rootOk: QuotaProvider = { id: "agy", account: "r1", label: "agent-1", plan: null, updatedAt: 1, status: "empty", groups: [] };
+  const rootErr: QuotaProvider = { id: "agy", account: "r2", label: "agent-2", plan: null, updatedAt: 1, status: "ok", groups: [] };
+  const rootReject: QuotaProvider = { id: "agy", account: "r3", label: "agent-3", plan: null, updatedAt: 1, status: "empty", groups: [] };
+  const unsup: QuotaProvider = { id: "agy", account: "r4", plan: null, updatedAt: null, status: "unsupported", groups: [] };
+
+  const started: string[] = [];
+  const succeeded: string[] = [];
+  const errors: [string, string, string][] = [];
+  const done: string[] = [];
+  const called: string[] = [];
+  let releaseFirst!: () => void;
+  const firstGate = new Promise<void>((resolve) => { releaseFirst = resolve; });
+
+  const run = refreshAgyAccounts(
+    [claude, host, rootOk, rootErr, rootReject, unsup],
+    async (url) => {
+      called.push(url);
+      if (url === "/api/quota/agy") {
+        await firstGate;
+        return { ...host, updatedAt: 10 };
+      }
+      if (url === "/api/quota/agy?account=r1") return { ...rootOk, status: "ok", updatedAt: 20 };
+      if (url === "/api/quota/agy?account=r2") return { error: "failed", code: "agy-command-missing" };
+      throw Object.assign(new Error("502 boom"), { code: "agy-failed" });
+    },
+    {
+      onStart: (k) => started.push(k),
+      onSuccess: (k) => succeeded.push(k),
+      onError: (k, c, m) => errors.push([k, c, m]),
+      onDone: (k) => done.push(k),
+    },
+  );
+
+  // While the first request is still held open, all other agy requests must have started already.
+  assert.deepEqual(called, ["/api/quota/agy", "/api/quota/agy?account=r1", "/api/quota/agy?account=r2", "/api/quota/agy?account=r3"]);
+  assert.deepEqual(started, ["agy", "agy:r1", "agy:r2", "agy:r3"]);
+  releaseFirst();
+  await run;
+
+  assert.deepEqual(succeeded.sort(), ["agy", "agy:r1"]);
+  assert.deepEqual(errors, [["agy:r2", "agy-command-missing", "failed"], ["agy:r3", "agy-failed", "502 boom"]]);
+  assert.deepEqual(done.sort(), ["agy", "agy:r1", "agy:r2", "agy:r3"]);
 });
