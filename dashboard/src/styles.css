@@ -87,7 +87,7 @@ td .spark { margin: 0; }
 .chart { display: grid; grid-template-columns: 44px minmax(0, 1fr); padding-top: 10px; }
 .axis { position: relative; height: 230px; }
 .axis span { position: absolute; right: 8px; transform: translateY(50%); color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.plot { position: relative; height: 230px; display: flex; align-items: flex-end; border-bottom: 1px solid var(--base); }
+.plot { position: relative; height: 230px; display: flex; align-items: flex-end; border-bottom: 1px solid var(--base); container-type: inline-size; }
 .plot .gl { position: absolute; left: 0; right: 0; height: 1px; background: var(--hair); }
 .col { position: relative; flex: 1; min-width: 0; height: 100%; display: flex; align-items: flex-end; justify-content: center; outline: none; }
 .col:hover, .col:focus-visible { background: var(--wash); }

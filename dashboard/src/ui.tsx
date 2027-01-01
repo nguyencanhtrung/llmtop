@@ -70,6 +70,15 @@ export function Columns({ list, rows, groups, metric, fmt, extra, onSlot }: { li
   // Each group's band, from the groups below it to its own top, in percent of the plot; the first group is the lowest.
   const cum = list.map((_, i) => { let s = 0; return [0, ...groups.map((_, k) => (s += h(i, k)))]; });
   const px = (i: number) => ((i + 0.5) / n) * 100, py = (v: number) => 100 - (v / top) * 100;
+  // Month labels from the last to the first: each ends at the plot's edge or a character before the next label, and one without
+  // room moves left, by its own width at most. The next label's width is its length in ch, as CSS cannot read another element's.
+  const months = new Map<number, { text: string; style: CSSProperties }>();
+  for (let i = n - 1, end = "100cqw"; i >= 0 && !hourly; i--) {
+    if (i && !String(list[i]).endsWith("-01")) continue;
+    const day = list[i] as string, text = f.month(day), start = `${px(i)}cqw - ${day.slice(8) < "10" ? 0.5 : 1}ch`; // half the day number
+    months.set(i, { text, style: { transform: `translateX(clamp(-100%, ${end} - (${start}) - 100%, 0px))` } });
+    end = `min(${start}, ${end} - ${text.length}ch) - 1ch`;
+  }
   const band = (k: number) => [...list.map((_, i) => `${px(i)}% ${py(cum[i][k + 1])}%`), ...list.map((_, i) => `${px(n - 1 - i)}% ${py(cum[n - 1 - i][k])}%`)].join(",");
   return (
     <>
@@ -86,7 +95,7 @@ export function Columns({ list, rows, groups, metric, fmt, extra, onSlot }: { li
           ) : null}
           {list.map((d, i) => {
             const sum = rows[i].reduce((a, b) => a + b, 0), dn = hourly ? (d as number) : Number((d as string).slice(8));
-            const month = !hourly && (i === 0 || dn === 1) ? <em>{f.month(d as string)}</em> : null;
+            const label = months.get(i), month = label ? <em style={label.style}>{label.text}</em> : null;
             const head = (hourly ? d + ":00" : f.dshort(d as string)) + " · " + show(sum);
             return (
               <div key={d} className="col" tabIndex={0} role={onSlot ? "button" : undefined} aria-label={onSlot ? head : undefined}
