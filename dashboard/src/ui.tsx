@@ -70,13 +70,18 @@ export function Columns({ list, rows, groups, metric, fmt, extra, onSlot }: { li
   // Each group's band, from the groups below it to its own top, in percent of the plot; the first group is the lowest.
   const cum = list.map((_, i) => { let s = 0; return [0, ...groups.map((_, k) => (s += h(i, k)))]; });
   const px = (i: number) => ((i + 0.5) / n) * 100, py = (v: number) => 100 - (v / top) * 100;
-  // Month labels from the last to the first: each ends at the plot's edge or a character before the next label, and one without
-  // room moves left, by its own width at most. The next label's width is its length in ch, as CSS cannot read another element's.
+  // Month labels from the last back: each ends at the plot's edge or 1ch before the next (width estimated in ch).
+  // On plots <= 420px and ranges <= 90 days, --tx-min keeps the first label inside the card (-47px: the 38px axis
+  // plus Console's 12px padding, leaving 3px free) and pushes the second label right to stay 1ch clear of it.
+  const firsts = hourly ? [] : list.flatMap((d, i) => (String(d).endsWith("-01") ? [i] : []));
+  const second = firsts.find((j) => j > 0);
   const months = new Map<number, { text: string; style: CSSProperties }>();
   for (let i = n - 1, end = "100cqw"; i >= 0 && !hourly; i--) {
     if (i && !String(list[i]).endsWith("-01")) continue;
-    const day = list[i] as string, text = f.month(day), start = `${px(i)}cqw - ${day.slice(8) < "10" ? 0.5 : 1}ch`; // half the day number
-    months.set(i, { text, style: { transform: `translateX(clamp(-100%, ${end} - (${start}) - 100%, 0px))` } });
+    const day = list[i] as string, text = f.month(day), start = `${px(i)}cqw - ${day.slice(8) < "10" ? 0.5 : 1}ch`;
+    const tx = `clamp(-100%, ${end} - (${start}) - 100%, 0px)`;
+    const min = n <= 90 ? (i === 0 ? "-47px" : i === second ? `-47px + ${f.month(list[0] as string).length + 1}ch` : "") : "";
+    months.set(i, { text, style: { "--tx": tx, ...(min ? { "--tx-min": `${min} - (${start})` } : {}) } as CSSProperties });
     end = `min(${start}, ${end} - ${text.length}ch) - 1ch`;
   }
   const band = (k: number) => [...list.map((_, i) => `${px(i)}% ${py(cum[i][k + 1])}%`), ...list.map((_, i) => `${px(n - 1 - i)}% ${py(cum[n - 1 - i][k])}%`)].join(",");
@@ -95,6 +100,9 @@ export function Columns({ list, rows, groups, metric, fmt, extra, onSlot }: { li
           ) : null}
           {list.map((d, i) => {
             const sum = rows[i].reduce((a, b) => a + b, 0), dn = hourly ? (d as number) : Number((d as string).slice(8));
+            const isFirst = !hourly && String(d).endsWith("-01");
+            const nearFirst = !hourly && !isFirst && firsts.some((j) => Math.abs(i - j) < every);
+            const dense = !hourly && !isFirst && !nearFirst && n / every > 12 && i % (every * 2) !== 0;
             const label = months.get(i), month = label ? <em style={label.style}>{label.text}</em> : null;
             const head = (hourly ? d + ":00" : f.dshort(d as string)) + " · " + show(sum);
             return (
@@ -102,7 +110,7 @@ export function Columns({ list, rows, groups, metric, fmt, extra, onSlot }: { li
                 onClick={onSlot ? () => onSlot(d) : undefined}
                 onKeyDown={onSlot ? (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onSlot(d); } } : undefined} data-tip={tip(head, [...groups.map((g, k): TipRow => [g.token ?? g.c, g.n, (share ? f.pct(h(i, k)) + " · " : "") + show(rows[i][k])]).filter((_, k) => rows[i][k]), ...(extra?.(i) ?? [])])}>
                 {area ? groups.map((g, k) => (rows[i][k] ? <b key={k} className={`dot ${g.c}`} style={{ ...groupFill(g), bottom: `${(cum[i][k + 1] / top) * 100}%` }} /> : null)) : <div className="bars">{groups.map((g, k) => (rows[i][k] ? <i key={k} className={g.c} style={{ ...groupFill(g), height: `${(h(i, k) / top) * 100}%` }} /> : null)).reverse()}</div>}
-                {i % every === 0 || month ? <span className="x">{dn}{month}</span> : null}
+                {i % every === 0 || month ? <span className={`x${nearFirst ? " x-near" : dense ? " x-dense" : ""}`}>{dn}{month}</span> : null}
               </div>
             );
           })}

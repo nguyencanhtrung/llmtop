@@ -206,10 +206,20 @@ await withFixtureServer(seed, (base) => withChrome(async ({ send, evaluate }) =>
 // A range ending on the 1st puts that month's label under the last column, where it must not widen the page. A range
 // starting the day before a 1st puts two month labels next to each other, where they must not overlap; over 90 days the last label must not move onto the one before.
 // The 1st of the current UTC month is never in the future, whatever day the check runs.
+// Fixed past ranges cover 14, 30, 60 and 90 days starting on the 30th/31st so AC 2 and AC 3 do not depend on the date.
 const first = `${to.slice(0, 7)}-01`;
 const shift = (date, days) => new Date(Date.parse(date) + days * 86_400_000).toISOString().slice(0, 10);
 const back = shift(first, -13), eve = shift(`${back.slice(0, 7)}-01`, -1);
-const ranges = [[back, first], [eve, shift(eve, 13)], [shift(first, -89), first]];
+const ranges = [
+  [back, first], [eve, shift(eve, 13)], [shift(first, -89), first],
+  ["2026-10-31", "2026-11-13"], ["2026-11-30", "2026-12-29"], ["2026-10-31", "2026-12-29"], ["2026-09-30", "2026-12-28"],
+];
+const countFirsts = (from, to) => {
+  let n = 0;
+  for (let d = Date.parse(from); d <= Date.parse(to); d += 86_400_000) n += new Date(d).getUTCDate() === 1;
+  return n;
+};
+const countMonths = (from, to) => countFirsts(shift(from, 1), to) + 1;
 
 function seedFirst(dir) {
   writeFileSync(join(dir, "llmtop.config.json"), JSON.stringify({
@@ -217,8 +227,11 @@ function seedFirst(dir) {
   }));
   mkdirSync(join(dir, "codex"));
   writeFileSync(join(dir, "codex/rollout-01a2172a-ef3f-7fa1-b51b-ca3045f18002.jsonl"), [
-    { type: "session_meta", timestamp: stamp(eve, 0), payload: { model: "gpt-6.2-sol" } },
-    ...[eve, back, first].map((date) => ({
+    { type: "session_meta", timestamp: stamp("2026-09-30", 0), payload: { model: "gpt-6.2-sol" } },
+    { type: "token_usage_record", timestamp: stamp("2026-10-31", 0), payload: { response_id: "before", usage: { input_tokens: 96_000, cached_input_tokens: 71_000, output_tokens: 900 } } },
+    { type: "event_msg", timestamp: stamp("2026-10-31", 40), payload: { type: "item_completed", item: { type: "ContextCompaction", id: "c1" }, started_at_ms: Date.parse(stamp("2026-10-31", 1)), completed_at_ms: Date.parse(stamp("2026-10-31", 40)) } },
+    { type: "token_usage_record", timestamp: stamp("2026-10-31", 41), payload: { response_id: "after", usage: { input_tokens: 25_000, cached_input_tokens: 0, output_tokens: 600 } } },
+    ...["2025-10-31", "2026-12-01", "2026-12-10", eve, back, first].map((date) => ({
       type: "token_usage_record", timestamp: stamp(date, 1),
       payload: { response_id: date, usage: { input_tokens: 1000, cached_input_tokens: 0, output_tokens: 100 } },
     })),
@@ -228,30 +241,86 @@ function seedFirst(dir) {
 await withFixtureServer(seedFirst, (base) => withChrome(async ({ send, evaluate }) => {
   await send("Page.addScriptToEvaluateOnNewDocument", { source: `
     if (location.origin === ${JSON.stringify(base)}) {
-      localStorage.setItem("llmtop.style", new URLSearchParams(location.search).get("fixture-style"));
-      localStorage.setItem("llmtop.lang", "vi");
+      const p = new URLSearchParams(location.search);
+      localStorage.setItem("llmtop.style", p.get("fixture-style"));
+      localStorage.setItem("llmtop.lang", p.get("fixture-lang") || "vi");
     }
   ` });
-  for (const width of [320, 390]) {
+  for (const width of [320, 360, 390]) {
     await send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false });
-    for (const style of ["console", "classic", "donut"]) for (const [from, to] of ranges) {
-      const label = `month labels ${style} ${width}px ${from} to ${to}`;
-      const target = `${base}/?${new URLSearchParams({ from, to, "fixture-style": style })}`;
-      await send("Page.navigate", { url: target });
-      const page = await until(label, () => evaluate(`(() => {
-        if (location.href !== ${JSON.stringify(target)} || document.querySelector("[data-renderer]")?.dataset.renderer !== ${JSON.stringify(style)} || document.fonts.status !== "loaded") return null;
-        const months = [...document.querySelectorAll(".plot .x em")].map((el) => {
-          const text = document.createRange();
-          text.selectNodeContents(el);
-          const { left, right } = text.getBoundingClientRect();
-          return { left, right };
-        });
-        return document.querySelectorAll(".plot .col").length === ${(Date.parse(to) - Date.parse(from)) / 86_400_000 + 1} ? { months, width: document.documentElement.scrollWidth } : null;
-      })()`));
-      const { months } = page;
-      assert.ok(months.length > 1 && page.width <= width && months[0].left >= 0 && months.at(-1).right <= width
-        && months.every((m, i) => !i || months[i - 1].right < m.left), `${label}: ${JSON.stringify(page)}`);
-      console.log(`${label}: passed`);
+    for (const style of ["console", "classic", "donut"]) {
+      for (const lang of ["en", "vi"]) {
+        const label = `activity phone ${style} ${width}px ${lang}`;
+        const target = `${base}/activity?${new URLSearchParams({ range: "all", "fixture-style": style, "fixture-lang": lang })}`;
+        await send("Page.navigate", { url: target });
+        const act = await until(label, () => evaluate(`(() => {
+          if (location.href !== ${JSON.stringify(target)} || document.querySelector("[data-renderer]")?.dataset.renderer !== ${JSON.stringify(style)} || document.fonts.status !== "loaded") return null;
+          const ttl = [...document.querySelectorAll(".ttl")].find((el) => el.querySelector(".link") && el.querySelector(".ib"));
+          if (!ttl) return null;
+          const h2 = ttl.querySelector("h2").getBoundingClientRect();
+          const link = ttl.querySelector(".link").getBoundingClientRect();
+          const ibRect = ttl.querySelector(".ib").getBoundingClientRect();
+          return {
+            scrollWidth: document.documentElement.scrollWidth,
+            h2: { left: h2.left, right: h2.right, width: h2.width },
+            link: { left: link.left, right: link.right, width: link.width },
+            ib: { left: ibRect.left, right: ibRect.right, width: ibRect.width },
+          };
+        })()`));
+        await evaluate(`(() => { const ttl = [...document.querySelectorAll(".ttl")].find((el) => el.querySelector(".link") && el.querySelector(".ib")); ttl.querySelector(".ib").click(); })()`);
+        const pop = await until(`${label} popover`, () => evaluate(`(() => {
+          const r = document.querySelector(".pop.note")?.getBoundingClientRect();
+          return r && r.width > 0 ? { left: r.left, right: r.right } : null;
+        })()`));
+        await evaluate(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
+        assert.ok(act.scrollWidth <= width, `${label} overflow: ${JSON.stringify(act)}`);
+        for (const key of ["h2", "link", "ib"]) {
+          const r = act[key];
+          assert.ok(r.width > 0 && r.left >= 0 && r.right <= width, `${label} ${key}: ${JSON.stringify(r)}`);
+        }
+        assert.ok(pop.left >= 0 && pop.right <= width, `${label} popover: ${JSON.stringify(pop)}`);
+        console.log(`${label}: passed`);
+      }
+      for (const [from, to] of [...ranges, ...(width === 320 ? [["2026-12-10", "2026-12-16"], ...(style === "console" ? [["2025-10-31", "2026-02-17"]] : [])] : [])]) {
+        const days = (Date.parse(to) - Date.parse(from)) / 86_400_000 + 1;
+        const label = `month labels ${style} ${width}px ${from} to ${to}`;
+        const target = `${base}/?${new URLSearchParams({ from, to, "fixture-style": style, "fixture-lang": "vi" })}`;
+        await send("Page.navigate", { url: target });
+        const page = await until(label, () => evaluate(`(() => {
+          if (location.href !== ${JSON.stringify(target)} || document.querySelector("[data-renderer]")?.dataset.renderer !== ${JSON.stringify(style)} || document.fonts.status !== "loaded") return null;
+          const plot = document.querySelector(".plot");
+          if (!plot || plot.querySelectorAll(".col").length !== ${days}) return null;
+          const nums = [], months = [];
+          for (const x of plot.querySelectorAll(".x")) {
+            const walk = document.createTreeWalker(x, NodeFilter.SHOW_TEXT);
+            for (let n; (n = walk.nextNode());) {
+              const g = document.createRange();
+              g.selectNodeContents(n);
+              const b = g.getBoundingClientRect();
+              if (b.right > b.left && getComputedStyle(n.parentElement).visibility === "visible") {
+                (n.parentElement.closest("em") ? months : nums).push({ t: n.textContent, left: b.left, right: b.right });
+              }
+            }
+          }
+          const card = plot.closest(".card, section");
+          const cardLeft = card.getBoundingClientRect().left + card.clientLeft;
+          return { nums, months, cardLeft, width: document.documentElement.scrollWidth };
+        })()`));
+        const { nums, months, cardLeft } = page;
+        const closeNums = nums.slice(1).map((m, i) => [nums[i].t, m.t, Math.round((m.left - nums[i].right) * 10) / 10]).filter((v) => v[2] < 1);
+        const ones = nums.filter((n) => n.t === "1").length;
+        assert.ok(months.length === countMonths(from, to), `${label} month count: ${JSON.stringify(months)}`);
+        assert.ok(page.width <= width, `${label} overflow: ${page.width}`);
+        assert.ok(months.every((m, i) => !i || months[i - 1].right < m.left), `${label} month overlap: ${JSON.stringify(months)}`);
+        if (days <= 90) {
+          assert.ok(months[0].left >= cardLeft + 2, `${label} first month border: ${months[0].left - cardLeft}px`);
+          assert.ok(months.at(-1).right <= width, `${label} last month right: ${months.at(-1).right} > ${width}`);
+          assert.ok(closeNums.length === 0, `${label} day numbers too close: ${JSON.stringify(closeNums)}`);
+          assert.ok(ones === countFirsts(from, to), `${label} missing 1st of month: ${ones}/${countFirsts(from, to)}`);
+          if (days <= 7) assert.equal(nums.length, days, `${label} short range numbers: ${nums.length}/${days}`);
+        }
+        console.log(`${label}: passed`);
+      }
     }
   }
 }));

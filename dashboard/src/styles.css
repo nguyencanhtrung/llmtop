@@ -95,7 +95,13 @@ td .spark { margin: 0; }
 .bars i { display: block; min-height: 1px; }
 .bars i:first-child { border-radius: 4px 4px 0 0; }
 .col .x { position: absolute; top: 100%; margin-top: 8px; color: var(--muted); font-size: 11.5px; white-space: nowrap; }
-.col .x em { position: absolute; top: 100%; left: 0; margin-top: 1px; color: var(--ink2); font-style: normal; }
+.col .x em { position: absolute; top: 100%; left: 0; margin-top: 1px; color: var(--ink2); font-style: normal; transform: translateX(var(--tx)); }
+@container (max-width: 420px) {
+  .col .x em { transform: translateX(max(var(--tx-min, -100%), var(--tx))); }
+  .col .x-near { visibility: hidden; }
+  .col .x-near em { visibility: visible; }
+}
+@container (max-width: 260px) { .col .x-dense { visibility: hidden; } .col .x-dense em { visibility: visible; } }
 .xpad { height: 44px; }
 
 /* lists and tables */
@@ -225,7 +231,7 @@ button.field:focus-visible, .disc:focus-visible, .clear:focus-visible, .cal-step
 .pick[aria-expanded="true"] .chev { transform: rotate(180deg); }
 .pick .cal { color: var(--ink2); }
 .pop { position: absolute; z-index: 8; top: calc(100% + 6px); left: 0; min-width: 100%; padding: 6px; border: 1px solid var(--base); border-radius: 12px; background: var(--raised); box-shadow: var(--shadow); outline: none; }
-.ttl { display: flex; align-items: center; gap: 6px; }
+.ttl { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .ib { display: grid; place-items: center; width: 22px; height: 22px; border: 0; border-radius: 6px; background: none; padding: 0; color: var(--muted); cursor: pointer; }
 .ib:hover, .ib[aria-expanded="true"] { background: var(--wash); color: var(--ink); }
 .ib svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; }
