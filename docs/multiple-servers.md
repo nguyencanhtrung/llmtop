@@ -12,6 +12,8 @@ llmtop scan
 llmtop machine list
 ```
 
+`machine list` shows each machine's last sync status and any error found by the last scan of its copied archive. A later clean scan clears that scan error; `--json` reports the machine as not ok while either error remains.
+
 ## Setup
 
 `machine add` writes the machine to the config, then checks it with `llmtop --version` over ssh. In a terminal, it lets ssh ask you to accept a new host key, and when no key works it runs `ssh-copy-id`, which asks for the password once and authorizes your public key there. llmtop never sees the password. With or without a terminal, it looks for llmtop in that machine's login shell and nvm folders, and if it is missing installs `llmtop@latest` with that machine's npm (under `~/.local` when the global folder is not writable; never with sudo) and stores its full path as `command`. Node.js must already be there. An older llmtop there is brought to the latest release (looked up on npmjs) by its own `llmtop update`; if this machine is the older one, the command reminds you to run `llmtop update` here. With `--command`, nothing is installed or updated there. If the check still fails, it prints the reason and a hint, and the machine stays registered. A name uses lowercase letters, digits, `.`, `_` and `-`; `local` is reserved for this machine.

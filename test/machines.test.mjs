@@ -397,6 +397,55 @@ test("a mirror the scan cannot read (a newer archive format) is that machine's e
   });
 });
 
+test("machine list and a restarted dashboard retain the last mirror scan error until a clean scan", async () => {
+  const w = world(["alpha", "beta"]);
+  const lastSuccess = "2026-11-01T03:00:00.000Z";
+  for (const name of ["alpha", "beta"]) {
+    mkdirSync(join(w.dir, "data", "remotes", name, "archive"), { recursive: true });
+    writeFileSync(join(w.dir, "data", "remotes", name, "status.json"), JSON.stringify({ host: name, lastAttempt: lastSuccess, lastSuccess, error: null }));
+  }
+  const alphaArchive = w.mirror("alpha");
+  writeFileSync(join(alphaArchive, "VERSION"), "99\n");
+  const before = tree(join(w.dir, "data", "remotes"));
+
+  const broken = w.run(["scan"], { LLMTOP_NO_SYNC: "1" });
+  assert.equal(broken.code, 0, broken.stderr);
+  assert.equal((broken.stderr.match(/machine alpha \(alpha\):/g) ?? []).length, 1);
+  assert.deepEqual(tree(join(w.dir, "data", "remotes")), before);
+  const [alpha, beta] = JSON.parse(w.run(["machine", "list", "--json"]).stdout);
+  assert.equal(alpha.ok, false);
+  assert.match(alpha.error, /written by a newer llmtop \(format 99/);
+  assert.equal(alpha.lastSuccess, lastSuccess);
+  assert.deepEqual([beta.ok, beta.error], [true, null]);
+
+  writeFileSync(join(w.dir, "data", "remotes", "alpha", "status.json"), JSON.stringify({ host: "alpha", lastAttempt: lastSuccess, lastSuccess, error: "sync failed" }));
+  const combined = JSON.parse(w.run(["machine", "list", "--json"]).stdout)[0];
+  assert.equal(combined.ok, false);
+  assert.match(combined.error, /^sync failed; .*written by a newer llmtop/);
+  writeFileSync(join(w.dir, "data", "remotes", "alpha", "status.json"), JSON.stringify({ host: "alpha", lastAttempt: lastSuccess, lastSuccess, error: null }));
+
+  await withServer(w, w.config(), async ({ machines }) => {
+    const [fromDisk] = await machines();
+    assert.equal(fromDisk.ok, false);
+    assert.match(fromDisk.error, /written by a newer llmtop \(format 99/);
+  });
+
+  writeFileSync(join(alphaArchive, "VERSION"), "3\n");
+  const clean = w.run(["scan"], { LLMTOP_NO_SYNC: "1" });
+  assert.equal(clean.code, 0, clean.stderr);
+  assert.deepEqual(JSON.parse(w.run(["machine", "list", "--json"]).stdout).map((m) => [m.name, m.ok, m.error]), [["alpha", true, null], ["beta", true, null]]);
+
+  writeFileSync(join(w.dir, "data", "machine-scan-errors.json"), JSON.stringify({ alpha: "old mirror error" }));
+  assert.equal(w.run(["machine", "remove", "alpha"]).code, 0);
+  const config = JSON.parse(readFileSync(w.file, "utf8"));
+  config.machines.alpha = { host: "alpha", command: "./llmtop" };
+  writeFileSync(w.file, JSON.stringify(config));
+  assert.deepEqual(JSON.parse(w.run(["machine", "list", "--json"]).stdout).map((m) => [m.name, m.ok, m.error]), [["beta", true, null], ["alpha", false, null]]);
+
+  writeFileSync(join(w.dir, "data", "machine-scan-errors.json"), "not json");
+  assert.deepEqual(JSON.parse(w.run(["machine", "list", "--json"]).stdout).map((m) => [m.name, m.ok, m.error]), [["beta", true, null], ["alpha", false, null]]);
+});
+
 test("LLMTOP_NO_SYNC=1 skips every machine, and a machine never synced has a status without dates", async () => {
   const w = world(["alpha"]);
   assert.deepEqual(await syncMachines(w.config(), { env: { ...w.env, LLMTOP_NO_SYNC: "1" } }), []);

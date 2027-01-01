@@ -63,7 +63,7 @@ Compare the same provider, cutoff, timezone and machine coverage. Codex account 
 | `llmtop serve [--port N] [--daemon]` | Run the dashboard in the foreground, or in the background with `--daemon` |
 | `llmtop start [--port N]` / `llmtop stop` | Start or stop the background dashboard. The default port is 4310 |
 | `llmtop machine add NAME HOST [--command CMD] [--archive PATH]` | Register and verify a remote machine. With the default setup, it may install or update llmtop there |
-| `llmtop machine list [--json]` | Read registered machines and their last sync status |
+| `llmtop machine list [--json]` | Read registered machines, their last sync status, and errors from the last scan of their copied archives |
 | `llmtop machine remove NAME` | Remove a machine and delete its copied archive |
 | `llmtop update --check [--json]` | Check npm for the latest release |
 | `llmtop statusline [--then <command>]` | Claude Code statusLine command: stores the plan limits it receives on stdin for the Quota tab, then prints them or runs `<command>` on the same input ([guide](quota.md)) |

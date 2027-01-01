@@ -12,6 +12,8 @@ llmtop scan
 llmtop machine list
 ```
 
+`machine list` hiển thị trạng thái đồng bộ gần nhất của từng máy và lỗi mà lần quét gần nhất tìm thấy trong kho lưu trữ đã sao chép. Lần quét sạch tiếp theo sẽ xóa lỗi đó; `--json` báo máy không ổn khi còn một trong hai lỗi.
+
 ## Thiết lập
 
 `machine add` ghi máy vào cấu hình rồi kiểm tra bằng `llmtop --version` qua ssh. Trong terminal, lệnh để ssh hỏi bạn chấp nhận host key mới; nếu chưa có khóa nào dùng được, lệnh chạy `ssh-copy-id`, hỏi mật khẩu một lần và cấp quyền cho khóa công khai của bạn ở đó. llmtop không bao giờ thấy mật khẩu. Dù có terminal hay không, lệnh tìm llmtop trong login shell và các thư mục nvm của máy kia; nếu chưa có thì cài `llmtop@latest` bằng npm của máy đó (vào `~/.local` khi không ghi được thư mục global; không bao giờ dùng sudo) và lưu đường dẫn đầy đủ vào `command`. Node.js phải có sẵn ở đó. llmtop cũ ở đó được chính lệnh `llmtop update` của nó đưa lên bản mới nhất (tra trên npmjs); nếu máy này cũ hơn, lệnh nhắc bạn chạy `llmtop update` tại đây. Với `--command`, không có gì được cài hay cập nhật ở đó. Nếu kiểm tra vẫn lỗi, lệnh in lý do kèm gợi ý, còn máy vẫn được đăng ký. Tên máy gồm chữ thường, chữ số, `.`, `_` và `-`; `local` dành riêng cho máy này.

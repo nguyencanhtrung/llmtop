@@ -8,6 +8,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { configReadError, loadConfig, normalizeMachines, ROOT } from "./config.mjs";
 import { localTime, table } from "./format.mjs";
 import { withLock } from "./lock.mjs";
+import { clearMachineScanError, readMachineScanErrors } from "./machine-errors.mjs";
 import { MIRROR_POINTER, MIRROR_PREFIX, mirrorArchiveRoot } from "./mirror-path.mjs";
 import { prepareMirror, pruneMirrorGenerations } from "./mirror.mjs";
 import { compareSemver, fetchLatestVersion, registryUrl } from "./update.mjs";
@@ -77,7 +78,12 @@ function result(name, host, s) {
 // Each registered machine's last sync as status.json holds it; reads the disk only. ok is false before the first sync.
 // An entry the config could not validate (kept only for the machine command, see normalizeMachines) shows that error.
 export function machineStatus(config) {
-  return Object.entries(config.machines ?? {}).map(([name, m]) => (m.invalid ? result(name, m.host, { error: m.invalid }) : result(name, m.host, readStatus(join(config.remotes, name)))));
+  const scanErrors = readMachineScanErrors(config);
+  return Object.entries(config.machines ?? {}).map(([name, m]) => {
+    const status = m.invalid ? result(name, m.host, { error: m.invalid }) : result(name, m.host, readStatus(join(config.remotes, name)));
+    const error = scanErrors[name];
+    return error && !m.invalid ? { ...status, ok: false, error: [status.error, error].filter(Boolean).join("; ") } : status;
+  });
 }
 
 // Sync results or statuses with what a scan found wrong in the mirrors (its totals.machineErrors) added: such a machine
@@ -365,6 +371,7 @@ export async function machineCommand({ config, positional, options = {}, out, er
         });
       }
       if (mirrored) rmSync(dir, { recursive: true, force: true });
+      clearMachineScanError(config, name);
     });
     if (mirrored) await withLock(pullLock(config, basename(dir)), remove);
     else await remove();
