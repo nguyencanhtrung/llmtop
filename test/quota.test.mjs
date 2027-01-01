@@ -603,6 +603,31 @@ test("API: agy account query, unknown 404, body/query injection ignored, no comm
     assert.ok(!badText.includes(secret));
     assert.ok(!badText.includes(badCmd));
 
+    // A failed root refresh clears its in-flight entry so the next POST starts a new run.
+    const rBad2 = await post(`?account=${k2}`);
+    assert.equal(rBad2.status, 502);
+    assert.equal((await rBad2.json()).code, "agy-failed");
+    assert.equal(readFileSync(log, "utf8").trim().split("\n").filter((l) => l === "bad").length, 2);
+
+    // Same for the host agy command.
+    const hostBin = tmp();
+    const hostLog = join(dir, "host-bad.log");
+    writeFileSync(join(hostBin, "agy"), `#!/bin/sh\necho "host-bad" >> "${hostLog}"\nexit 3\n`);
+    chmodSync(join(hostBin, "agy"), 0o755);
+    const savedPath = process.env.PATH;
+    process.env.PATH = `${hostBin}:${savedPath}`;
+    try {
+      const h1 = await post("");
+      assert.equal(h1.status, 502);
+      assert.equal((await h1.json()).code, "agy-failed");
+      const h2 = await post("");
+      assert.equal(h2.status, 502);
+      assert.equal((await h2.json()).code, "agy-failed");
+      assert.equal(readFileSync(hostLog, "utf8").trim().split("\n").filter((l) => l === "host-bad").length, 2);
+    } finally {
+      process.env.PATH = savedPath;
+    }
+
     const rMiss = await post(`?account=${k3}`);
     assert.equal(rMiss.status, 502);
     const missText = await rMiss.text();
@@ -673,4 +698,74 @@ test("agy host: without quotaCommand, fake agy receives exact default arguments"
   const config = agyConfigWithRoots(dir, []);
   await refreshAgy(config, { command: hostCmd });
   assert.deepEqual(JSON.parse(readFileSync(argsFile, "utf8")), ["--print", "/usage", "--output-format", "json"]);
+});
+
+const waitForExit = async (pid, timeoutMs = 2000) => {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    try {
+      process.kill(pid, 0);
+    } catch (err) {
+      if (err.code === "ESRCH") return true;
+      throw err;
+    }
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  return false;
+};
+
+test("agy timeout: host and root commands that ignore SIGTERM are killed with SIGKILL, keep last figures, and allow a later refresh", async () => {
+  await Promise.all(["host", "root"].map(async (mode) => {
+    const dir = tmp();
+    const pidFile = join(dir, "cmd.pid");
+    const goodCmd = script(`echo '${usageJson("GOOD", 0.3)}'`);
+    const oldCmd = script(`echo '${usageJson("OLD", 0.25)}'`);
+    const stubbornCmd = script(`trap '' TERM\necho $$ > "${pidFile}"\nwhile true; do sleep 0.05; done`);
+
+    const seedCfg = mode === "host"
+      ? agyConfigWithRoots(dir, [])
+      : agyConfigWithRoots(dir, [{ path: join(dir, "r1"), label: "r1", quotaCommand: [oldCmd] }]);
+    const account = mode === "host" ? undefined : seedCfg.providers.agy.roots[0].key;
+    await refreshAgy(seedCfg, mode === "host" ? { command: oldCmd } : { account });
+
+    const runCfg = mode === "host"
+      ? seedCfg
+      : agyConfigWithRoots(dir, [{ path: join(dir, "r1"), label: "r1", quotaCommand: [stubbornCmd] }]);
+
+    let watchdog;
+    try {
+      const start = Date.now();
+      const timed = Promise.race([
+        refreshAgy(runCfg, mode === "host" ? { command: stubbornCmd, timeout: 1000 } : { account, timeout: 1000 }),
+        new Promise((_, reject) => {
+          watchdog = setTimeout(() => reject(new Error(`${mode}: command did not stop after timeout`)), 5000);
+        }),
+      ]);
+      await assert.rejects(timed, (e) => e.status === 502 && e.quotaCode === "agy-failed");
+      clearTimeout(watchdog);
+      const elapsed = Date.now() - start;
+      assert.ok(elapsed < 5000, `${mode}: timeout took ${elapsed} ms`);
+
+      const pid = Number(readFileSync(pidFile, "utf8").trim());
+      assert.ok(Number.isInteger(pid) && pid > 0, `${mode}: invalid pid ${pid}`);
+      assert.ok(await waitForExit(pid), `${mode}: process ${pid} is still alive after timeout`);
+
+      const kept = readQuota(runCfg).providers.find((p) => p.id === "agy" && p.account === account);
+      assert.equal(kept.groups[0].windows[0].usedPercent, 75);
+
+      const recoverCfg = mode === "host"
+        ? seedCfg
+        : agyConfigWithRoots(dir, [{ path: join(dir, "r1"), label: "r1", quotaCommand: [goodCmd] }]);
+      const recovered = await refreshAgy(recoverCfg, mode === "host" ? { command: goodCmd } : { account });
+      assert.equal(recovered.groups[0].windows[0].usedPercent, 70);
+    } finally {
+      clearTimeout(watchdog);
+      if (existsSync(pidFile)) {
+        const pid = Number(readFileSync(pidFile, "utf8").trim());
+        if (Number.isInteger(pid) && pid > 0) {
+          try { process.kill(pid, "SIGKILL"); } catch { /* already gone */ }
+        }
+      }
+    }
+  }));
 });

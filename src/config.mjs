@@ -127,6 +127,15 @@ export function normalizeProjectAliases(raw, where = "config") {
   return Object.fromEntries(Object.entries(map).sort(([a], [b]) => a.localeCompare(b)));
 }
 
+// Builds the error for a failed config read without quoting the file's contents (a SyntaxError message can include them).
+export function configReadError(file, err) {
+  if (err instanceof SyntaxError) {
+    const pos = err.message.match(/\(line (\d+) column (\d+)\)/);
+    return new Error(`cannot read config ${file}: not valid JSON${pos ? ` (line ${pos[1]} column ${pos[2]})` : ""}`);
+  }
+  return new Error(`cannot read config ${file}: ${err.message}`);
+}
+
 function readConfigField(config, field, normalize) {
   if (config?.configPath) {
     if (!existsSync(config.configPath)) return normalize(undefined, config.configPath);
@@ -134,7 +143,7 @@ function readConfigField(config, field, normalize) {
     try {
       raw = JSON.parse(readFileSync(config.configPath, "utf8"));
     } catch (err) {
-      throw new Error(`cannot read config ${config.configPath}: ${err.message}`);
+      throw configReadError(config.configPath, err);
     }
     return normalize(raw?.[field], config.configPath);
   }
@@ -190,7 +199,7 @@ export function saveConfigKey(config, key, value, { private: priv = false } = {}
   try {
     raw = JSON.parse(readFileSync(file, "utf8"));
   } catch (err) {
-    if (err.code !== "ENOENT") throw new Error(`cannot read config ${file}: ${err.message}`);
+    if (err.code !== "ENOENT") throw configReadError(file, err);
   }
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     throw new Error(`cannot update ${file}: root must be a JSON object`);
@@ -230,7 +239,7 @@ export function loadConfig(path, env = process.env, { tolerantMachines = false }
   try {
     raw = JSON.parse(readFileSync(file, "utf8"));
   } catch (err) {
-    if (err.code !== "ENOENT") throw new Error(`cannot read config ${file}: ${err.message}`);
+    if (err.code !== "ENOENT") throw configReadError(file, err);
   }
   const data = expand(raw.data ?? (env.LLMTOP_DATA || "data"), base);
   const machines = normalizeMachines(raw.machines, file, { tolerant: tolerantMachines });

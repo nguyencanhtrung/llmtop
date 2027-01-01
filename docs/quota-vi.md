@@ -64,6 +64,7 @@ Script của plugin thường nằm trong thư mục có số phiên bản (`…
 ```
 
 - Giá trị là danh sách chuỗi không rỗng (phần tử đầu không để trống), chạy trực tiếp không qua shell, với cùng giới hạn 30 giây, đầu ra 1 MiB và stdin đóng như lệnh trên máy chủ. Không mở rộng `~` hay biến môi trường.
+- Chương trình được tìm trong `PATH` của server llmtop; đường dẫn tương đối được phân giải theo thư mục làm việc của server (thư mục dữ liệu khi `llmtop start` dùng systemd, nếu không thì thư mục nơi llmtop được khởi chạy), không phải thư mục chứa cấu hình như với `path`. Nên dùng đường dẫn tuyệt đối cho script.
 - Lệnh phải in ra đúng định dạng JSON của `agy --print "/usage" --output-format json`.
 - Lệnh chỉ chạy khi bạn bấm **Làm mới** (mở tab, tải lại mỗi 10 giây và quét nền đều không chạy lệnh nào).
 - Bấm **Làm mới** trên bất kỳ thẻ agy nào sẽ làm mới máy chủ và mọi thư mục có `quotaCommand` song song; mỗi thẻ có trạng thái bận, lỗi và snapshot riêng (`<data>/quota/agy-<root key>.json`). Thẻ lỗi vẫn giữ số liệu cũ.

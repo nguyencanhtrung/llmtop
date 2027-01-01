@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { defaultConfigDir, defaultConfigPath, loadConfig, ROOT } from "../src/config.mjs";
+import { defaultConfigDir, defaultConfigPath, loadConfig, reloadMachines, reloadProjectAliases, reloadTimeZone, ROOT, saveConfigKey } from "../src/config.mjs";
 import { projectOf } from "../src/derive.mjs";
+import { machineCommand } from "../src/machines.mjs";
+import { serve } from "../src/serve.mjs";
 
 test("default config and data resolve under XDG / ~/.config/llmtop", () => {
   const home = "/tmp/fake-home";
@@ -211,5 +213,89 @@ test("quotaCommand is valid only as a non-empty string list on agy roots and err
         return true;
       }, `${prov} path=${JSON.stringify(badPath)}`);
     }
+  }
+});
+
+test("invalid JSON config errors never quote file contents across all readers, keep position when reported, and preserve file errors", async () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "llmtop-cfg-err-")));
+  const file = join(dir, "config.json");
+  const dist = join(dir, "dist");
+  mkdirSync(dist);
+  writeFileSync(join(dist, "index.html"), "<!doctype html><title>app</title>");
+
+  // First prove Node's raw JSON.parse error really quotes part of the secret, so this test cannot pass for the wrong reason.
+  const quotedJson = '{"quotaCommand":["docker","TOKEN=s3cret",]}';
+  let rawQuotedMsg = "";
+  try { JSON.parse(quotedJson); } catch (err) { rawQuotedMsg = err.message; }
+  assert.match(rawQuotedMsg, /s3cret/);
+
+  const positionedJson = '{\n  "a": 1\n  "b": 2\n}';
+  let rawPosMsg = "";
+  try { JSON.parse(positionedJson); } catch (err) { rawPosMsg = err.message; }
+  assert.match(rawPosMsg, /\(line 3 column 3\)/);
+
+  const checkInvalid = (err, expectedPos = null) => {
+    const expected = `cannot read config ${file}: not valid JSON${expectedPos ? ` ${expectedPos}` : ""}`;
+    assert.equal(err.message, expected);
+    assert.equal(err.cause, undefined);
+    assert.ok(!err.message.includes("s3cret"));
+    assert.ok(!err.message.includes("TOKEN"));
+    return true;
+  };
+
+  // Start a server while the config is valid, then corrupt it to check /api/data.
+  writeFileSync(file, JSON.stringify({ data: join(dir, "data") }));
+  const validConfig = loadConfig(file, {});
+  const server = await serve(validConfig, { port: 0, dist });
+  const url = `http://127.0.0.1:${server.address().port}`;
+  try {
+    for (const [text, pos] of [[quotedJson, null], [positionedJson, "(line 3 column 3)"]]) {
+      writeFileSync(file, text);
+      assert.throws(() => loadConfig(file, {}), (err) => checkInvalid(err, pos));
+      assert.throws(() => reloadProjectAliases(validConfig), (err) => checkInvalid(err, pos));
+      assert.throws(() => reloadMachines(validConfig), (err) => checkInvalid(err, pos));
+      assert.throws(() => reloadTimeZone(validConfig), (err) => checkInvalid(err, pos));
+      assert.throws(() => saveConfigKey(validConfig, "timeZone", "UTC"), (err) => checkInvalid(err, pos));
+
+      const out = { write() {} };
+      const errOut = { write() {} };
+      await assert.rejects(
+        () => machineCommand({ config: validConfig, positional: ["add", "box", "box.lan"], options: { command: "llmtop" }, out, err: errOut, interactive: false }),
+        (err) => checkInvalid(err, pos),
+      );
+      await assert.rejects(
+        () => machineCommand({ config: { ...validConfig, machines: { box: { host: "box.lan" } } }, positional: ["remove", "box"], out, err: errOut, interactive: false }),
+        (err) => checkInvalid(err, pos),
+      );
+
+      const res = await fetch(`${url}/api/data`);
+      assert.equal(res.status, 500);
+      const body = await res.json();
+      assert.equal(body.error, `cannot read config ${file}: not valid JSON${pos ? ` ${pos}` : ""}`);
+      assert.ok(!JSON.stringify(body).includes("s3cret"));
+      assert.ok(!JSON.stringify(body).includes("TOKEN"));
+    }
+
+    // Non-SyntaxError file errors keep their original message.
+    const dirCfg = join(dir, "is-a-dir");
+    mkdirSync(dirCfg);
+    assert.throws(() => loadConfig(dirCfg, {}), (err) => {
+      assert.match(err.message, /^cannot read config .*: EISDIR/);
+      return true;
+    });
+    assert.throws(() => saveConfigKey({ configPath: dirCfg }, "timeZone", "UTC"), /EISDIR/);
+    if (process.getuid?.() !== 0) {
+      const noRead = join(dir, "no-read.json");
+      writeFileSync(noRead, "{}");
+      chmodSync(noRead, 0o000);
+      try {
+        assert.throws(() => loadConfig(noRead, {}), /EACCES/);
+      } finally {
+        chmodSync(noRead, 0o600);
+      }
+    }
+  } finally {
+    server.close();
+    rmSync(dir, { recursive: true, force: true });
   }
 });
