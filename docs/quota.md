@@ -64,6 +64,7 @@ To show limits for extra agy folders (`providers.agy.roots`), add `quotaCommand`
 ```
 
 - The value is a non-empty list of strings (the first item not blank), run directly without a shell, with the same 30-second timeout, 1 MiB output limit and closed stdin as the host command. No `~` or variable expansion is done.
+- The program is looked up on the `PATH` of the llmtop server; a relative path resolves against the server's working folder (the data folder when `llmtop start` uses systemd, otherwise the folder llmtop was started in), not the config's folder as for `path`. Use an absolute path for a script.
 - The command must print the same JSON as `agy --print "/usage" --output-format json`.
 - It runs only when you press **Refresh** (opening the tab, its 10-second reload and background scans run none).
 - Clicking **Refresh** on any agy card refreshes the host and every root with `quotaCommand` in parallel; each card has its own busy state, error and snapshot (`<data>/quota/agy-<root key>.json`). A failed card keeps its last figures.

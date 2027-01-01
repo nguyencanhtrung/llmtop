@@ -5,7 +5,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import { loadConfig, normalizeMachines, ROOT } from "./config.mjs";
+import { configReadError, loadConfig, normalizeMachines, ROOT } from "./config.mjs";
 import { localTime, table } from "./format.mjs";
 import { withLock } from "./lock.mjs";
 import { MIRROR_POINTER, MIRROR_PREFIX, mirrorArchiveRoot } from "./mirror-path.mjs";
@@ -306,7 +306,7 @@ function editConfig(config, change) {
     raw = JSON.parse(readFileSync(file, "utf8"));
     mode = statSync(file).mode & 0o777;
   } catch (err) {
-    if (err.code !== "ENOENT") throw new Error(`cannot read config ${file}: ${err.message}`);
+    if (err.code !== "ENOENT") throw configReadError(file, err);
   }
   change(raw);
   mkdirSync(dirname(file), { recursive: true });
