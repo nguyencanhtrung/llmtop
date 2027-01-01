@@ -48,7 +48,6 @@
 }
 .machine-status li[data-stale] { border-color: var(--bad); }
 .machine-status b { color: var(--ink); }
-.machine-status span + span::before { content: "· "; }
 .special-state .boot-bar { margin: var(--space-3) 0 0; }
 @media (max-width: 639px) {
   .special-state { padding: var(--space-4); }

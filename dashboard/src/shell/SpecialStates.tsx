@@ -124,19 +124,16 @@ export function ScanError({ error, retry, busy }: { error: string; retry: () => 
   );
 }
 
-// Each registered machine's last sync. Data copied before a failed sync stays counted, so its age is shown with the error.
+// Each registered machine's last sync. Data copied before a failed sync stays counted, so its age is shown; the full error is the tooltip.
 export function MachineStatus() {
   const { M, t, L, f } = useDash();
   if (!M.machineStatus.length) return null;
   return (
     <ul className="machine-status" aria-label={t("machines")}>
       {M.machineStatus.map((m) => (
-        <li key={m.name} data-stale={m.ok ? undefined : ""}>
+        <li key={m.name} data-stale={m.ok ? undefined : ""} title={m.error ?? undefined}>
           <b>{m.name}</b>
-          {m.ok && m.lastSuccess ? <span>{L.machineSynced(f.scanTime(m.lastSuccess))}</span> : <>
-            <span>{m.error ?? t("machineNotSynced")}</span>
-            <span>{m.lastSuccess ? L.machineDataFrom(f.scanTime(m.lastSuccess)) : t("machineNoData")}</span>
-          </>}
+          <span>{m.lastSuccess ? (m.ok ? L.machineSynced : L.machineDataFrom)(f.scanTime(m.lastSuccess)) : t(m.error ? "machineNoData" : "machineNotSynced")}</span>
         </li>
       ))}
     </ul>
